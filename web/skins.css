@@ -473,3 +473,13 @@ body.home-hud .view { padding: 14px 22px 22px; }
 .core-disc canvas, .stage-bg { will-change: transform; transform: translateZ(0); }
 .core-wrap { contain: layout paint; }
 .dash.skin-glass .w { backdrop-filter: blur(10px); }
+
+/* screenshot gallery and disk widgets */
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.shot { position: relative; padding: 0; border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 8px; overflow: hidden; background: rgba(0,0,0,.25); cursor: pointer; aspect-ratio: 16 / 10; }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 10px; padding: 2px 4px; background: rgba(0,0,0,.55); color: #fff; text-align: left; }
+.shot:hover, .shot:focus-visible { outline: 2px solid var(--accent, #4cc9ff); }
+.w .bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); margin: 2px 0 8px; overflow: hidden; }
+.w .bar i { display: block; height: 100%; background: var(--accent, #4cc9ff); }
+.w .link { background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; max-width: 70%; }

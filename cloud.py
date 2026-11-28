@@ -2,6 +2,7 @@
 
   Groq   (free key: https://console.groq.com/keys)        speech-to-text (Whisper large-v3 turbo) + language model with tools
   Gemini (free key: https://aistudio.google.com/apikey)   screen vision + backup language model
+  Your own key, optional: OpenRouter, Mistral, DeepSeek, OpenAI, xAI Grok, Anthropic Claude (see EXTRA)
 
 Both are called through their OpenAI-compatible HTTP endpoints with plain `requests` (no extra packages).
 Keys live in Windows Credential Manager (connections.get_secret): "groq:api_key", "gemini:api_key".
@@ -28,6 +29,15 @@ import core
 
 GROQ = "https://api.groq.com/openai/v1"
 GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai"
+# more brains with your own key, all through the same OpenAI-style address: (base url, default model, where to get a key)
+EXTRA = {
+    "openrouter": ("https://openrouter.ai/api/v1", "openrouter/auto", "https://openrouter.ai/keys"),
+    "mistral": ("https://api.mistral.ai/v1", "mistral-small-latest", "https://console.mistral.ai/api-keys"),
+    "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat", "https://platform.deepseek.com/api_keys"),
+    "openai": ("https://api.openai.com/v1", "gpt-5-mini", "https://platform.openai.com/api-keys"),
+    "xai": ("https://api.x.ai/v1", "grok-4-fast", "https://console.x.ai/"),
+    "anthropic": ("https://api.anthropic.com/v1", "claude-haiku-5-5", "https://console.anthropic.com/"),
+}
 SAMPLE_RATE = 16000
 
 _http = requests.Session()          # keep-alive: saves ~100–200 ms per request
@@ -50,7 +60,7 @@ def has(provider: str) -> bool:
 
 def enabled() -> bool:
     """Cloud brain on (default) and at least one key saved."""
-    return bool(setting("enabled", True)) and (has("groq") or has("gemini"))
+    return bool(setting("enabled", True)) and any(has(p) for p in ("groq", "gemini", *EXTRA))
 
 
 def stt_enabled() -> bool:
@@ -135,6 +145,16 @@ def _providers(vision: bool) -> list[tuple[str, str, str]]:
         for m in gemini_models(vision):
             if m not in _DEAD:
                 out.append(("gemini", GEMINI, m))
+    if not vision:
+        order = setting("extra_order", list(EXTRA))
+        for name in [n for n in order if n in EXTRA] + [n for n in EXTRA if n not in order]:
+            if has(name):
+                base, model, _ = EXTRA[name]
+                m = setting(f"{name}_model", model)
+                if m and m not in _DEAD:
+                    out.append((name, base, m))
+    if setting("prefer", "") in EXTRA:        # «отвечай через DeepSeek»: that brain first, the free ones as backup
+        out.sort(key=lambda x: x[0] != setting("prefer"))
     return out
 
 
@@ -222,12 +242,18 @@ def look(system: str, question: str, png_b64: str, max_tokens: int = 400) -> str
 
 def status() -> dict:
     return {"enabled": enabled(), "stt": stt_enabled(), "groq": has("groq"), "gemini": has("gemini"),
+            "extra": {n: has(n) for n in EXTRA}, "prefer": setting("prefer", ""),
             "local_fallback": local_fallback(), **STATS}
 
 
 def test(provider: str) -> str:
     """Quick check from the settings drawer."""
-    if provider == "groq":
+    if provider in EXTRA:                    # a one-word question: proves the key, the address and the model at once
+        base, model, _ = EXTRA[provider]
+        r = _http.post(f"{base}/chat/completions", headers={"Authorization": f"Bearer {key(provider)}"},
+                       json={"model": setting(f"{provider}_model", model), "max_tokens": 5,
+                             "messages": [{"role": "user", "content": "ok"}]}, timeout=20)
+    elif provider == "groq":
         r = _http.get(f"{GROQ}/models", headers={"Authorization": f"Bearer {key('groq')}"}, timeout=10)
     else:
         r = _http.get(f"{GEMINI}/models", headers={"Authorization": f"Bearer {key('gemini')}"}, timeout=10)

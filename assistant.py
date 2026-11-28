@@ -1052,6 +1052,11 @@ class Listener:
 
     def _callback(self, indata, frames, t, status) -> None:
         LEVEL["v"] = float(np.abs(indata).mean())   # for the HUD reactor; ~1 µs
+        for hook in core.FRAME_HOOKS:                 # e.g. the clap detector
+            try:
+                hook(indata)
+            except Exception:  # noqa: BLE001
+                pass
         try:
             self.frames.put_nowait(indata[:, 0].copy())
         except queue.Full:
@@ -1855,7 +1860,7 @@ def run_server() -> None:
     # ---- V3 ---------------------------------------------------------------
     MEDIA = core.DATA / "media"
     SECRET_NAMES = {"groq": "groq:api_key", "gemini": "gemini:api_key", "telegram_bot": "telegram_bot:token",
-                    "anthropic": "anthropic:api_key"}
+                    **{n: f"{n}:api_key" for n in cloud.EXTRA}}
 
     def _live_on() -> bool:
         try:
@@ -1948,7 +1953,7 @@ def run_server() -> None:
         await asyncio.to_thread(connections.set_secret, name, value)
         msg = "Ключ удалён." if not value else "Ключ сохранён."
         ok = True
-        if value and body["name"] in ("groq", "gemini"):
+        if value and body["name"] in ("groq", "gemini", *cloud.EXTRA):
             try:
                 await asyncio.to_thread(cloud.test, body["name"])
                 msg = "Ключ работает."
@@ -2630,6 +2635,7 @@ def run_server() -> None:
         web.get("/api/recording/{name}", recording_file), web.delete("/api/recording/{name}", recording_delete),
         web.get("/ws", ws_handler), web.static("/static", BASE / "web"),
     ])
+    app.add_routes([web.route(m, p, h) for m, p, h in core.API_ROUTES])   # addresses that plugins added
     runner = web.AppRunner(app, access_log=None)
     loop.run_until_complete(runner.setup())
     loop.run_until_complete(web.TCPSite(runner, "127.0.0.1", APP_PORT).start())
@@ -2666,6 +2672,7 @@ def main() -> None:
         if cfg("performance", "game_mode", True) and _is_game(_path, _fs):
             GAME.update(on=True, name=os.path.basename(_path))
             core.CONFIG["_game_mode"] = True
+            core.CONFIG["_game_exe"] = GAME["name"]
     except Exception:  # noqa: BLE001
         pass
     if not cloud.stt_enabled() or cloud.local_fallback():
@@ -2677,6 +2684,7 @@ def main() -> None:
         if cfg("cloud", "local_spotting", True):
             threading.Thread(target=whisper, args=("spot",), daemon=True, name="spot-load").start()
     LISTENER = Listener()
+    core.CONFIG["_wake_fn"] = LISTENER.manual.set
     threading.Thread(target=LISTENER.run, daemon=True, name="listener").start()
     threading.Thread(target=game_watcher, daemon=True, name="game-watcher").start()
     core.start_hooks()  # greeting, task watcher, reminders, LLM warm-up

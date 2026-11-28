@@ -2610,7 +2610,15 @@ def run_server() -> None:
         web.get("/api/recording/{name}", recording_file), web.delete("/api/recording/{name}", recording_delete),
         web.get("/ws", ws_handler), web.static("/static", BASE / "web"),
     ])
-    app.add_routes([web.route(m, p, h) for m, p, h in core.API_ROUTES])   # addresses that plugins added
+    def _guarded(handler):
+        """A plugin's button: only this window (and the pet) may press it, never another web page in the browser."""
+        async def wrapped(r):
+            if r.headers.get("X-Jarvis") != "1":
+                raise web.HTTPForbidden()
+            return await handler(r)
+        return wrapped
+
+    app.add_routes([web.route(m, p, h if m == "GET" else _guarded(h)) for m, p, h in core.API_ROUTES])   # addresses that plugins added
     runner = web.AppRunner(app, access_log=None)
     loop.run_until_complete(runner.setup())
     loop.run_until_complete(web.TCPSite(runner, "127.0.0.1", APP_PORT).start())

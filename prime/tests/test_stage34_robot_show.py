@@ -83,8 +83,8 @@ def test_five_capsule_looks_move_with_the_voice():
     height = lambda cv: sum(a[3] - a[1] for n, a in cv.items if n == "create_rectangle")  # noqa: E731
     check("the wave bars grow with a louder voice", height(loud) > height(quiet) * 2)
     check("integer coordinates: crisp bars", all(all(isinstance(v, int) for v in a[:4]) for n, a in loud.items if n == "create_rectangle"))
-    js = (ROOT / "web" / "pages.js").read_text(encoding="utf-8")
-    check("Settings has the capsule section with the five looks", '["capsule", "Мини-капсула"' in js and "capsule_style" in js)
+    js = (ROOT / "web" / "jv-settings.js").read_text(encoding="utf-8")
+    check("Settings has the capsule with the five looks", "Мини-капсула" in js and "capsule_style" in js and all(f'["{s}",' in js for s in ("wave", "orb", "pulse", "scanner", "dots")))
 
 
 def test_a_new_laptop_hears_its_name_without_a_key_or_nvidia():
@@ -95,7 +95,7 @@ def test_a_new_laptop_hears_its_name_without_a_key_or_nvidia():
           'use_tiny = cfg("cloud", "local_spotting", True) and (cloud.stt_enabled() or stt_device() == "cpu")' in src)
     inst = (ROOT / "install.ps1").read_text(encoding="utf-8")
     check("the installer downloads the speech models in advance", 'download_model as d; [d(m) for m in ("tiny", "small")]' in inst)
-    js = (ROOT / "web" / "pages.js").read_text(encoding="utf-8")
+    js = (ROOT / "web" / "jv-settings.js").read_text(encoding="utf-8")
     check("Settings → Голос shows the microphone live and what to fix", "Слышит ли меня Джарвис" in js and "Разрешить классическим приложениям" in js)
 
 
@@ -114,7 +114,7 @@ def test_voices_have_their_own_speed_and_tone():
     check("Piper keeps the speed when the tone changes", "* pitch" in src and "samplerate=int(chunk.sample_rate * pitch)" in src)
     check("Microsoft voices get their rate and pitch", 'rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6):+d}Hz"' in src)
     check("the editor can play any voice", 'web.post("/api/voice/preview", voice_preview)' in src)
-    js = (ROOT / "web" / "pages.js").read_text(encoding="utf-8")
+    js = (ROOT / "web" / "jv-settings.js").read_text(encoding="utf-8")
     check("Settings has the voice editor for all voices", "Редактор голосов" in js and "edge_ja" in js and "Сделать основным" in js)
 
 
@@ -130,8 +130,8 @@ def test_each_answer_shows_how_many_seconds_it_took():
         core.process("который час", "ru", "текст")
         row = json.loads((tmp / "h.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     check("the answer time is measured and kept in the history", isinstance(row.get("secs"), float) and row["secs"] >= 0.05)
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    check("the home screen shows it under the answer", "function showSecs(" in js and "⏱" in js)
+    js = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
+    check("the home screen and the conversation show it under the answer", 'class="secs"' in js and "secsTxt(m.secs)" in js)
 
 
 if __name__ == "__main__":

@@ -162,11 +162,11 @@ def test_presentation_state_for_the_screen():
 
 
 def test_palettes_have_their_own_geometry_in_the_page():
-    app = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    app = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
     core = (ROOT / "web" / "core.js").read_text(encoding="utf-8")
     for shape in ("dots", "grid", "shield", "orbits"):
         check(f"shape {shape} is drawn by the core", f'st.shape === "{shape}"' in core)
-    check("five palettes exist", app.count('{ id: "') >= 5)
+    check("eight accent colours, each with its core shape", app.count('{ id: "') >= 8 and all(f'shape: "{s}"' in app for s in ("dots", "grid", "shield", "orbits")))
 
 
 if __name__ == "__main__":

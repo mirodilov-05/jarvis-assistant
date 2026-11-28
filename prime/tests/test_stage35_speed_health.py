@@ -34,10 +34,12 @@ def test_the_core_draws_cheap_frames():
     check("the earth's gradients are made once per size and colour", "EARTH.gk !== gk" in js)
     check("about 30 frames when talking, ~16 when waiting", "busy ? 33 : 60" in js)
     check("the frame cost can be measured", "perf() {" in js)
-    css = (ROOT / "web" / "skins.css").read_text(encoding="utf-8")
-    check("the blur under cards is only in the Glass look", ".hud .dash:not(.skin-glass) .w, .studio .w, .hx-dock { backdrop-filter: none; }" in css)
-    check("the core is its own layer: its frames do not repaint the cards", ".core-disc canvas, .stage-bg { will-change: transform;" in css)
-    check("no big shadow filter on the moving robot", "width: min(100%, 460px); filter: drop-shadow" not in css)
+    css = (ROOT / "web" / "jv.css").read_text(encoding="utf-8")
+    check("no blur under the cards: only the top bar and dialogs blur", css.count("backdrop-filter") <= 2 and ".card {" in css and "backdrop-filter" not in css[css.index(".card {"):css.index("}", css.index(".card {"))])
+    check("the core is its own layer: its frames do not repaint the cards", ".core-wrap canvas { width: 100%; height: 100%; display: block; will-change: transform; }" in css)
+    check("no big shadow filters anywhere", "drop-shadow" not in css)
+    app = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
+    check("one core canvas, mounted once, moved between visits", "if (!CORE)" in app and "CORE.dataset.mounted" in app)
 
 
 def test_a_broken_calendar_is_not_downloaded_again_and_again():
@@ -56,7 +58,7 @@ def test_a_broken_calendar_is_not_downloaded_again_and_again():
 def test_the_window_polls_a_light_state():
     app = (ROOT / "assistant.py").read_text(encoding="utf-8")
     check("the light state has no skill list and no escaped Russian", 'if r.query.get("lite"):' in app and "ensure_ascii=False" in app)
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    js = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
     check("the window asks for the light state", 'api("/api/state?lite=1")' in js)
 
 

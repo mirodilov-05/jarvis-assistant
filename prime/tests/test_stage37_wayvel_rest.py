@@ -214,7 +214,7 @@ def test_snow_opacity_and_the_pet():
     check("an unfed pet is hungry", pet.hunger() == 100)
     run("pet.care", "Покорми питомца")
     check("fed: not hungry, and the window is told", pet.hunger() == 0 and pet.PET["event"] == "feed")
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    js = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
     check("the snow stops in a hidden window and for reduced motion", "document.hidden" in js and "prefers-reduced-motion" in js)
     pw = (ROOT / "pet_window.py").read_text(encoding="utf-8")
     check("the pet has a feed menu and shows hunger", "Покормить" in pw and "🍖" in pw)

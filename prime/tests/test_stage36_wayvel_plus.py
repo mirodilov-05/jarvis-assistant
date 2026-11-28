@@ -275,8 +275,8 @@ def test_plugins_have_their_own_addresses_and_widgets():
     app = (ROOT / "assistant.py").read_text(encoding="utf-8")
     check("the app server adds them", "core.API_ROUTES" in app)
     check("the microphone feeds the clap detector", "for hook in core.FRAME_HOOKS:" in app)
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    check("three new widgets", all(f'W("{w}"' in js for w in ("shots", "disk", "clip")))
+    js = (ROOT / "web" / "jv-tabs.js").read_text(encoding="utf-8")
+    check("disk, clipboard and screenshots in the Computer tab", all(w in js for w in ("Место на диске", "Буфер обмена", "Скриншоты", "/api/shots/")))
     pet = (ROOT / "pet_window.py").read_text(encoding="utf-8")
     check("the pet is its own process and closes without Jarvis", "time.time() - STATE[\"alive\"] > 30" in pet)
 

@@ -116,7 +116,7 @@ body.home-hud .view { padding: 14px 22px 22px; }
 @keyframes dash { to { stroke-dashoffset: -32; } }
 
 /* =================================================================== 4. СТЕКЛО: soft floating glass */
-.hud.skin-glass::before { content: ""; position: absolute; inset: -14px -22px; z-index: -1; pointer-events: none; filter: blur(10px);
+.hud.skin-glass::before { content: ""; position: absolute; inset: -14px -22px; z-index: -1; pointer-events: none;
   background: radial-gradient(520px 380px at 14% 26%, rgba(var(--accent-rgb), 0.34), transparent 70%),
               radial-gradient(560px 420px at 88% 74%, rgba(167, 139, 255, 0.34), transparent 70%),
               radial-gradient(420px 320px at 62% 6%, rgba(255, 122, 182, 0.2), transparent 70%),
@@ -358,7 +358,7 @@ body.home-hud .view { padding: 14px 22px 22px; }
   background: radial-gradient(600px 420px at 38% 48%, rgba(79, 124, 255, 0.16), transparent 70%), radial-gradient(500px 360px at 80% 20%, rgba(var(--accent-rgb), 0.08), transparent 70%); }
 .robot-stage { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr); gap: 22px; align-items: center; flex: 1; min-height: 560px; }
 .robot-box { position: relative; display: grid; justify-items: center; }
-.robot-wrap { --emo: #4f7cff; --lx: 0px; --ly: 0px; --talk: 0; width: min(100%, 460px); filter: drop-shadow(0 40px 60px rgba(0, 0, 0, 0.6)); }
+.robot-wrap { --emo: #4f7cff; --lx: 0px; --ly: 0px; --talk: 0; width: min(100%, 460px); }
 .robot-svg { width: 100%; height: auto; overflow: visible; }
 .rb-shadow { fill: rgba(0, 0, 0, 0.55); filter: blur(6px); animation: rbShadow 3.2s ease-in-out infinite; transform-origin: 200px 428px; }
 .rb-bot { animation: rbBob 3.2s ease-in-out infinite; transform-origin: 200px 300px; }
@@ -465,3 +465,11 @@ body.home-hud .view { padding: 14px 22px 22px; }
 .ve-sl .range { width: 100%; }
 .ve-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
 @media (max-width: 1100px) { .ve-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .ve-btns { grid-column: 1 / -1; justify-content: flex-start; } }
+
+/* performance: the blur under every card costs a lot; only the «Стекло» look keeps it */
+.hud .dash:not(.skin-glass) .w, .studio .w, .hx-dock { backdrop-filter: none; }
+.dash.skin-glass .w { backdrop-filter: blur(14px) saturate(160%); }
+/* the core animates on its own compositor layer: its frames do not repaint the cards around it */
+.core-disc canvas, .stage-bg { will-change: transform; transform: translateZ(0); }
+.core-wrap { contain: layout paint; }
+.dash.skin-glass .w { backdrop-filter: blur(10px); }

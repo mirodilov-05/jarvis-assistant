@@ -608,7 +608,7 @@
   }
   async function pollSlow() {
     if (document.hidden) return;
-    const jobs = await Promise.allSettled([api("/api/v3"), api("/api/connections"), api("/api/remote"), api("/api/state"), api("/api/shield"), api("/api/calendar?days=1"), api("/api/macros")]);
+    const jobs = await Promise.allSettled([api("/api/v3"), api("/api/connections"), api("/api/remote"), api("/api/state?lite=1"), api("/api/shield"), api("/api/calendar?days=1"), api("/api/macros")]);
     const [v3, conn, remote, state, shield, cal, macros] = jobs.map((j) => (j.status === "fulfilled" ? j.value : null));
     if (v3) STATE.v3 = v3; if (conn) STATE.conn = conn; if (remote) STATE.remote = remote;
     if (state) STATE.state = state; if (shield) STATE.shield = shield; if (cal) STATE.cal = cal; if (macros) STATE.macros = macros;

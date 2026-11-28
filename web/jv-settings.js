@@ -126,11 +126,22 @@
     box.innerHTML = `<div class="grid g2">${card("Общее", "gear", `${set("Город для погоды", "", `<input type="text" id="city" value="${esc(city)}" style="width:200px" aria-label="Город">`)}
         ${set("Не беспокоить в играх", "молчит и освобождает видеопамять", swSet("performance", "game_mode", perf.game_mode !== false, "Игровой режим"))}
         ${set("Знакомство", "пройти первые шаги заново", `<button class="btn sm" id="onb">Открыть</button>`)}
-        ${set("Проверка компьютера", "всё ли готово для Джарвиса", `<button class="btn sm" id="setupChk">Проверить</button>`)}`)}
+        ${set("Проверка компьютера", "всё ли готово для Джарвиса", `<button class="btn sm" id="setupChk">Проверить</button>`)}
+        <div id="studyRow"></div>`)}
       ${card("Данные", "folder", `${set("Папка Джарвиса", "история, заметки и настройки лежат в data — только на этом компьютере", `<button class="btn sm" id="openData">Открыть</button>`)}
         ${set("Перезагрузить навыки", "после добавления плагина", `<button class="btn sm" id="reload">Перезагрузить</button>`)}
         <div id="setupOut"></div>`)}</div>`;
     $("#city").onchange = (e) => setting("weather", "city", e.target.value.trim()).then(() => toast("Город сохранён"));
+    // the public version studies this computer (programs, games, browser, file names) so Jarvis fits its owner
+    const study = async () => {
+      let st; try { st = await api("/api/personalize"); } catch { return; }
+      const r = st.result, row = $("#studyRow"); if (!row) return;
+      const info = st.running ? `Изучаю: ${st.step || "…"}` : r ? `Программ ${r.programs}, игр ${r.games}, файлов ${r.files}` : st.studied ? "изучен" : "ещё не изучен";
+      row.innerHTML = set("Изучение компьютера", info, `<button class="btn sm" id="studyGo" ${st.running ? "disabled" : ""}>Изучить заново</button>`);
+      $("#studyGo").onclick = async () => { await api("/api/personalize", "POST", {}); toast("Изучаю компьютер, минута-две"); setTimeout(study, 900); };
+      if (st.running) setTimeout(study, 1500);
+    };
+    study();
     $("#onb").onclick = () => JVSetup.open();
     $("#openData").onclick = () => api("/api/open-folder", "POST", {}).catch((e) => toast(e.message));
     $("#reload").onclick = (e) => busy(e.currentTarget, async () => { const r = await api("/api/reload", "POST"); toast(r.message || "Навыки перезагружены"); });

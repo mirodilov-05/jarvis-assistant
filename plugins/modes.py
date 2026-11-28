@@ -241,3 +241,70 @@ def persona(ctx: Ctx) -> str:
     return {"tactical": "Тактический режим, сэр.", "coder": "Режим программиста. Слушаю.",
             "business": "Бизнес-режим. Фокус на задачах.", "quiet": "Тихий режим, сэр. Отвечаю текстом.",
             "custom": "Свой характер включён."}[kind]
+
+
+# ------------------------------------------------------------------ what each mode opens, in order, with delays
+
+def _target_name(a) -> str:
+    return str(a.get("target", "")) if isinstance(a, dict) else str(a)
+
+
+@skill(
+    "modes.action_add",
+    title={"ru": "Добавить приложение в режим (с задержкой)"},
+    patterns={"ru": [r"^(?:джарвис )?(?:в|для) (?:режим\w* )?(?P<m>[а-яё]+)(?: режим\w*)? (?:добавь|открывай|запускай) (?P<t>.+?)"
+                     r"(?: через (?P<d>\d+) (?:секунд\w*|сек))?$"]},
+    examples={"ru": ["В режим игры добавь Steam через 5 секунд"]},
+    priority=5,
+)
+def action_add(ctx: Ctx):
+    pid = find_profile(ctx.match.group("m"))
+    if not pid:
+        return None
+    target = ctx.match.group("t").strip()
+    delay = int(ctx.match.group("d") or 0)
+    data = core.profiles()
+    p = data["profiles"][pid]
+    p["actions"] = [a for a in p.get("actions", []) if _target_name(a).lower() != target.lower()] + [{"target": target, "delay": delay}]
+    core.save_profiles(data)
+    when = f" через {delay} с после предыдущего" if delay else ""
+    return f"В режиме «{p['title']}» буду открывать {target}{when}. Всего шагов: {len(p['actions'])}."
+
+
+@skill(
+    "modes.action_list",
+    title={"ru": "Что открывает режим"},
+    patterns={"ru": [r"^(?:джарвис )?что (?:открывает|запускает|включает) (?:режим )?(?P<m>[а-яё]+)(?: режим\w*)?$"]},
+    examples={"ru": ["Что открывает режим игры"]},
+    priority=5,
+)
+def action_list(ctx: Ctx):
+    pid = find_profile(ctx.match.group("m"))
+    if not pid:
+        return None
+    p = core.profiles()["profiles"][pid]
+    steps = [core._action(a) for a in p.get("actions", [])]
+    if not steps:
+        return f"Режим «{p['title']}» ничего не открывает. Скажите «в режим {p['title'].lower()} добавь Steam»."
+    return f"Режим «{p['title']}»: " + ", затем ".join(t + (f" (через {int(d)} с)" if d else "") for t, d in steps) + "."
+
+
+@skill(
+    "modes.action_clear",
+    title={"ru": "Очистить список приложений режима"},
+    patterns={"ru": [r"^(?:джарвис )?(?:очисти|сбрось) (?:список )?режим\w* (?P<m>[а-яё]+)$",
+                     r"^(?:джарвис )?убери все приложения из режима (?P<m>[а-яё]+)$"]},
+    examples={"ru": ["Очисти режим игры"]},
+    priority=5,
+)
+def action_clear(ctx: Ctx):
+    pid = find_profile(ctx.match.group("m"))
+    if not pid:
+        return None
+    data = core.profiles()
+    data["profiles"][pid]["actions"] = []
+    core.save_profiles(data)
+    return f"Режим «{data['profiles'][pid]['title']}» больше ничего не открывает."
+
+
+core._LONG_OK.update({"modes.action_add"})

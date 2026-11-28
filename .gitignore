@@ -65,3 +65,6 @@ supervisor.log
 prime.log
 *.part
 *.tmp
+
+# voice packs that Jarvis builds himself from Piper voices (style_voice)
+voices/packs/*_*/

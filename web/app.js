@@ -335,6 +335,25 @@
       const lines = (H().logs || []).slice(-8).reverse();
       return lines.length ? `<div class="code" style="white-space:pre-wrap;max-height:200px;overflow:auto">${esc(lines.join("\n"))}</div>` : empty("Журнал пуст");
     });
+    W("shots", "Скриншоты", "display", "m", () => {
+      const list = (STATE.plus?.shots || []).slice(0, 6);
+      if (!list.length) return empty("Скриншотов нет", "Скажите «сделай скриншот»");
+      return `<div class="shots">${list.map((f) => `<button type="button" class="shot" data-act="plus" data-args='${esc(JSON.stringify({ kind: "shot_open", name: f.name }))}' title="${esc(f.name)}"><img loading="lazy" alt="${esc(f.name)}" src="/api/shots/${encodeURIComponent(f.name)}"><span>${esc(new Date(f.time * 1000).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }))}</span></button>`).join("")}</div>
+        <div class="foot">${btn("Папка", "plus", { kind: "shots_folder" })}</div>`;
+    });
+    W("disk", "Место на диске", "doc", "m", () => {
+      const p = STATE.plus || {}, d = p.disk;
+      const gb = (n) => (n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1) + " ГБ" : Math.round(n / 2 ** 20) + " МБ");
+      if (!d) return `<div class="sub">${p.disk_busy ? "Считаю папки, около 20 секунд…" : "Покажу, какие папки и кэши занимают больше всего места."}</div><div class="foot">${btn(p.disk_busy ? "Считаю…" : "Проанализировать", "plus", { kind: "disk_scan" }, "primary")}</div>`;
+      const disks = d.disks.map((x) => { const used = 100 - (x.free / x.total) * 100; return `<div class="kv"><span>${esc(x.name)}</span><b class="mono small">свободно ${gb(x.free)} из ${gb(x.total)}</b></div><div class="bar"><i style="width:${used.toFixed(0)}%"></i></div>`; }).join("");
+      const rows = [...d.folders.slice(0, 4), ...d.caches.slice(0, 2)].map((f) => `<div class="kv"><button type="button" class="link ellipsis" data-act="plus" data-args='${esc(JSON.stringify({ kind: "open_path", path: f.path }))}'>${esc(f.name)}</button><b class="mono small">${gb(f.size)}</b></div>`).join("");
+      return disks + rows + `<div class="foot">${btn("Пересчитать", "plus", { kind: "disk_scan" })}</div>`;
+    });
+    W("clip", "Буфер обмена", "doc", "s", () => {
+      const list = STATE.plus?.clip || [];
+      if (!list.length) return empty("История пуста", "Скопируйте текст, и он появится здесь");
+      return list.map((t, i) => `<div class="kv"><span class="ellipsis" title="${esc(t)}">${esc(t)}</span>${btn("Копировать", "plus", { kind: "clip_copy", i })}</div>`).join("") + `<div class="foot">${btn("Очистить", "plus", { kind: "clip_clear" }, "danger")}</div>`;
+    });
     WIDGET_DEFS.forEach((w) => { w.compact = false; });
   }
   const S = () => STATE.state || {};
@@ -470,8 +489,8 @@
     ["grid", "", "Сетка", "Только виджеты, плотной сеткой"], ["focus", "", "Только ядро", "Большое ядро без виджетов"],
   ];
   const SHAPES = [["auto", "Как у цвета"], ["rings", "Кольца"], ["dots", "Точки"], ["grid", "Сетка"], ["shield", "Щит"], ["orbits", "Орбиты"], ["none", "Без фигуры"]];
-  const WGROUPS = { "Компьютер": ["cpu", "programs", "top", "net", "battery", "sound", "display", "services", "lan", "logs"],
-    "Дела и время": ["tasks", "goals", "focus", "calendar", "clock", "macros", "history"], "Связь и дом": ["messengers", "tv", "weather"],
+  const WGROUPS = { "Компьютер": ["cpu", "programs", "top", "net", "battery", "sound", "display", "disk", "services", "lan", "logs"],
+    "Дела и время": ["tasks", "goals", "focus", "calendar", "clock", "macros", "history", "clip", "shots"], "Связь и дом": ["messengers", "tv", "weather"],
     "Джарвис": ["brain", "memory", "docs", "shield", "show"] };
   function thumb(mode, k) {
     const panel = (n) => Array.from({ length: n }, () => "<i></i>").join("");
@@ -608,10 +627,10 @@
   }
   async function pollSlow() {
     if (document.hidden) return;
-    const jobs = await Promise.allSettled([api("/api/v3"), api("/api/connections"), api("/api/remote"), api("/api/state?lite=1"), api("/api/shield"), api("/api/calendar?days=1"), api("/api/macros")]);
-    const [v3, conn, remote, state, shield, cal, macros] = jobs.map((j) => (j.status === "fulfilled" ? j.value : null));
+    const jobs = await Promise.allSettled([api("/api/v3"), api("/api/connections"), api("/api/remote"), api("/api/state?lite=1"), api("/api/shield"), api("/api/calendar?days=1"), api("/api/macros"), api("/api/plus")]);
+    const [v3, conn, remote, state, shield, cal, macros, plus] = jobs.map((j) => (j.status === "fulfilled" ? j.value : null));
     if (v3) STATE.v3 = v3; if (conn) STATE.conn = conn; if (remote) STATE.remote = remote;
-    if (state) STATE.state = state; if (shield) STATE.shield = shield; if (cal) STATE.cal = cal; if (macros) STATE.macros = macros;
+    if (state) STATE.state = state; if (shield) STATE.shield = shield; if (cal) STATE.cal = cal; if (macros) STATE.macros = macros; if (plus) STATE.plus = plus;
     if (location.hash === "" || location.hash === "#/") paintWidgets(false);
   }
   function connectWs() {
@@ -661,6 +680,12 @@
 
   /* ---------- actions (buttons inside widgets and pages) ---------- */
   const ACT = {
+    async plus(args) {
+      if (args.kind === "disk_scan") { STATE.plus = { ...(STATE.plus || {}), disk: null, disk_busy: true }; paintWidgets(false); }
+      await api("/api/plus", "POST", args);
+      if (args.kind === "clip_copy") toast("Скопировано");
+      pollSlow();
+    },
     async goal_mark({ id }) { await api("/api/hud/action", "POST", { kind: "goal_mark", id }); pollHud(); },
     async task_done({ id }) { await api(`/api/tasks/${id}`, "PATCH", { done: true }); toast("Отмечено выполненным"); pollSlow(); },
     async focus({ minutes }) { await api("/api/hud/action", "POST", { kind: "focus", minutes }); pollHud(); toast(minutes ? `Фокус на ${minutes} мин` : "Фокус остановлен"); },

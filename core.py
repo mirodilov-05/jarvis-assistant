@@ -14,6 +14,7 @@ import logging
 import re
 import sys
 import threading
+import time
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -265,6 +266,12 @@ DEFAULT_PROFILES = {
     "rest": {"title": "Отдых", "icon": "🛋", "personality": "friend",
              "features": {**_F, "message_alerts": True, "task_nudges": False},
              "actions": ["https://music.yandex.ru"], "say": "Режим отдыха. Включаю музыку."},
+    "stream": {"title": "Стрим", "icon": "🎥", "personality": "friend",
+               "features": {**_F, "wake_reply": False, "conversation": False, "briefing": False, "greeting": False,
+                            "task_nudges": False, "message_alerts": False, "break_reminders": False,
+                            "water_reminders": False, "dnd": True},
+               "actions": [{"target": "obs", "delay": 0}, {"target": "discord", "delay": 3}],
+               "say": "Режим стрима. Открываю OBS, уведомления выключены."},
     "night": {"title": "Ночь", "icon": "🌙", "personality": "polite",
               "features": {**_F, "wake_reply": False, "briefing": False, "task_nudges": False, "message_alerts": False,
                            "break_reminders": False, "water_reminders": False, "quiet_voice": True, "dnd": True},
@@ -349,22 +356,48 @@ def set_profile(pid: str, announce: bool = True, lang: str = "ru") -> str:
     return p.get("say") or f"Режим {p['title']}."
 
 
-def run_profile_actions(p: dict) -> None:
-    """Open the apps/sites/folders listed for this profile."""
+def _action(item) -> tuple[str, float]:
+    """An action is a path/site/app name, or {"target": ..., "delay": seconds before it}."""
+    if isinstance(item, dict):
+        return str(item.get("target", "")), max(0.0, min(120.0, float(item.get("delay", 0) or 0)))
+    return str(item), 0.0
+
+
+def open_target(target: str) -> bool:
     import os
 
-    for target in p.get("actions", []):
-        try:
-            if target.startswith(("http://", "https://", "shell:", "ms-settings:")) or Path(target).exists():
-                os.startfile(target)
-            else:
-                apps = sys.modules.get("jarvis_plugin_apps")
-                if apps:
-                    found = apps.find_app(target)
-                    if found:
-                        os.startfile(found[1])
-        except Exception:  # noqa: BLE001
-            log.exception("profile action %s failed", target)
+    if not target:
+        return False
+    if target.startswith(("http://", "https://", "shell:", "ms-settings:", "steam:", "discord:")) or Path(target).exists():
+        os.startfile(target)
+        return True
+    apps = sys.modules.get("jarvis_plugin_apps")
+    found = apps.find_app(target) if apps else None
+    if found:
+        os.startfile(found[1])
+        return True
+    return False
+
+
+def run_profile_actions(p: dict) -> None:
+    """Open the apps/sites/folders of this profile in their order, each after its own delay.
+
+    Runs in the background, so «режим игры» answers at once while the apps start one by one."""
+    items = [_action(a) for a in p.get("actions", [])]
+    if not items:
+        return
+
+    def run() -> None:
+        for target, delay in items:
+            if delay:
+                time.sleep(delay)
+            try:
+                if not open_target(target):
+                    log.warning("profile action: nothing found for %r", target)
+            except Exception:  # noqa: BLE001
+                log.exception("profile action %s failed", target)
+
+    threading.Thread(target=run, daemon=True, name="profile-actions").start()
 
 
 def set_feature(name: str, value: bool, pid: str | None = None) -> None:
@@ -569,6 +602,27 @@ def speak(text: str, lang: str = "ru", urgent: bool = False) -> None:
 # ---------------------------------------------------------------------------
 # Event bus for the desktop app (status changes, messages, data updates)
 # ---------------------------------------------------------------------------
+
+FRAME_HOOKS: list[Callable] = []   # fn(int16 frame of 80 ms) called in the microphone thread: must take microseconds
+
+
+def wake_listening() -> None:
+    """Open the ears as if you said the name (set by the app at start)."""
+    fn = CONFIG.get("_wake_fn")
+    if fn:
+        fn()
+
+
+API_ROUTES: list[tuple[str, str, Callable]] = []   # (method, path, async handler) that plugins add to the app server
+
+
+def api_route(method: str, path: str):
+    """A plugin's own address in the app server: @core.api_route("GET", "/api/shots")."""
+    def deco(fn):
+        API_ROUTES.append((method.upper(), path, fn))
+        return fn
+    return deco
+
 
 _listeners: list[Callable[[dict], None]] = []
 

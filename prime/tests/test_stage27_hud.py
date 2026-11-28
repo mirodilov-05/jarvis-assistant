@@ -35,8 +35,8 @@ def jarvis_part():
             check(f"{kind} refused", False)
         except ValueError:
             check(f"{kind} refused", True)
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8") + (ROOT / "web" / "core.js").read_text(encoding="utf-8")
-    check("the home screen has at least 20 widgets", len(re.findall(r'^    W\("', js, re.M)) >= 20)
+    js = "".join((ROOT / "web" / f).read_text(encoding="utf-8") for f in ("jv.js", "jv-tabs.js", "jv-settings.js")) + (ROOT / "web" / "core.js").read_text(encoding="utf-8")
+    check("the window has at least 10 tabs", len(re.findall(r'tab\(\{ id: "', js)) >= 10)
     check("page does not poll through commands", "статус телевизора" not in js and "hudTvStatus" not in js)
 
 

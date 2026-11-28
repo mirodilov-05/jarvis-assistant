@@ -62,10 +62,10 @@ def _shortcut_games() -> list[dict]:
                 body = p.read_text(encoding="utf-8", errors="ignore")
             except OSError:
                 continue
-            if "steam://rungameid" in body or "com.epicgames.launcher" in body:
+            if ("steam://rungameid" in body or "com.epicgames.launcher" in body) and p.stem.lower() not in ("steam", "epic games launcher"):
                 games.append({"name": p.stem, "launch": str(p), "store": "ярлык"})
         for p in root.rglob("*.lnk"):
-            if any(part.lower() in ("games", "игры", "steam", "epic games") for part in p.parts):
+            if any(part.lower() in ("games", "игры", "steam", "epic games") for part in p.parts) and p.stem.lower() not in ("steam", "epic games launcher", "uninstall steam"):
                 games.append({"name": p.stem, "launch": str(p), "store": "ярлык"})
     return games
 

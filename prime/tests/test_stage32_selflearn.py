@@ -69,7 +69,7 @@ def test_telegram_paths_go_through_the_common_path():
     check("«Избранное» answers through core.process", "core.process(cmd" in saved and "core.route(cmd" not in saved)
     app = (ROOT / "assistant.py").read_text(encoding="utf-8")
     check("the window's history is the saved file, not this session's events", '"history": core.read_history(80)' in app)
-    pages = (ROOT / "web" / "pages.js").read_text(encoding="utf-8")
+    pages = (ROOT / "web" / "jv-tabs.js").read_text(encoding="utf-8")
     check("the History tab reads /api/history", "/api/history?limit=" in pages)
 
 
@@ -240,9 +240,9 @@ def test_the_presentation_api_and_screen_are_wired():
     app = (ROOT / "assistant.py").read_text(encoding="utf-8")
     check("GET /api/show exists", 'web.get("/api/show", show_get)' in app)
     check("the audio file can be downloaded, only by its own name", "jarvis_(?:about|report)_(?:ru|en|ja)\\.mp3" in app)
-    js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
-    check("the screen follows the server, not its own counter", "applyShow(" in js and "SL.i = Math.min" not in js)
-    check("the screen buttons drive the server", 'showOp("next")' in js and 'showOp("prev")' in js)
+    js = (ROOT / "web" / "jv-settings.js").read_text(encoding="utf-8")
+    check("the screen follows the server, not its own counter", "apply(await api(\"/api/show\"))" in js and "SL.i = Math.min" not in js)
+    check("the screen buttons drive the server", 'op("next")' in js and 'op("prev")' in js)
 
 
 # ------------------------------------------------------------------ failures found in the owner's own history

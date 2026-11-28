@@ -47,7 +47,7 @@ def poll() -> None:
 
 def post(body: dict) -> None:
     try:
-        req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(URL, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "X-Jarvis": "1"})
         urllib.request.urlopen(req, timeout=3).close()
     except Exception:  # noqa: BLE001
         pass

@@ -236,3 +236,11 @@ def on_game(ev: dict) -> None:
 
 core.subscribe(on_game)
 core._LONG_OK.update({"game.key_add", "game.audio", "game.mic"})
+
+
+@core.api_route("GET", "/api/gamekeys")
+async def api_gamekeys(_r):
+    from aiohttp import web
+    exe = game_exe()
+    return web.json_response({"exe": exe, "name": NAMES.get(exe, exe), "keys": keyset(exe), "presets": {NAMES[e]: k for e, k in PRESETS.items()},
+                              "own": own_keys(), "audio": core.CONFIG.get("game_audio", {}), "mic": core.CONFIG.get("game_mic", {})})

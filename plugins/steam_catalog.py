@@ -186,21 +186,29 @@ def top(ctx: Ctx) -> str:
 
 @core.api_route("GET", "/api/games")
 async def api_games(_r):
+    import asyncio
+
     from aiohttp import web
-    return web.json_response({"top": top_games(6)})
+    g = games_mod()
+    meta = core.load_json(META, {}) or {}
+    every = await asyncio.to_thread(g.all_games) if g else []
+    items = [{"name": x["name"], "store": x.get("store", ""), "genres": (meta.get(appid(x)) or {}).get("genres", [])} for x in every]
+    return web.json_response({"top": top_games(6), "all": items, "names": user_names()})
 
 
 @core.api_route("POST", "/api/games/launch")
 async def api_games_launch(r):
     from aiohttp import web
     body = await r.json()
+    name = str(body.get("name", ""))
     st = core.load_json(STATS, {}) or {}
-    e = st.get(str(body.get("name", "")))
-    if not e:
+    g = games_mod()
+    game = {"name": name, "launch": st[name]["launch"]} if name in st else (g.find_game(name) if g else None)
+    if not game:
         raise web.HTTPNotFound()
-    os.startfile(e["launch"])
-    record_launch({"name": body["name"], "launch": e["launch"]})
-    return web.json_response({"ok": True})
+    os.startfile(game["launch"])
+    record_launch(game)
+    return web.json_response({"ok": True, "reply": f"Запускаю {game['name']}."})
 
 
 core._LONG_OK.update({"games.rename"})

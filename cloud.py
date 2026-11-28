@@ -196,6 +196,10 @@ def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int 
         except requests.RequestException as e:
             errors.append(f"{name}: {e.__class__.__name__}")
             continue
+        if name == "groq":
+            lim = {k.replace("x-ratelimit-", ""): v for k, v in r.headers.items() if k.lower().startswith("x-ratelimit-")}
+            if lim:
+                STATS["limits"] = {**lim, "at": int(time.time())}
         if r.status_code in (404, 400) and ("model_not_found" in r.text or "decommissioned" in r.text
                                             or "does not exist" in r.text):
             _DEAD.add(model)
@@ -229,9 +233,13 @@ def ask(system: str, messages: list[dict], max_tokens: int = 300) -> str:
 
 
 def look(system: str, question: str, png_b64: str, max_tokens: int = 400) -> str:
-    """Gemini vision: screenshot + question."""
+    """Screenshot + question: Gemini when its key is set, otherwise Groq's vision model (free)."""
     if not has("gemini"):
-        raise CloudError("Для зрения нужен бесплатный ключ Gemini: добавьте его в настройках.")
+        import sys
+        lab = sys.modules.get("jarvis_plugin_groq_lab")
+        if lab and has("groq"):
+            return lab.look(f"{system}\n\n{question}", png_b64)
+        raise CloudError("Для зрения нужен бесплатный ключ Groq или Gemini: добавьте его в настройках.")
     text, _ = chat([{"role": "system", "content": system},
                     {"role": "user", "content": [
                         {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png_b64}"}},

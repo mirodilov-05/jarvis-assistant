@@ -335,6 +335,15 @@ def web_snippets(query: str, n: int = 6) -> list[tuple[str, str, str]]:
        examples={"ru": ["Узнай, когда выходит GTA 6", "Найди ответ: высота Эвереста"]}, priority=6)
 def web_answer(ctx: Ctx) -> str:
     q = ctx.group(1).strip(" ?.")
+    lab = sys.modules.get("jarvis_plugin_groq_lab")
+    if lab and lab.key():                     # Groq's own web search first: free and about three seconds
+        try:
+            text = lab.web_answer(q)
+            if text:
+                card("Из интернета · " + q[:40], text, 60000)
+                return _first_sentences(text, 2)
+        except Exception as e:  # noqa: BLE001
+            core.log.warning("groq search failed: %s", e)
     try:
         g = gemini_search(q)
     except Exception as e:  # noqa: BLE001

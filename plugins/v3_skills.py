@@ -111,7 +111,7 @@ def focus_add(ctx: Ctx) -> str:
        patterns={"ru": [r"(?:какой|какая) (?:сейчас |у тебя )?(?:характер|персона|роль)"]},
        examples={"ru": ["Какой сейчас характер?"]}, priority=3)
 def persona_status(ctx: Ctx) -> str:
-    names = {"tactical": "тактический", "coder": "программист", "business": "бизнес", "quiet": "тихий",
+    names = {"tactical": "тактический", "coder": "программист", "business": "бизнес", "quiet": "тихий", "editor": "редактор",
              "custom": "свой", "friend": "друг", "work": "деловой", "polite": "вежливый"}
     return f"Сейчас характер «{names.get(core.mode(), core.mode())}». Меняется словами «характер программист» и т. п."
 

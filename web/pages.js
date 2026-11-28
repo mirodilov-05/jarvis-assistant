@@ -111,18 +111,30 @@
     async render(el, sub) { await drawCommands(el, sub || "macros"); },
     onData(_, force) { if (force && STATE.live === "commands") drawCommands($("#view"), "history"); },
   };
+  /** [[folder, items]] with the items without a folder first. */
+  function byFolder(items) {
+    const m = new Map();
+    items.forEach((x) => { const f = x.folder || ""; if (!m.has(f)) m.set(f, []); m.get(f).push(x); });
+    return [...m.entries()].sort((a, b) => (a[0] ? 1 : 0) - (b[0] ? 1 : 0) || a[0].localeCompare(b[0]));
+  }
+  function aliasView(items) {
+    const list = byFolder(items).map(([f, l]) => (f ? `<h4 class="folder-h">📁 ${esc(f)}</h4>` : "") + l.map((a) => `<div class="cmd-card"><div class="grow"><b style="font-size:15px">«${esc(a.phrase)}»</b><p>→ ${esc(a.command)}</p></div><button class="btn primary" data-again="${esc(a.phrase)}">Запустить</button><button class="btn sm icon ghost" data-adel="${esc(a.id)}" aria-label="Удалить">${svg("x")}</button></div>`).join("")).join("");
+    return `<div class="grid-2"><div class="stack">${list || `<div class="empty"><b>Алиасов пока нет</b>Своё слово для любой команды. Голосом: «когда я говорю погнали, делай включи режим игры»</div>`}</div>
+      ${panel("Новый алиас", "Ваше слово запускает любую команду Джарвиса, встроенную или свою.", `<form id="aliasForm" class="col"><div class="field"><label for="aPhrase">Ваше слово</label><input id="aPhrase" type="text" maxlength="60" placeholder="например: погнали" required></div><div class="field"><label for="aCmd">Какую команду выполнять</label><input id="aCmd" type="text" maxlength="200" placeholder="например: включи режим игры" required></div><div class="field"><label for="aFolder">Папка (необязательно)</label><input id="aFolder" type="text" maxlength="40" placeholder="например: игры"></div><div><button class="btn primary" type="submit">Сохранить</button></div></form>`)}</div>`;
+  }
   let HQ = "";        // the history search
   async function drawCommands(el, tab) {
     let macros = STATE.macros || { items: [] };
     try { macros = await api("/api/macros"); STATE.macros = macros; } catch { /* keep the last list */ }
-    let hist = [], total = 0;
+    let hist = [], total = 0, aliases = [];
+    if (tab === "aliases") { try { aliases = (await api("/api/aliases")).items || []; } catch (e) { toast(e.message); } }
     if (tab === "history") {   // the saved file, not just this session: voice, window and Telegram alike
       try { const r = await api(`/api/history?limit=500${HQ ? "&q=" + encodeURIComponent(HQ) : ""}`); hist = (r.items || []).slice().reverse(); total = r.total || 0; }
       catch (e) { toast(e.message); }
     }
-    el.innerHTML = `<div class="dash-toolbar"><div class="seg" role="tablist"><button type="button" role="tab" data-tab="macros" aria-pressed="${tab === "macros"}">Цепочки</button><button type="button" role="tab" data-tab="history" aria-pressed="${tab === "history"}">История</button></div><span class="spacer"></span><form class="form-row" id="cmdForm" style="flex:0 1 420px"><input type="search" id="cmdIn" placeholder="Быстро: напишите команду Джарвису" aria-label="Команда" style="height:36px"><button class="btn" type="submit">Отправить</button></form></div>
-      ${tab === "macros" ? `<div class="grid-2"><div class="stack">${(macros.items || []).map((m) => `<div class="cmd-card"><div class="grow"><b style="font-size:15px">«${esc(m.phrase)}»</b><p>${(m.actions || []).map((a) => esc(a.value)).join(" → ")}</p></div><button class="btn primary" data-run="${esc(m.id)}">Запустить</button><button class="btn sm icon ghost" data-mdel="${esc(m.id)}" aria-label="Удалить">${svg("x")}</button></div>`).join("") || `<div class="empty"><b>Цепочек пока нет</b>Создайте справа или скажите «Джарвис, запомни команду …»</div>`}</div>
-        ${panel("Новая цепочка", "Одна команда в строке. Например: «открой ютуб», «громкость 30», «напомни через 25 минут перерыв»", `<form id="macroForm" class="col"><div class="field"><label for="mPhrase">Фраза для запуска</label><input id="mPhrase" type="text" maxlength="60" placeholder="например: вечер дома" required></div><div class="field"><label for="mSteps">Команды</label><textarea id="mSteps" rows="5" placeholder="включи фокус на 25 минут&#10;включи музыку для работы" required></textarea></div><div><button class="btn primary" type="submit">Сохранить цепочку</button></div></form>`)}</div>`
+    el.innerHTML = `<div class="dash-toolbar"><div class="seg" role="tablist"><button type="button" role="tab" data-tab="macros" aria-pressed="${tab === "macros"}">Цепочки</button><button type="button" role="tab" data-tab="aliases" aria-pressed="${tab === "aliases"}">Алиасы</button><button type="button" role="tab" data-tab="history" aria-pressed="${tab === "history"}">История</button></div><span class="spacer"></span><form class="form-row" id="cmdForm" style="flex:0 1 420px"><input type="search" id="cmdIn" placeholder="Быстро: напишите команду Джарвису" aria-label="Команда" style="height:36px"><button class="btn" type="submit">Отправить</button></form></div>
+      ${tab === "aliases" ? aliasView(aliases) : tab === "macros" ? `<div class="grid-2"><div class="stack">${byFolder(macros.items || []).map(([f, list]) => (f ? `<h4 class="folder-h">📁 ${esc(f)}</h4>` : "") + list.map((m) => `<div class="cmd-card"><div class="grow"><b style="font-size:15px">«${esc(m.phrase)}»</b><p>${(m.actions || []).map((a) => esc(a.value)).join(" → ")}</p></div><button class="btn primary" data-run="${esc(m.id)}">Запустить</button><button class="btn sm icon ghost" data-mdel="${esc(m.id)}" aria-label="Удалить">${svg("x")}</button></div>`).join("")).join("") || `<div class="empty"><b>Цепочек пока нет</b>Создайте справа или скажите «Джарвис, запомни команду …»</div>`}</div>
+        ${panel("Новая цепочка", "Одна команда в строке. Например: «открой ютуб», «громкость 30», «напомни через 25 минут перерыв»", `<form id="macroForm" class="col"><div class="field"><label for="mPhrase">Фраза для запуска</label><input id="mPhrase" type="text" maxlength="60" placeholder="например: вечер дома" required></div><div class="field"><label for="mFolder">Папка (необязательно)</label><input id="mFolder" type="text" maxlength="40" placeholder="например: дом" list="folderList"></div><div class="field"><label for="mSteps">Команды</label><textarea id="mSteps" rows="5" placeholder="включи фокус на 25 минут&#10;включи музыку для работы" required></textarea></div><div><button class="btn primary" type="submit">Сохранить цепочку</button></div></form>`)}</div>`
       : `<div class="panel"><form class="form-row" id="histSearch" style="margin-bottom:12px"><div class="field grow"><input type="search" id="histQ" value="${esc(HQ)}" placeholder="Поиск по истории: слово из команды или ответа" aria-label="Поиск по истории"></div><button class="btn" type="submit">Найти</button></form><div class="sub" style="margin-bottom:8px">${HQ ? `Найдено: ${hist.length}` : `Показаны последние ${hist.length} из ${total}. Вся история хранится в data/history.jsonl.`}</div><div class="list">${hist.map((h) => `<div class="hist-item"><div class="meta"><span>${esc(h.time || "")}</span><span class="chip">${esc(h.source || "")}</span><span class="chip">${esc(h.skill || h.tools || "ответ")}</span>${h.secs != null ? `<span class="chip" title="Время ответа">⏱ ${esc(String(h.secs).replace(".", ","))} с</span>` : ""}</div><div class="q">${esc(h.user || "")}</div><div class="a">${esc(h.reply || "")}</div><div class="row" style="gap:6px"><button class="btn sm ghost" data-again="${esc(h.user || "")}">Повторить</button></div></div>`).join("") || `<div class="empty"><b>История пуста</b>Здесь появится каждая команда и ответ</div>`}</div></div>`}`;
     el.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => drawCommands(el, b.dataset.tab)));
     const hs = el.querySelector("#histSearch");
@@ -131,12 +143,20 @@
     el.querySelectorAll("[data-run]").forEach((b) => b.addEventListener("click", async () => { await api(`/api/macros/${b.dataset.run}/run`, "POST"); toast("Запускаю"); }));
     el.querySelectorAll("[data-mdel]").forEach((b) => b.addEventListener("click", async () => { if (await ask({ title: "Удалить цепочку?", yes: "Удалить", danger: true })) { await api(`/api/macros/${b.dataset.mdel}`, "DELETE"); drawCommands(el, tab); } }));
     el.querySelectorAll("[data-again]").forEach((b) => b.addEventListener("click", () => JV.sendText(b.dataset.again)));
+    const af = el.querySelector("#aliasForm");
+    if (af) af.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const phrase = $("#aPhrase").value.trim(), command = $("#aCmd").value.trim(), folder = $("#aFolder").value.trim();
+      if (!phrase || !command) return;
+      try { await api("/api/aliases", "POST", { phrase, command, folder }); toast("Алиас сохранён"); drawCommands(el, "aliases"); } catch (err) { toast(err.message); }
+    });
+    el.querySelectorAll("[data-adel]").forEach((b) => b.addEventListener("click", async () => { await api(`/api/aliases/${b.dataset.adel}`, "DELETE"); drawCommands(el, "aliases"); }));
     const mf = el.querySelector("#macroForm");
     if (mf) mf.addEventListener("submit", async (e) => {
       e.preventDefault();
       const phrase = $("#mPhrase").value.trim(), lines = $("#mSteps").value.split("\n").map((s) => s.trim()).filter(Boolean);
       if (!phrase || !lines.length) return;
-      try { await api("/api/macros", "POST", { phrase, actions: lines.map((value) => ({ type: "command", value })) }); toast("Цепочка сохранена"); drawCommands(el, "macros"); }
+      try { await api("/api/macros", "POST", { phrase, folder: ($("#mFolder")?.value || "").trim(), actions: lines.map((value) => ({ type: "command", value })) }); toast("Цепочка сохранена"); drawCommands(el, "macros"); }
       catch (err) { toast(err.message); }
     });
   }
@@ -221,7 +241,9 @@
           ${row("Плотность", "Компактно — меньше отступов и шрифт 13 px", seg(DENSITY, p.density, "data-den"))}
           ${row("Скругление", `${p.radius} px`, `<input class="range" id="rad" type="range" min="4" max="26" value="${p.radius}" style="--v:${(p.radius - 4) / 22 * 100}%;width:200px" aria-label="Скругление">`)}
           ${row("Размер текста", `${p.fs} px`, `<input class="range" id="fs" type="range" min="12" max="17" value="${p.fs}" style="--v:${(p.fs - 12) / 5 * 100}%;width:200px" aria-label="Размер текста">`)}
-          ${row("Анимации", "Выключите, если компьютер тормозит", `<label class="switch"><input type="checkbox" id="anim" ${p.anim ? "checked" : ""} aria-label="Анимации"><span></span></label>`)}`)}
+          ${row("Анимации", "Выключите, если компьютер тормозит", `<label class="switch"><input type="checkbox" id="anim" ${p.anim ? "checked" : ""} aria-label="Анимации"><span></span></label>`)}
+          ${row("Фон", "Падающий снег или мерцающие звёзды за карточками", seg([["", "Нет"], ["snow", "Снег"], ["stars", "Звёзды"]], (STATE.plus || {}).fx || "", "data-fx"))}
+          ${row("Непрозрачность окна", `${(STATE.plus || {}).opacity || 100}%`, `<input class="range" id="opa" type="range" min="40" max="100" value="${(STATE.plus || {}).opacity || 100}" style="--v:${(((STATE.plus || {}).opacity || 100) - 40) / 60 * 100}%;width:200px" aria-label="Непрозрачность окна">`)}`)}
       </div>
       <div class="grid-2" style="margin-top:var(--gap);grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
         ${panel("Раскладка главной", "Выберите готовый набор или настройте всё на главной кнопкой «Персонализация».", `<div class="pills" style="margin-bottom:12px">${Object.keys(PRESETS).map((n) => `<button class="chip ${n === "Полный" ? "on" : ""}" data-preset="${n}">${esc(n)}</button>`).join("")}</div>
@@ -236,6 +258,8 @@
       $("#rad").addEventListener("input", (e) => { p.radius = Number(e.target.value); savePrefs(); applyLook(); });
       $("#fs").addEventListener("input", (e) => { p.fs = Number(e.target.value); savePrefs(); applyLook(); });
       $("#anim").addEventListener("change", (e) => { p.anim = e.target.checked; savePrefs(); applyLook(); });
+      el.querySelectorAll("[data-fx]").forEach((b) => b.addEventListener("click", async () => { const r = await api("/api/ui/look", "POST", { fx: b.dataset.fx }); STATE.plus = { ...(STATE.plus || {}), ...r }; JV.applyFx && JV.applyFx(r.fx); this.render(el); }));
+      $("#opa").addEventListener("change", async (e) => { const r = await api("/api/ui/look", "POST", { opacity: Number(e.target.value) }); STATE.plus = { ...(STATE.plus || {}), ...r }; toast(`Непрозрачность ${r.opacity}%`); });
       $("#btnExport").onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ kind: "jarvis-ui", ...p }, null, 1)], { type: "application/json" })); a.download = "jarvis-ui.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
       $("#fileIn").addEventListener("change", async (e) => {
         try { const x = JSON.parse(await e.target.files[0].text()); if (x.kind !== "jarvis-ui") throw new Error("это не файл настроек Джарвиса"); Object.assign(p, { palette: x.palette, look: x.look, density: x.density, anim: !!x.anim, radius: Number(x.radius) || 16, fs: Number(x.fs) || 14, layout: x.layout || p.layout }); savePrefs(); applyLook(); toast("Настройки загружены"); this.render(el); }
@@ -469,7 +493,7 @@
 
   SEC.character = (el) => {
     const v = V3(), cur = v.persona || "tactical";
-    const opts = [["tactical", "Тактический", "Коротко, по делу, «сэр»"], ["coder", "Программист", "Технично, без лишних слов"], ["business", "Деловой", "Сроки, результат, решения"], ["friend", "Друг", "Тепло, шутки, разговор"], ["quiet", "Тихий", "Отвечает только на экране"], ["custom", "Свой", "Опишите характер сами"]];
+    const opts = [["tactical", "Тактический", "Коротко, по делу, «сэр»"], ["coder", "Программист", "Технично, без лишних слов"], ["editor", "Редактор", "Правит и улучшает тексты"], ["business", "Деловой", "Сроки, результат, решения"], ["friend", "Друг", "Тепло, шутки, разговор"], ["quiet", "Тихий", "Отвечает только на экране"], ["custom", "Свой", "Опишите характер сами"]];
     el.innerHTML = section("character", "Характер", "Как Джарвис формулирует ответы. Меняется сразу.",
       panel("Характер", "", `<div class="col">${opts.map(([id, t, d]) => `<button class="opt" data-persona="${id}" aria-pressed="${cur === id}"><span><b>${t}</b><small>${d}</small></span></button>`).join("")}</div>
         <div class="field" style="margin-top:12px"><label for="cp">Свой характер</label><textarea id="cp" rows="3" placeholder="Например: строгий тренер по английскому, коротко и с исправлением ошибок">${esc(v.custom_persona || "")}</textarea></div>

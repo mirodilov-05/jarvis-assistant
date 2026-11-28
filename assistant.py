@@ -945,6 +945,7 @@ WAKE_REPLIES = {
     "tactical": ["Да, сэр?", "Слушаю, сэр.", "На связи."],
     "coder": ["Слушаю.", "Да?"],
     "business": ["Слушаю.", "Да, по делу?"],
+    "editor": ["Слушаю.", "Да, что поправить?"],
     "quiet": [],
 }
 
@@ -1254,7 +1255,7 @@ class Listener:
     def greet(self) -> None:
         """Only the name was said: answer like a person — without closing the ears."""
         self.set_mode("command", LISTEN_SECONDS)
-        if core.feature("wake_reply") and core.mode() != "quiet":
+        if core.feature("wake_reply") and core.mode() != "quiet" and not core.CONFIG.get("_asleep"):
             macros = _plugin("macros")
             if not (macros and macros.play("wake")):
                 speaker.say(random.choice(WAKE_REPLIES.get(core.mode(), WAKE_REPLIES["polite"])), "ru")
@@ -1935,7 +1936,7 @@ def run_server() -> None:
 
     async def persona_set(r):
         body = await r.json()
-        if body.get("persona") in ("tactical", "coder", "business", "quiet", "custom", "friend", "work", "polite"):
+        if body.get("persona") in ("tactical", "coder", "business", "editor", "quiet", "custom", "friend", "work", "polite"):
             core.save_setting("assistant", "persona", body["persona"])
         if "custom_persona" in body:
             core.save_setting("assistant", "custom_persona", str(body["custom_persona"])[:1500])

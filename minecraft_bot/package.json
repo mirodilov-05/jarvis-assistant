@@ -1,0 +1,12 @@
+{
+  "name": "jarvis-minecraft-bot",
+  "private": true,
+  "description": "Jarvis's helper in Minecraft: mines, builds, follows and guards by voice.",
+  "main": "bot.js",
+  "dependencies": {
+    "mineflayer": "4.39.0",
+    "mineflayer-pathfinder": "2.4.5",
+    "mineflayer-collectblock": "1.6.0",
+    "mineflayer-pvp": "1.3.2"
+  }
+}

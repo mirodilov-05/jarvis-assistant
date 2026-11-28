@@ -68,3 +68,6 @@ prime.log
 
 # voice packs that Jarvis builds himself from Piper voices (style_voice)
 voices/packs/*_*/
+
+# the Minecraft bot packages (installed by npm on the first connect)
+minecraft_bot/node_modules/

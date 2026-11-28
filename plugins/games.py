@@ -7,6 +7,7 @@ import difflib
 import json
 import os
 import re
+import sys
 import winreg
 from pathlib import Path
 
@@ -31,7 +32,7 @@ def _steam_games() -> list[dict]:
             txt = acf.read_text(encoding="utf-8", errors="ignore")
             appid = re.search(r'"appid"\s+"(\d+)"', txt)
             name = re.search(r'"name"\s+"([^"]+)"', txt)
-            if appid and name and not re.search(r"(redistributable|steamworks|proton|runtime)", name.group(1), re.I):
+            if appid and name and not re.search(r"(redistributable|steamworks|proton|runtime|^steam$)", name.group(1), re.I):
                 games.append({"name": name.group(1), "launch": f"steam://rungameid/{appid.group(1)}", "store": "Steam"})
     return games
 
@@ -93,6 +94,9 @@ def find_game(name: str):
     if not games:
         return None
     q = name.lower().strip()
+    cat = sys.modules.get("jarvis_plugin_steam_catalog")
+    if cat:                                   # your own names first: «контра» → Counter-Strike 2
+        q = cat.real_name(q).lower()
     q = _ALIASES.get(q, q)
     names = {g["name"].lower(): g for g in games}
     for n, g in names.items():
@@ -122,10 +126,17 @@ def launch(ctx: Ctx) -> str:
     if not g:
         all_games(refresh=True)  # maybe installed since the last scan
         g = find_game(q)
+    cat = sys.modules.get("jarvis_plugin_steam_catalog")
+    if not g and cat and ctx.lang == "ru":
+        offer = cat.install_offer(ctx, q)     # not installed: the whole Steam store
+        if offer:
+            return offer
     if not g:
         return ctx.t(f"Не нашёл игру «{q}». Скажите «какие у меня игры», чтобы услышать список.",
                      f"«{q}» o'yini topilmadi.")
     os.startfile(g["launch"])
+    if cat:
+        cat.record_launch(g)
     return ctx.t(f"Запускаю {g['name']}. Удачной игры!", f"{g['name']} ishga tushirilmoqda. Omad!")
 
 

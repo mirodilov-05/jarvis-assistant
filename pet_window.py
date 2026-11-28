@@ -2,8 +2,8 @@
 
 Its own process (started by plugins/pet.py) so it never slows the voice. It asks Jarvis for his state twice a second:
 called (recording) → it stops and looks up with «!», thinking → «…», speaking → its mouth moves; happy → it hops, sad → it
-droops and walks slowly, sleepy → it sits and sleeps. Drag it with the mouse, double click opens Jarvis,
-right click hides it. Three looks, all drawn here: bot, cat, slime. It closes itself when Jarvis stops.
+droops and walks slowly, sleepy → it sits and sleeps. Drag it with the mouse, a click strokes it, double click opens Jarvis,
+right click: feed, stroke, hide. It gets hungry over the hours and shows it. Three looks, all drawn here: bot, cat, slime. It closes itself when Jarvis stops.
 """
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ KEY = "#010203"
 W, H = 120, 118
 HAPPY = {"happy", "laugh", "love", "proud", "surprised"}
 SAD = {"sad", "cry", "offended", "angry", "scared"}
-STATE = {"status": "idle", "emotion": "neutral", "alive": time.time(), "quit": False}
+STATE = {"status": "idle", "emotion": "neutral", "alive": time.time(), "quit": False, "hunger": 0, "event": "", "event_at": 0.0}
+FX = {"kind": "", "t0": -10.0, "seen": 0.0}
 
 
 def poll() -> None:
@@ -36,7 +37,8 @@ def poll() -> None:
                 d = json.loads(r.read().decode("utf-8"))
             if not d.get("on", True):
                 STATE["quit"] = True
-            STATE.update(status=d.get("status", "idle"), emotion=d.get("emotion", "neutral"), alive=time.time())
+            STATE.update(status=d.get("status", "idle"), emotion=d.get("emotion", "neutral"), alive=time.time(),
+                         hunger=int(d.get("hunger", 0)), event=d.get("event", ""), event_at=float(d.get("event_at", 0)))
         except Exception:  # noqa: BLE001 — Jarvis is restarting or stopped
             if time.time() - STATE["alive"] > 30:
                 STATE["quit"] = True
@@ -129,12 +131,25 @@ def draw(c: tk.Canvas, t: float, pose: dict) -> None:
         c.create_arc(cx - 7 + ex, my, cx + 7 + ex, my + 9, start=20, extent=140, style="arc", width=2, outline="#10151c")
     else:
         c.create_line(cx - 4 + ex, my, cx + 4 + ex, my, width=2, fill="#10151c")
+    # feeding and petting
+    k, age = FX["kind"], t - FX["t0"]
+    if k == "pet" and 0 <= age < 1.6:
+        for i in range(3):
+            c.create_text(cx - 20 + i * 20, 30 - age * 25 - i * 6, text="♥", font=("Segoe UI", 13, "bold"), fill="#ff6b9a")
+    elif k == "feed" and 0 <= age < 1.6:
+        fy = 6 + age * 120
+        if fy < base - 20:
+            c.create_oval(cx - 7, fy - 5, cx + 7, fy + 5, fill="#d98c4a", outline="#8a4f1f")
+        else:
+            c.create_text(cx + 26 * face, 22, text="ням!", font=("Segoe UI", 10, "bold"), fill="#ffffff")
     # bubble
-    mark = "!" if st == "recording" else "…" if st == "thinking" else "z" if sleepy else ""
+    hungry = pose.get("hunger", 0) >= 70
+    mark = "!" if st == "recording" else "…" if st == "thinking" else "z" if sleepy else "🍖" if hungry else ""
     if mark:
         bx, by = cx + 30 * face, 14
         c.create_oval(bx - 13, by - 11, bx + 13, by + 11, fill="#ffffff", outline=dark)
-        c.create_text(bx, by, text=mark, font=("Segoe UI", 12, "bold"), fill="#10151c")
+        emoji = mark == "🍖"
+        c.create_text(bx, by, text=mark, font=("Segoe UI Emoji" if emoji else "Segoe UI", 11 if emoji else 12, "bold"), fill="#10151c")
 
 
 def main() -> None:
@@ -152,20 +167,35 @@ def main() -> None:
 
     def press(e):
         pose["drag"] = (e.x, e.y)
+        pose["moved"] = False
 
     def move(e):
         if pose["drag"]:
+            pose["moved"] = True
             pose["x"] = root.winfo_pointerx() - pose["drag"][0]
             pose["y"] = min(bottom - H, root.winfo_pointery() - pose["drag"][1])
 
     def release(_e):
+        if not pose.get("moved"):                # a click, not a drag: stroke it
+            care("pet")
         pose["drag"] = None
+
+    def care(what: str) -> None:
+        FX.update(kind=what, t0=time.time() - t0)
+        threading.Thread(target=post, args=({"do": what},), daemon=True).start()
+
+    menu = tk.Menu(root, tearoff=0)
+    menu.add_command(label="Покормить", command=lambda: care("feed"))
+    menu.add_command(label="Погладить", command=lambda: care("pet"))
+    menu.add_separator()
+    menu.add_command(label="Открыть Джарвиса", command=lambda: post({"do": "open"}))
+    menu.add_command(label="Спрятать", command=lambda: (post({"do": "hide"}), root.destroy()))
 
     c.bind("<ButtonPress-1>", press)
     c.bind("<B1-Motion>", move)
     c.bind("<ButtonRelease-1>", release)
     c.bind("<Double-Button-1>", lambda _e: post({"do": "open"}))
-    c.bind("<Button-3>", lambda _e: (post({"do": "hide"}), root.destroy()))
+    c.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
     t0 = time.time()
 
     def tick():
@@ -173,7 +203,9 @@ def main() -> None:
             root.destroy()
             return
         now = time.time()
-        pose["status"], pose["emotion"] = STATE["status"], STATE["emotion"]
+        pose["status"], pose["emotion"], pose["hunger"] = STATE["status"], STATE["emotion"], STATE["hunger"]
+        if STATE["event"] and STATE["event_at"] != FX["seen"]:        # fed or stroked by voice
+            FX.update(kind=STATE["event"], t0=now - t0, seen=STATE["event_at"])
         busy = pose["status"] in ("recording", "thinking", "speaking")
         calm = pose["emotion"] == "sleepy"
         if now > pose["until"]:                       # choose what to do next: walk somewhere or stay a bit

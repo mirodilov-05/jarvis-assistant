@@ -206,6 +206,7 @@ MODES = {
     "business": {"ru": "бизнес", "uz": "biznes"},
     "custom": {"ru": "свой", "uz": "o'zim"},
     "quiet": {"ru": "тихий", "uz": "jim"},
+    "editor": {"ru": "редактор", "uz": "muharrir"},
 }
 
 
@@ -379,6 +380,31 @@ def open_target(target: str) -> bool:
     return False
 
 
+def _proc_words(target: str) -> list[str]:
+    t = target.lower()
+    known = {"яндекс музык": ["yandex", "яндекс"], "yandex music": ["yandex", "яндекс"], "спотифай": ["spotify"],
+             "spotify": ["spotify"], "дискорд": ["discord"], "discord": ["discord"], "стим": ["steam"], "браузер": ["browser", "chrome", "msedge"]}
+    words = next((v for k, v in known.items() if k in t), None)
+    return words or [w for w in re.split(r"[^a-zа-я0-9]+", t) if len(w) > 2]
+
+
+def set_app_volume(target: str, level: int, wait: float = 25.0) -> bool:
+    """The volume of one program (0–100) as soon as it starts making sound: «музыка на 30» in game mode."""
+    from pycaw.pycaw import AudioUtilities
+    words, end = _proc_words(target), time.time() + wait
+    while time.time() < end:
+        hit = False
+        for sess in AudioUtilities.GetAllSessions():
+            name = (sess.Process.name() if sess.Process else "").lower()
+            if name and any(w in name for w in words):
+                sess.SimpleAudioVolume.SetMasterVolume(max(0, min(100, level)) / 100.0, None)
+                hit = True
+        if hit:
+            return True
+        time.sleep(1.0)
+    return False
+
+
 def run_profile_actions(p: dict) -> None:
     """Open the apps/sites/folders of this profile in their order, each after its own delay.
 
@@ -387,15 +413,25 @@ def run_profile_actions(p: dict) -> None:
     if not items:
         return
 
+    raw = list(p.get("actions", []))
+
     def run() -> None:
-        for target, delay in items:
+        for (target, delay), item in zip(items, raw):
             if delay:
                 time.sleep(delay)
+            place = sys.modules.get("jarvis_plugin_windows_plus") if isinstance(item, dict) and item.get("window") else None
+            before = place.windows() if place else None      # a snapshot first: a fast window is not missed
             try:
                 if not open_target(target):
                     log.warning("profile action: nothing found for %r", target)
+                    continue
             except Exception:  # noqa: BLE001
                 log.exception("profile action %s failed", target)
+                continue
+            if isinstance(item, dict) and item.get("volume") is not None:
+                threading.Thread(target=set_app_volume, args=(target, int(item["volume"])), daemon=True).start()
+            if place:
+                threading.Thread(target=place.place_new_window, args=(item["window"], before), daemon=True).start()
 
     threading.Thread(target=run, daemon=True, name="profile-actions").start()
 
@@ -823,6 +859,9 @@ def save_json(path: Path, data) -> None:
 # ---------------------------------------------------------------------------
 
 PENDING: dict = {}               # action waiting for "да"/"нет"
+# fn(text, lang, source) -> reply or None, asked before any skill: sleep mode, dictation into a chat.
+# "" means «taken, say nothing»; None lets the phrase go on as usual.
+INTERCEPTS: list[Callable[[str, str, str], Optional[str]]] = []
 FOLLOWUP = threading.Event()     # assistant should listen again right after speaking
 RECORD_REQUEST = threading.Event()   # start the voice recorder (set by the recorder skill / app)
 ENROLL_REQUEST = threading.Event()   # "запомни мой голос": the listener records ~20 s and saves a voiceprint
@@ -927,6 +966,14 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     pending_reply = _handle_pending(text, lang)
     if pending_reply:
         return pending_reply
+    for hook in INTERCEPTS:
+        try:
+            taken = hook(text, lang, source)
+        except Exception:  # noqa: BLE001
+            log.exception("intercept failed")
+            taken = None
+        if taken is not None:
+            return taken
     if source == "голос":
         text = fix_hearing(text)
     if not _rerouting.get("alias"):

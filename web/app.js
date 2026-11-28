@@ -349,6 +349,12 @@
       const rows = [...d.folders.slice(0, 4), ...d.caches.slice(0, 2)].map((f) => `<div class="kv"><button type="button" class="link ellipsis" data-act="plus" data-args='${esc(JSON.stringify({ kind: "open_path", path: f.path }))}'>${esc(f.name)}</button><b class="mono small">${gb(f.size)}</b></div>`).join("");
       return disks + rows + `<div class="foot">${btn("Пересчитать", "plus", { kind: "disk_scan" })}</div>`;
     });
+    W("notes", "Заметки", "doc", "m", () => {
+      const list = (STATE.notes || []).slice(0, 5);
+      const items = list.map((n) => `<div class="note-row"><div class="grow"><div class="ellipsis">${esc(n.text || "Фото")}</div><span class="faint small">${esc(n.time || "")}</span></div>${(n.photos || []).slice(0, 2).map((f) => `<a href="/api/notes/img/${encodeURIComponent(f)}" target="_blank" rel="noopener"><img class="note-ph" loading="lazy" alt="фото к заметке" src="/api/notes/img/${encodeURIComponent(f)}"></a>`).join("")}</div>`).join("");
+      return `${items || empty("Заметок пока нет", "Скажите «запиши заметку …» или вставьте картинку сюда")}
+        <form class="add-line" data-form="note"><input name="text" type="text" maxlength="400" placeholder="${STATE.notePhoto ? "📎 Фото готово. Подпись:" : "Заметка. Ctrl+V — вставить фото"}" aria-label="Новая заметка"><button class="btn sm primary" type="submit">Сохранить</button></form>`;
+    });
     W("clip", "Буфер обмена", "doc", "s", () => {
       const list = STATE.plus?.clip || [];
       if (!list.length) return empty("История пуста", "Скопируйте текст, и он появится здесь");
@@ -490,7 +496,7 @@
   ];
   const SHAPES = [["auto", "Как у цвета"], ["rings", "Кольца"], ["dots", "Точки"], ["grid", "Сетка"], ["shield", "Щит"], ["orbits", "Орбиты"], ["none", "Без фигуры"]];
   const WGROUPS = { "Компьютер": ["cpu", "programs", "top", "net", "battery", "sound", "display", "disk", "services", "lan", "logs"],
-    "Дела и время": ["tasks", "goals", "focus", "calendar", "clock", "macros", "history", "clip", "shots"], "Связь и дом": ["messengers", "tv", "weather"],
+    "Дела и время": ["tasks", "goals", "focus", "calendar", "clock", "macros", "history", "notes", "clip", "shots"], "Связь и дом": ["messengers", "tv", "weather"],
     "Джарвис": ["brain", "memory", "docs", "shield", "show"] };
   function thumb(mode, k) {
     const panel = (n) => Array.from({ length: n }, () => "<i></i>").join("");
@@ -627,10 +633,10 @@
   }
   async function pollSlow() {
     if (document.hidden) return;
-    const jobs = await Promise.allSettled([api("/api/v3"), api("/api/connections"), api("/api/remote"), api("/api/state?lite=1"), api("/api/shield"), api("/api/calendar?days=1"), api("/api/macros"), api("/api/plus")]);
-    const [v3, conn, remote, state, shield, cal, macros, plus] = jobs.map((j) => (j.status === "fulfilled" ? j.value : null));
+    const jobs = await Promise.allSettled([api("/api/v3"), api("/api/connections"), api("/api/remote"), api("/api/state?lite=1"), api("/api/shield"), api("/api/calendar?days=1"), api("/api/macros"), api("/api/plus"), api("/api/notes/list")]);
+    const [v3, conn, remote, state, shield, cal, macros, plus, notes] = jobs.map((j) => (j.status === "fulfilled" ? j.value : null));
     if (v3) STATE.v3 = v3; if (conn) STATE.conn = conn; if (remote) STATE.remote = remote;
-    if (state) STATE.state = state; if (shield) STATE.shield = shield; if (cal) STATE.cal = cal; if (macros) STATE.macros = macros; if (plus) STATE.plus = plus;
+    if (state) STATE.state = state; if (shield) STATE.shield = shield; if (cal) STATE.cal = cal; if (macros) STATE.macros = macros; if (plus) { STATE.plus = plus; applyFx(plus.fx || ""); } if (notes) STATE.notes = notes.items;
     if (location.hash === "" || location.hash === "#/") paintWidgets(false);
   }
   function connectWs() {
@@ -649,6 +655,7 @@
       else if (ev.type === "open") { location.hash = ev.panel === "history" ? "#/commands" : "#/settings"; }
       else if (ev.type === "reload") location.reload();
       else if (ev.type === "show") syncShow();
+      else if (ev.type === "fx") applyFx(ev.v || "");
     };
     ws.onclose = () => { setStatus("starting"); setTimeout(connectWs, 2000); };
   }
@@ -775,6 +782,64 @@
       try { await ACT.task_done(args); } catch (err) { toast(err.message); }
     }
   });
+  /* ---------- snow / stars behind the cards: one canvas, ~30 frames, stops when hidden or motion is reduced ---------- */
+  const FX = { kind: "", cv: null, parts: [], raf: 0, last: 0 };
+  function applyFx(kind) {
+    if (kind === FX.kind) return;
+    FX.kind = kind; cancelAnimationFrame(FX.raf);
+    if (!kind || matchMedia("(prefers-reduced-motion: reduce)").matches) { if (FX.cv) FX.cv.remove(); FX.cv = null; return; }
+    if (!FX.cv) { FX.cv = document.createElement("canvas"); FX.cv.className = "fx-layer"; FX.cv.setAttribute("aria-hidden", "true"); document.body.prepend(FX.cv); }
+    const size = () => { FX.cv.width = innerWidth; FX.cv.height = innerHeight; };
+    size(); addEventListener("resize", size);
+    const n = kind === "snow" ? 90 : 140;
+    FX.parts = Array.from({ length: n }, () => ({ x: Math.random() * innerWidth, y: Math.random() * innerHeight, r: kind === "snow" ? 1 + Math.random() * 2.6 : 0.4 + Math.random() * 1.4,
+      v: 0.3 + Math.random() * 0.9, d: Math.random() * 6.28, t: Math.random() * 6.28 }));
+    const g = FX.cv.getContext("2d");
+    const step = (ts) => {
+      FX.raf = requestAnimationFrame(step);
+      if (document.hidden || ts - FX.last < 33) return;
+      FX.last = ts;
+      g.clearRect(0, 0, FX.cv.width, FX.cv.height);
+      g.fillStyle = "#fff";
+      for (const p of FX.parts) {
+        if (FX.kind === "snow") {
+          p.y += p.v; p.x += Math.sin((p.d += 0.01)) * 0.4;
+          if (p.y > FX.cv.height + 4) { p.y = -4; p.x = Math.random() * FX.cv.width; }
+          g.globalAlpha = 0.75;
+        } else {
+          p.t += 0.03 * p.v; g.globalAlpha = 0.25 + 0.6 * Math.abs(Math.sin(p.t));
+        }
+        g.beginPath(); g.arc(p.x, p.y, p.r, 0, 6.283); g.fill();
+      }
+    };
+    FX.raf = requestAnimationFrame(step);
+  }
+  /** A pasted picture as a PNG data URL (other formats are redrawn on a canvas). */
+  function pngOf(blob) {
+    return new Promise((ok, bad) => {
+      const r = new FileReader();
+      r.onload = () => {
+        if (blob.type === "image/png") return ok(r.result);
+        const img = new Image();
+        img.onload = () => { const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext("2d").drawImage(img, 0, 0); ok(c.toDataURL("image/png")); };
+        img.onerror = bad; img.src = r.result;
+      };
+      r.onerror = bad; r.readAsDataURL(blob);
+    });
+  }
+  document.addEventListener("paste", async (e) => {
+    const item = [...(e.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
+    if (!item) return;
+    const inNote = e.target.closest && e.target.closest('form[data-form="note"]');
+    const typing = e.target.matches && e.target.matches("input, textarea, [contenteditable]");
+    if (!inNote && (typing || !(location.hash === "" || location.hash === "#/"))) return;
+    e.preventDefault();
+    try {
+      const data = await pngOf(item.getAsFile());
+      if (inNote) { STATE.notePhoto = data; toast("Фото прикреплено, нажмите «Сохранить»"); const i = inNote.querySelector("input"); if (i) i.placeholder = "📎 Фото готово. Подпись:"; }
+      else { const r = await api("/api/shots", "POST", { image: data }); toast("В галерее: " + r.name); pollSlow(); }
+    } catch (err) { toast(err.message || "Не получилось вставить картинку"); }
+  });
   document.addEventListener("submit", async (e) => {
     const f = e.target.closest("form[data-form]"); if (!f) {
       if (e.target.id === "askForm") { e.preventDefault(); const v = $("#askIn").value.trim(); if (v) { $("#askIn").value = ""; sendText(v); } }
@@ -787,6 +852,12 @@
         if (!fd.text?.trim()) return;
         await api("/api/tasks", "POST", { text: fd.text.trim() });
         f.reset(); toast("Дело добавлено"); pollSlow();
+      } else if (f.dataset.form === "note") {
+        const text = (fd.text || "").trim();
+        if (STATE.notePhoto) { await api("/api/notes/photo", "POST", { text, image: STATE.notePhoto }); STATE.notePhoto = null; }
+        else if (text) await api("/api/notes", "POST", { text });
+        else return;
+        f.reset(); toast("Заметка сохранена"); pollSlow();
       } else if (f.dataset.form === "docs") {
         const r = await api("/api/hud/action", "POST", { kind: "find", query: fd.q || "" });
         STATE.docResult = (r.items || []).map((x) => ({ file: x.name, path: x.path, text: x.dir || "", page: 0 }));
@@ -1034,7 +1105,7 @@
   }
 
   /* expose the pieces the pages need */
-  window.JV = { $, $$, esc, api, toast, ask, dialog, clone, PREFS: () => PREFS, savePrefs, applyLook, STATE, H, S, PALETTES, palette, LOOKS, DENSITY, PRESETS, DEFAULT_PREFS, svg, ICON, num, dmy, hm, plural, hudAct, pollHud, pollSlow, route, openStage, sendText, renderDashboardShell, widgetDefs: () => WIDGET_DEFS, layoutItems, EDIT, ACT };
+  window.JV = { applyFx, $, $$, esc, api, toast, ask, dialog, clone, PREFS: () => PREFS, savePrefs, applyLook, STATE, H, S, PALETTES, palette, LOOKS, DENSITY, PRESETS, DEFAULT_PREFS, svg, ICON, num, dmy, hm, plural, hudAct, pollHud, pollSlow, route, openStage, sendText, renderDashboardShell, widgetDefs: () => WIDGET_DEFS, layoutItems, EDIT, ACT };
   if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", boot);
   else boot();
 })();

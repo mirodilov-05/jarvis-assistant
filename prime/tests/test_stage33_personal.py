@@ -145,10 +145,10 @@ def test_weather_asks_for_the_city_and_remembers_it():
 
 
 def test_first_run_studies_the_computer():
-    js = (ROOT / "web" / "pages.js").read_text(encoding="utf-8")
-    check("the first run has five steps, the last one studies the PC", '"Ваш город", "Ваш компьютер"' in js and "/api/personalize" in js)
+    js = (ROOT / "web" / "jv-settings.js").read_text(encoding="utf-8")
+    check("the first run has five steps here, the last one studies the PC", '"Ваш город", ...(ONB.hasStudy ? ["Ваш компьютер"] : [])' in js and "/api/personalize" in js)
     check("the voice step can be skipped (no microphone yet)", 'id="onbSkip"' in js)
-    check("Settings can study the PC again", 'id="btnStudy"' in js)
+    check("Settings can study the PC again", 'id="studyGo"' in js)
     app = (ROOT / "assistant.py").read_text(encoding="utf-8")
     check("the study has its API, started only from Jarvis's own window", 'web.post("/api/personalize", personalize_post)' in app
           and "_own_page(r)\n        import personalize" in app)

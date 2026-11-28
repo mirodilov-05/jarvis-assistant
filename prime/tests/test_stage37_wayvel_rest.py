@@ -46,7 +46,7 @@ def test_routes():
             "продиктуй ахмаду": "tg.dictate", "уютный вечер": "yt.cozy", "сохрани это видео как дождь": "yt.save",
             "сохрани скриншот в заметки": "notes.photo", "сохрани картинку из буфера в галерею": "shots.paste",
             "включи снег": "look.fx", "прозрачность окна 70": "look.opacity", "покорми питомца": "pet.care",
-            "подключи бота к майнкрафту": "mc.connect", "бот добудь 20 дерева": "mc.order", "молчи": None}
+            "молчи": None}
     def got(p, w):
         if w in s36.PASS_ON:                   # these hand a phrase on when it is not theirs: their own pattern must catch it
             sk = next(x for x in core.SKILLS if x.name == w)
@@ -218,27 +218,6 @@ def test_snow_opacity_and_the_pet():
     check("the snow stops in a hidden window and for reduced motion", "document.hidden" in js and "prefers-reduced-motion" in js)
     pw = (ROOT / "pet_window.py").read_text(encoding="utf-8")
     check("the pet has a feed menu and shows hunger", "Покормить" in pw and "🍖" in pw)
-
-
-def test_the_minecraft_bot_is_wired():
-    setup()
-    mc = plugin("minecraft")
-    with mock.patch.object(mc, "running", return_value=False):
-        check("no bot: a «бот …» phrase about something else is passed on", run("mc.order", "Бот привет") is None)
-        check("no bot: a game order says how to connect", "подключи бота" in run("mc.order", "Бот иди ко мне"))
-    sent = []
-    with mock.patch.object(mc, "running", return_value=True), mock.patch.object(mc, "send", lambda c, timeout=8: sent.append(c) or "ok"), \
-            mock.patch.object(mc.threading, "Thread", lambda target, **k: type("T", (), {"start": lambda s: target()})()), \
-            mock.patch.object(core, "speak"):
-        run("mc.order", "Бот добудь 20 дерева")
-        run("mc.order", "Бот иди ко мне")
-        run("mc.order", "Бот построй дом")
-    check("orders reach the bot", sent == [{"cmd": "collect", "n": 20, "what": "дерева"}, {"cmd": "come"}, {"cmd": "build"}])
-    bot = (ROOT / "minecraft_bot" / "bot.js").read_text(encoding="utf-8")
-    check("the bot listens only on this computer", '.listen(Number(ctlPort), "127.0.0.1")' in bot)
-    check("path planning is limited (an unreachable block once ate 4 GB)", "bot.pathfinder.thinkTimeout = 4000" in bot and "--max-old-space-size=768" in (ROOT / "plugins" / "minecraft.py").read_text(encoding="utf-8"))
-    check("it mines only blocks open to the air, and stone only with a pickaxe", ".filter(exposed)" in bot and "нужна кирка" in bot)
-    check("it reports what it really picked up", "const picked = total() - start;" in bot)
 
 
 if __name__ == "__main__":

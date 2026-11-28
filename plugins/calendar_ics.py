@@ -39,6 +39,8 @@ def _fetch(url: str, start: dt.datetime, end: dt.datetime) -> list[dict]:
     import recurring_ical_events
 
     raw = requests.get(url.replace("webcal://", "https://"), timeout=15).content
+    if raw.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+        raise ValueError("ссылка ведёт на веб-страницу, а не на календарь .ics — вставьте «Секретный адрес в формате iCal»")
     try:
         cal = icalendar.Calendar.from_ical(raw)
     except ValueError:
@@ -63,7 +65,7 @@ def events(day: dt.date, days: int = 1) -> list[dict]:
     for url in ics_urls():
         key = (url, day, days)
         hit = _CACHE.get(key)
-        if hit and time.time() - hit[0] < 600:
+        if hit and time.time() - hit[0] < (900 if url in _BROKEN else 600):
             out.extend(hit[1])
             continue
         try:
@@ -72,6 +74,7 @@ def events(day: dt.date, days: int = 1) -> list[dict]:
             out.extend(got)
             _BROKEN.discard(url)
         except Exception as e:  # noqa: BLE001 — one calendar must not break the others
+            _CACHE[key] = (time.time(), [])        # a broken link is not downloaded again for 15 minutes
             if url not in _BROKEN:
                 _BROKEN.add(url)
                 core.log.warning("Calendar could not be read (%s): %s", type(e).__name__, str(e)[:120])

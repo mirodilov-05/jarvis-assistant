@@ -75,7 +75,7 @@ async def wake(cfg: dict[str, Any], wait: float | None = None) -> str:
     t0 = time.monotonic()
     try:
         await _drop()
-        await asyncio.wait_for(_send(cfg, ["KEY_POWER"]), timeout=6)
+        await asyncio.wait_for(_send(cfg, ["KEY_POWER"]), timeout=3)      # a sleeping link: Wake-on-LAN sooner
         via = "по сети"
     except (TvError, asyncio.TimeoutError):
         via = None
@@ -92,7 +92,7 @@ async def wake(cfg: dict[str, Any], wait: float | None = None) -> str:
             return f"Телевизор включился за {time.monotonic() - t0:.0f} с" + (f" ({via})." if via else " (пакетом сети).")
         await asyncio.sleep(0.5)
     if wait < WAKE_WAIT_S:          # the command is sent: he is still starting, do not keep the owner waiting
-        return "Включаю телевизор, он ещё загружается. Через несколько секунд будет готов."
+        return "Включаю телевизор. Через несколько секунд он будет готов."
     return (f"Телевизор не ответил за {WAKE_WAIT_S:.0f} с. Проверьте в его настройках «Включение по сети» "
             "и что он подключён к той же сети.")
 

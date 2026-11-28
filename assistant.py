@@ -294,8 +294,48 @@ class Speaker:
                    "en": "en-US-AndrewNeural",      # warm, confident: a presenter's voice
                    "ja": "ja-JP-KeitaNeural"}
 
+    TTS_CACHE = core.DATA / "tts_cache"
+
+    def _cache_path(self, text: str, voice: str, rate: str, pitch: str):
+        import hashlib
+        return self.TTS_CACHE / (hashlib.sha1(f"{voice}|{rate}|{pitch}|{text}".encode("utf-8")).hexdigest()[:20] + ".mp3")
+
     def _edge_synth(self, text: str, voice: str, timeout: float, tries: int, rate: str = "+0%", pitch: str = "+0Hz") -> bytes | None:
-        """One sentence as MP3 bytes from Microsoft's voices (a short piece: it arrives in about a second)."""
+        """One sentence as MP3 bytes from Microsoft's voices (a short piece: it arrives in about a second).
+        Short phrases («Слушаю, сэр», «Готово») are kept on disk: the second time they sound at once."""
+        short = len(text) <= 120
+        if short:
+            f = self._cache_path(text, voice, rate, pitch)
+            try:
+                return f.read_bytes()
+            except OSError:
+                pass
+        data = self._edge_fetch(text, voice, timeout, tries, rate, pitch)
+        if data and short:
+            try:
+                self.TTS_CACHE.mkdir(parents=True, exist_ok=True)
+                self._cache_path(text, voice, rate, pitch).write_bytes(data)
+            except OSError:
+                pass
+        return data
+
+    def warm_cache(self, phrases: list[str], lang: str = "ru") -> None:
+        """Prepares the frequent short phrases in the background, so the first «Слушаю» has no pause."""
+        if cfg("voice", f"tts_engine_{lang}", "piper" if lang == "ru" else "edge") != "edge":
+            return
+        voice = cfg("voice", f"edge_voice_{lang}") or self.EDGE_VOICES.get(lang, "")
+        speed, tone = voice_profile(f"edge_{lang}")
+        try:
+            speed += float(str(cfg("voice", "edge_rate", "+0%")).rstrip("%"))
+        except ValueError:
+            pass
+        rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6):+d}Hz"
+        for ph in phrases:
+            for part in _sentences(speakable(ph), 220):
+                if not self._cache_path(part, voice, rate, pitch).exists():
+                    self._edge_synth(part, voice, 12, 1, rate, pitch)
+
+    def _edge_fetch(self, text: str, voice: str, timeout: float, tries: int, rate: str, pitch: str) -> bytes | None:
         import edge_tts
 
         async def go() -> bytes:
@@ -344,7 +384,11 @@ class Speaker:
             speed += float(base)
         except ValueError:
             pass
-        rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6):+d}Hz"      # tone %: about 1.6 Hz per percent
+        try:
+            extra_hz = float(str(cfg("voice", "edge_pitch", "+0Hz")).lower().rstrip("hz"))
+        except ValueError:
+            extra_hz = 0.0
+        rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6 + extra_hz):+d}Hz"      # tone %: about 1.6 Hz per percent
         parts = _sentences(text, 220 if lang != "ja" else 90)
         if not parts:
             return True
@@ -889,6 +933,19 @@ WAKE_REPLIES = {
     "business": ["Слушаю.", "Да, по делу?"],
     "quiet": [],
 }
+
+
+def _warm_voice() -> None:
+    """The replies to the name and the short «готово» answers are made ahead, so they sound without a pause."""
+    time.sleep(25)
+    try:
+        phrases = sorted({p for group in WAKE_REPLIES.values() for p in group} | {"Готово.", "Хорошо.", "Повторите, пожалуйста."})
+        speaker.warm_cache(phrases, "ru")
+    except Exception:  # noqa: BLE001 — a cache is a nicety
+        log.exception("voice cache warm-up failed")
+
+
+threading.Thread(target=_warm_voice, daemon=True, name="tts-warm").start()
 
 
 class AGC:
@@ -2259,8 +2316,12 @@ def run_server() -> None:
     async def skills_get(_r):
         return web.json_response({"count": len(core.SKILLS)})
 
-    async def state(_r):
-        return web.json_response(await asyncio.to_thread(app_state))
+    async def state(r):
+        d = await asyncio.to_thread(app_state)
+        if r.query.get("lite"):            # the window polls this: no skill list (40 KB), Russian not escaped
+            d = {k: v for k, v in d.items() if k != "skills"}
+            return web.json_response(d, dumps=lambda o: json.dumps(o, ensure_ascii=False))
+        return web.json_response(d)
 
     async def history_get(r):
         """The saved history (data/history.jsonl), newest last. ?limit= up to 5000, ?q= filters by words."""
@@ -2297,7 +2358,10 @@ def run_server() -> None:
         return web.FileResponse(path, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     async def command(r):
-        body = await r.json()
+        try:
+            body = await r.json()
+        except (ValueError, UnicodeDecodeError):      # not JSON or not UTF-8: a clear answer, not a server error
+            return web.json_response({"reply": "Не понял запрос: нужен JSON в UTF-8.", "secs": None}, status=400)
         text = (body.get("text") or "").strip()
         lang = core.detect_lang(text)
         speak = bool(body.get("speak", cfg("voice", "speak_text_replies", False)))

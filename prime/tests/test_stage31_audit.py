@@ -115,7 +115,7 @@ def test_tv_wake_waits_for_the_caller_budget():
     )
     r = subprocess.run([sys.executable, "-X", "utf8", "-c", snippet], cwd=str(ROOT / "prime"),
                        capture_output=True, text=True, timeout=120)
-    check("the TV wake default resolves, and a short wait answers at once", "ещё загружается" in r.stdout and r.returncode == 0)
+    check("the TV wake default resolves, and a short wait answers at once", "Включаю телевизор" in r.stdout and r.returncode == 0)
 
 
 def test_hardware_reads_are_fast_and_name_windows_11():

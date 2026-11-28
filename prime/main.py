@@ -139,7 +139,7 @@ class Prime:
             st = await tv.status(tv_cfg())
             if st["online"] and st["power"] == "on":
                 return "Телевизор уже включён."
-            return await tv.wake(tv_cfg(), wait=8.0)
+            return await tv.wake(tv_cfg(), wait=2.5)      # answer at once; the TV keeps starting by itself
 
         async def tv_off() -> str:
             return await tv.press(tv_cfg(), [tv.POWER_OFF])

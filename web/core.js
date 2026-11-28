@@ -42,12 +42,16 @@
   function drawEarth(g, c, Rs, s, A, LV) {
     if (!EARTH.pts) EARTH.pts = buildEarth();
     const P = EARTH.pts;
-    const sphere = g.createRadialGradient(c - Rs * 0.25, c - Rs * 0.3, Rs * 0.1, c, c, Rs);    // the dark body
-    sphere.addColorStop(0, "rgba(6,14,22,0.96)"); sphere.addColorStop(1, "rgba(1,3,6,0.98)");
-    g.fillStyle = sphere; g.beginPath(); g.arc(c, c, Rs, 0, 7); g.fill();
-    const atm = g.createRadialGradient(c, c, Rs * 0.86, c, c, Rs * 1.14);                      // atmosphere on the rim
-    atm.addColorStop(0, `rgba(${A},0)`); atm.addColorStop(0.45, `rgba(${A},${0.28 + LV * 0.3})`); atm.addColorStop(1, `rgba(${A},0)`);
-    g.fillStyle = atm; g.beginPath(); g.arc(c, c, Rs * 1.14, 0, 7); g.fill();
+    const gk = `${Math.round(c)}|${Math.round(Rs)}|${A}`;                                     // made once per size and colour
+    if (EARTH.gk !== gk) {
+      EARTH.gk = gk;
+      EARTH.sphere = g.createRadialGradient(c - Rs * 0.25, c - Rs * 0.3, Rs * 0.1, c, c, Rs);    // the dark body
+      EARTH.sphere.addColorStop(0, "rgba(6,14,22,0.96)"); EARTH.sphere.addColorStop(1, "rgba(1,3,6,0.98)");
+      EARTH.atm = g.createRadialGradient(c, c, Rs * 0.86, c, c, Rs * 1.14);                    // atmosphere on the rim
+      EARTH.atm.addColorStop(0, `rgba(${A},0)`); EARTH.atm.addColorStop(0.45, `rgba(${A},0.58)`); EARTH.atm.addColorStop(1, `rgba(${A},0)`);
+    }
+    g.fillStyle = EARTH.sphere; g.beginPath(); g.arc(c, c, Rs, 0, 7); g.fill();
+    g.globalAlpha = (0.28 + LV * 0.3) / 0.58; g.fillStyle = EARTH.atm; g.beginPath(); g.arc(c, c, Rs * 1.14, 0, 7); g.fill(); g.globalAlpha = 1;
     if (!P) return;
     const rot = s * 0.11, ca = Math.cos(rot), sa = Math.sin(rot), tilt = 0.38, ct = Math.cos(tilt), sn = Math.sin(tilt);
     const buckets = [[], [], [], [], [], []];
@@ -161,10 +165,22 @@
     }
   }
 
+  const LAYER = {};
+  function layer(key, W, paint) {
+    let l = LAYER[key.split("|")[0]];
+    if (!l || l.key !== key) {
+      const cv = l?.cv || document.createElement("canvas");
+      cv.width = W; cv.height = W;
+      const lg = cv.getContext("2d"); lg.clearRect(0, 0, W, W); paint(lg);
+      l = LAYER[key.split("|")[0]] = { key, cv };
+    }
+    return l.cv;
+  }
+  const PERF = { frames: 0, ms: 0 };                // the cost of a frame, for the performance test
   function draw(t) {
     const orb = st.canvas, g = st.g;
     const busy = (st.status !== "listening" && st.status !== "starting" && st.status !== "game") || st.lv > 0.12 || st.level > 0.15;
-    const every = st.game ? 480 : st.lite ? 110 : busy ? 24 : 48;
+    const every = st.game ? 480 : st.lite ? 110 : busy ? 33 : 60;      // 30 frames when he talks, ~16 when he waits
     if (t - st.last < every) return;
     st.last = t;
     if (!fit()) return;
@@ -175,42 +191,57 @@
       : st.status === "recording" ? Math.max(0.1, st.level) : Math.min(0.35, st.level * 0.6);
     st.lv += (want - st.lv) * 0.18;
     const LV = st.lv;
+    const t0 = performance.now();
     g.clearRect(0, 0, W, W);
-    const halo = g.createRadialGradient(c, c, R0 * 0.3, c, c, R0);
-    halo.addColorStop(0, `rgba(${A},${0.17 + LV * 0.25})`); halo.addColorStop(1, `rgba(${A},0)`);
-    g.fillStyle = halo; g.fillRect(0, 0, W, W);
+    const halo = layer(`halo|${W}|${A}`, W, (lg) => {        // the glow: one gradient, brighter by alpha
+      const h = lg.createRadialGradient(c, c, R0 * 0.3, c, c, R0);
+      h.addColorStop(0, `rgba(${A},0.42)`); h.addColorStop(1, `rgba(${A},0)`);
+      lg.fillStyle = h; lg.fillRect(0, 0, W, W);
+    });
+    g.globalAlpha = (0.17 + LV * 0.25) / 0.42; g.drawImage(halo, 0, 0); g.globalAlpha = 1;
 
     g.lineCap = "round"; g.lineWidth = Math.max(1, W / 420);
-    for (let i = 0; i < N; i++) {                           // 1. circular waveform
+    const buckets = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    for (let i = 0; i < N; i++) {                           // 1. circular waveform: four strokes, not 160
       const a = i / N * Math.PI * 2 - Math.PI / 2;
       const k = NOISE[(i + Math.floor(s * 9)) % N] * 0.6 + NOISE[(i * 3 + Math.floor(s * 14)) % N] * 0.4;
-      const len = R0 * (0.012 + k * (0.018 + LV * 0.11)), r1 = R0 * 0.87;
-      g.strokeStyle = `rgba(${A},${0.3 + k * 0.4 + LV * 0.3})`;
-      g.beginPath(); g.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
-      g.lineTo(c + Math.cos(a) * (r1 + len), c + Math.sin(a) * (r1 + len)); g.stroke();
+      const len = R0 * (0.012 + k * (0.018 + LV * 0.11)), r1 = R0 * 0.87, ca = Math.cos(a), sa = Math.sin(a);
+      const b = buckets[Math.min(3, Math.floor(k * 4))];
+      b.moveTo(c + ca * r1, c + sa * r1); b.lineTo(c + ca * (r1 + len), c + sa * (r1 + len));
     }
-    for (let i = 0; i < 72; i++) {                          // 2. ticks
-      const a = i / 72 * Math.PI * 2 + s * 0.05, big = i % 6 === 0;
-      g.strokeStyle = `rgba(${A},${big ? 0.7 : 0.22})`; g.lineWidth = big ? 1.6 : 1;
-      const r1 = R0 * 0.835, r2 = R0 * (big ? 0.805 : 0.82);
-      g.beginPath(); g.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); g.lineTo(c + Math.cos(a) * r2, c + Math.sin(a) * r2); g.stroke();
-    }
+    buckets.forEach((b, j) => { g.strokeStyle = `rgba(${A},${0.3 + (j + 0.5) / 4 * 0.4 + LV * 0.3})`; g.stroke(b); });
+
     const cloud = st.cloud || {}, good = st.sys && !cloud.error && sys.cpu < 92;
     const label = (cloud.groq || cloud.gemini ? "CLOUD HYBRID" : "LOCAL MODE") + " · SYSTEM STATUS: " + (good ? "OPTIMAL" : st.sys ? "ATTENTION" : "…");
-    const fs = Math.max(8, R0 * 0.04);
-    g.fillStyle = good ? `rgba(${A},0.82)` : "rgba(255,176,32,0.9)";
-    arcText(g, label, c, c, R0 * 0.752, s * 0.07 - 2.4, fs);
-    arcText(g, label, c, c, R0 * 0.752, s * 0.07 - 2.4 + Math.PI, fs);
+    const ring = layer(`ring|${W}|${A}|${label}`, W, (lg) => {   // 2. ticks and the words around: drawn once, turned
+      for (let i = 0; i < 72; i++) {
+        const a = i / 72 * Math.PI * 2, big = i % 6 === 0;
+        lg.strokeStyle = `rgba(${A},${big ? 0.7 : 0.22})`; lg.lineWidth = big ? 1.6 : 1;
+        const r1 = R0 * 0.835, r2 = R0 * (big ? 0.805 : 0.82);
+        lg.beginPath(); lg.moveTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1); lg.lineTo(c + Math.cos(a) * r2, c + Math.sin(a) * r2); lg.stroke();
+      }
+      const fs = Math.max(8, R0 * 0.04);
+      lg.fillStyle = good ? `rgba(${A},0.82)` : "rgba(255,176,32,0.9)";
+      arcText(lg, label, c, c, R0 * 0.752, -2.4, fs);
+      arcText(lg, label, c, c, R0 * 0.752, -2.4 + Math.PI, fs);
+    });
+    if (!REDUCE) { g.save(); g.translate(c, c); g.rotate(s * 0.06); g.drawImage(ring, -c, -c); g.restore(); } else g.drawImage(ring, 0, 0);
 
     const arcs = st.sys ? [[sys.cpu, `rgb(${A})`, "CPU"], [sys.ram_pct, "#a78bff", "RAM"], [st.gpu ? st.gpu.util : 0, "#37e0a0", "GPU"]] : [];
-    arcs.forEach(([v, col, nm], i) => {                     // 3. load arcs
+    arcs.forEach(([v, col], i) => {                         // 3. load arcs
       const a0 = -Math.PI / 2 + i * Math.PI * 2 / 3 + 0.12, span = Math.PI * 2 / 3 - 0.24, r = R0 * 0.672;
       g.lineWidth = R0 * 0.022; g.lineCap = "butt";
       g.strokeStyle = "rgba(255,255,255,0.07)"; g.beginPath(); g.arc(c, c, r, a0, a0 + span); g.stroke();
       g.strokeStyle = col; g.beginPath(); g.arc(c, c, r, a0, a0 + span * clamp(v, 0, 100) / 100); g.stroke();
-      g.fillStyle = "rgba(255,255,255,0.85)";
-      arcText(g, `${nm} ${Math.round(v)}%`, c, c, st.core === "globe" ? R0 * 0.715 : R0 * 0.625, a0 + 0.03, Math.max(9, R0 * 0.038));
     });
+    if (arcs.length) {                                      // their captions change once a second at most
+      const vals = arcs.map(([v]) => Math.round(v)).join(",");
+      g.drawImage(layer(`caps|${W}|${st.core}|${vals}`, W, (lg) => {
+        lg.fillStyle = "rgba(255,255,255,0.85)";
+        arcs.forEach(([v, , nm], i) => arcText(lg, `${nm} ${Math.round(v)}%`, c, c, st.core === "globe" ? R0 * 0.715 : R0 * 0.625,
+          -Math.PI / 2 + i * Math.PI * 2 / 3 + 0.15, Math.max(9, R0 * 0.038)));
+      }), 0, 0);
+    }
 
     if (st.core === "globe") {                              // a thin bright rim instead of the metal ring
       g.strokeStyle = `rgba(${A},${0.5 + LV * 0.4})`; g.lineWidth = Math.max(1.2, R0 / 300);
@@ -225,6 +256,7 @@
     if (st.core === "globe") {                              // 5a. the dotted Earth, as large as the rings allow
       drawEarth(g, c, R0 * 0.6, s, A, LV);
       if (!st.lite && st.shape !== "dots") shapeLayer(g, c, R0, s, A);
+      PERF.frames++; PERF.ms += performance.now() - t0;
       document.querySelectorAll("[data-vu]").forEach((v) => [...v.children].forEach((b, i) => b.classList.toggle("on", st.level * 18 > i)));
       return;
     }
@@ -275,5 +307,6 @@
       drawEarth(g, W / 2, R, t / 1000, rgb || st.rgb, 0); g.restore();
     },
     setVisible(v) { st.visible = !!v; },
+    perf() { return { frames: PERF.frames, avgMs: PERF.frames ? +(PERF.ms / PERF.frames).toFixed(2) : 0 }; },
   };
 })();

@@ -221,15 +221,15 @@ def scheduler() -> None:
 
 
 PERSONA_WORDS = {"tactical": r"тактическ|джарвис", "coder": r"программист|кодер|разработчик", "business": r"бизнес|продуктивн|делов",
-                 "quiet": r"тих|молча|без голоса", "custom": r"сво[йе]"}
+                 "quiet": r"тих|молча|без голоса", "editor": r"редактор|корректор", "custom": r"сво[йе]"}
 
 
 @skill(
     "modes.persona",
-    title={"ru": "Характер V3: тактический, программист, бизнес, тихий, свой"},
+    title={"ru": "Характер V3: тактический, программист, бизнес, редактор, тихий, свой"},
     patterns={"ru": [r"(?:характер|персона|роль|режим характера)\s+(тактическ\w*|программист\w*|кодер|разработчик|бизнес\w*|"
-                     r"продуктивн\w*|тих\w*|сво\w*)",
-                     r"(?:стань|будь|включи)\s+(программист\w*|тактическ\w*|бизнес\w*)"]},
+                     r"продуктивн\w*|редактор\w*|корректор\w*|тих\w*|сво\w*)",
+                     r"(?:стань|будь|включи)\s+(программист\w*|тактическ\w*|бизнес\w*|редактор\w*)"]},
     examples={"ru": ["Характер программист", "Характер тактический", "Характер тихий"]},
     priority=2,
 )
@@ -239,7 +239,7 @@ def persona(ctx: Ctx) -> str:
     core.save_setting("assistant", "persona", kind)
     core.emit({"type": "v3"})
     return {"tactical": "Тактический режим, сэр.", "coder": "Режим программиста. Слушаю.",
-            "business": "Бизнес-режим. Фокус на задачах.", "quiet": "Тихий режим, сэр. Отвечаю текстом.",
+            "business": "Бизнес-режим. Фокус на задачах.", "editor": "Режим редактора. Давайте текст, поправлю.", "quiet": "Тихий режим, сэр. Отвечаю текстом.",
             "custom": "Свой характер включён."}[kind]
 
 
@@ -253,7 +253,8 @@ def _target_name(a) -> str:
     "modes.action_add",
     title={"ru": "Добавить приложение в режим (с задержкой)"},
     patterns={"ru": [r"^(?:джарвис )?(?:в|для) (?:режим\w* )?(?P<m>[а-яё]+)(?: режим\w*)? (?:добавь|открывай|запускай) (?P<t>.+?)"
-                     r"(?: через (?P<d>\d+) (?:секунд\w*|сек))?$"]},
+                     r"(?: через (?P<d>\d+) (?:секунд\w*|сек))?(?: (?:на )?громкост\w* (?P<v>\d+)(?: процент\w*)?)?"
+                     r"(?: (?P<w>на весь экран|развернут\w*|слева|справа|на левую половину|на правую половину|свернут\w*))?$"]},
     examples={"ru": ["В режим игры добавь Steam через 5 секунд"]},
     priority=5,
 )
@@ -265,10 +266,18 @@ def action_add(ctx: Ctx):
     delay = int(ctx.match.group("d") or 0)
     data = core.profiles()
     p = data["profiles"][pid]
-    p["actions"] = [a for a in p.get("actions", []) if _target_name(a).lower() != target.lower()] + [{"target": target, "delay": delay}]
+    step = {"target": target, "delay": delay}
+    if ctx.match.group("v"):
+        step["volume"] = max(0, min(100, int(ctx.match.group("v"))))
+    w = ctx.match.group("w") or ""
+    if w:
+        step["window"] = "max" if ("весь" in w or "разверн" in w) else "left" if "лев" in w else "right" if "прав" in w else "min"
+    p["actions"] = [a for a in p.get("actions", []) if _target_name(a).lower() != target.lower()] + [step]
     core.save_profiles(data)
     when = f" через {delay} с после предыдущего" if delay else ""
-    return f"В режиме «{p['title']}» буду открывать {target}{when}. Всего шагов: {len(p['actions'])}."
+    vol = f", громкость {step['volume']}" if "volume" in step else ""
+    win = {"max": ", на весь экран", "left": ", слева", "right": ", справа", "min": ", свёрнутым"}.get(step.get("window", ""), "")
+    return f"В режиме «{p['title']}» буду открывать {target}{when}{vol}{win}. Всего шагов: {len(p['actions'])}."
 
 
 @skill(

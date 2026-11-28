@@ -135,24 +135,27 @@ def game_key_list(ctx: Ctx) -> str:
 
 # ------------------------------------------------------------------ the sound device of each game
 
-AUDIO = {"before": None}
+AUDIO = {"before": None, "mic_before": None}
 
 
-def outputs() -> list:
+def outputs(mic: bool = False) -> list:
+    """Working sound devices: speakers/headphones, or with mic=True the microphones."""
     from pycaw.pycaw import AudioUtilities
+    prefix = "{0.0.1." if mic else "{0.0.0."
     out = []
     for d in AudioUtilities.GetAllDevices():
-        if d.id and d.id.startswith("{0.0.0.") and str(d.state).endswith("Active") and d.FriendlyName:
+        if d.id and d.id.startswith(prefix) and str(d.state).endswith("Active") and d.FriendlyName:
             out.append(d)
     return out
 
 
-def find_output(words: str):
+def find_output(words: str, mic: bool = False):
     w = words.lower()
-    alias = {"наушник": ("наушник", "headphone", "headset", "гарнитур"), "колонк": ("динамик", "speaker", "колонк"),
-             "динамик": ("динамик", "speaker")}
+    alias = {"наушник": ("наушник", "головн", "headphone", "headset", "гарнитур"), "колонк": ("динамик", "speaker", "колонк"),
+             "динамик": ("динамик", "speaker"), "гарнитур": ("головн", "гарнитур", "headset", "наушник"),
+             "встроен": ("набор микрофонов", "внутрен", "intel", "array"), "ноутбук": ("набор микрофонов", "внутрен", "intel", "array")}
     keys = next((v for k, v in alias.items() if k in w), (w,))
-    return next((d for d in outputs() if any(k in d.FriendlyName.lower() for k in keys)), None)
+    return next((d for d in outputs(mic) if any(k in d.FriendlyName.lower() for k in keys)), None)
 
 
 def set_output(dev) -> None:
@@ -180,13 +183,33 @@ def game_audio(ctx: Ctx) -> str:
     return f"Для {NAMES.get(exe, exe)} звук через {dev.FriendlyName}."
 
 
-def _remember_before() -> None:
+def _remember_before(mic: bool = False) -> None:
     from pycaw.pycaw import AudioUtilities
-    if AUDIO["before"] is None:
+    key = "mic_before" if mic else "before"
+    if AUDIO[key] is None:
         try:
-            AUDIO["before"] = AudioUtilities.GetSpeakers().FriendlyName
+            AUDIO[key] = (AudioUtilities.GetMicrophone() if mic else AudioUtilities.GetSpeakers()).FriendlyName
         except Exception:  # noqa: BLE001
-            AUDIO["before"] = ""
+            AUDIO[key] = ""
+
+
+@skill("game.mic", title={"ru": "Микрофон для этой игры"},
+       patterns={"ru": [r"^(?:джарвис )?в (?:этой|текущей) игре микрофон (?:через |в |на |от )?(?P<d>.+)$",
+                        r"^(?:джарвис )?(?:для|в) игр\w* (?P<g>.+?) микрофон (?:через |в |на |от )?(?P<d>.+)$"]},
+       examples={"ru": ["В этой игре микрофон от наушников"]}, priority=4)
+def game_mic(ctx: Ctx) -> str:
+    g = ctx.match.groupdict().get("g")
+    exe = game_exe() if not g else next((e for e, n in NAMES.items() if g.lower() in n.lower()), g.lower().replace(" ", "") + ".exe")
+    if not exe:
+        return "Сейчас игра не запущена. Скажите это во время игры или назовите её: «для игры Dota 2 микрофон от наушников»."
+    dev = find_output(ctx.match.group("d"), mic=True)
+    if not dev:
+        return "Не нашёл такой микрофон. Сейчас есть: " + (", ".join(d.FriendlyName for d in outputs(True)) or "ни одного") + "."
+    core.save_setting("game_mic", exe, dev.FriendlyName)
+    if exe == game_exe():
+        _remember_before(mic=True)
+        set_output(dev)
+    return f"Для {NAMES.get(exe, exe)} микрофон: {dev.FriendlyName}."
 
 
 def on_game(ev: dict) -> None:
@@ -194,21 +217,22 @@ def on_game(ev: dict) -> None:
     if ev.get("type") != "game":
         return
     try:
-        if ev.get("on"):
-            want = core.setting("game_audio", str(ev.get("name", "")).lower(), "")
-            dev = next((d for d in outputs() if d.FriendlyName == want), None) if want else None
-            if dev:
-                _remember_before()
-                set_output(dev)
-                core.log.info("Game sound -> %s", want)
-        elif AUDIO["before"]:
-            dev = next((d for d in outputs() if d.FriendlyName == AUDIO["before"]), None)
-            if dev:
-                set_output(dev)
-            AUDIO["before"] = None
+        for mic, section, key in ((False, "game_audio", "before"), (True, "game_mic", "mic_before")):
+            if ev.get("on"):
+                want = core.setting(section, str(ev.get("name", "")).lower(), "")
+                dev = next((d for d in outputs(mic) if d.FriendlyName == want), None) if want else None
+                if dev:
+                    _remember_before(mic)
+                    set_output(dev)
+                    core.log.info("Game %s -> %s", "mic" if mic else "sound", want)
+            elif AUDIO[key]:
+                dev = next((d for d in outputs(mic) if d.FriendlyName == AUDIO[key]), None)
+                if dev:
+                    set_output(dev)
+                AUDIO[key] = None
     except Exception:  # noqa: BLE001 — sound switching must never disturb a game start
         core.log.exception("game sound switch failed")
 
 
 core.subscribe(on_game)
-core._LONG_OK.update({"game.key_add", "game.audio"})
+core._LONG_OK.update({"game.key_add", "game.audio", "game.mic"})

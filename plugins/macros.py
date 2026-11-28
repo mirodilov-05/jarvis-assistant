@@ -63,7 +63,7 @@ def save(items: list[dict]) -> None:
 def upsert(item: dict) -> dict:
     items = load()
     item = {"id": item.get("id") or uuid.uuid4().hex[:6], "phrase": item.get("phrase", "").strip(),
-            "reply": item.get("reply", "").strip(),
+            "reply": item.get("reply", "").strip(), "folder": str(item.get("folder", "")).strip(),
             "actions": [{"type": a["type"], "value": str(a.get("value", ""))} for a in item.get("actions", [])
                         if a.get("type") in ACTION_TYPES]}
     items = [m for m in items if m["id"] != item["id"]] + [item]

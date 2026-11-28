@@ -283,7 +283,8 @@ async def api_plus(r):
     return web.json_response({
         "shots": [{"name": f.name, "time": int(f.stat().st_mtime)} for f in shots(12)],
         "clip": [_short(t, 80) for t in CLIP["items"][:6]],
-        "disk": DISK["result"], "disk_busy": DISK["busy"]})
+        "disk": DISK["result"], "disk_busy": DISK["busy"],
+        "fx": core.setting("ui", "fx", "") or "", "opacity": int(core.setting("ui", "opacity", 100) or 100)})
 
 
 @core.api_route("GET", "/api/shots/{name}")

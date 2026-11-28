@@ -483,3 +483,8 @@ body.home-hud .view { padding: 14px 22px 22px; }
 .w .bar { height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); margin: 2px 0 8px; overflow: hidden; }
 .w .bar i { display: block; height: 100%; background: var(--accent, #4cc9ff); }
 .w .link { background: none; border: 0; padding: 0; color: inherit; text-align: left; cursor: pointer; text-decoration: underline dotted; max-width: 70%; }
+
+.folder-h { margin: 14px 0 6px; font-size: 13px; opacity: .8; letter-spacing: .02em; }
+.note-row { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line, rgba(255,255,255,.08)); }
+.note-ph { width: 46px; height: 34px; object-fit: cover; border-radius: 6px; display: block; }
+.fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 0; }

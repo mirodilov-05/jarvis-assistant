@@ -2,6 +2,8 @@
 
 «Запиши мои действия как вход в игру» — then click and type; F9 (or «стоп запись действий») ends it.
 «Повтори вход в игру» / «повтори вход в игру 3 раза» — plays it back with the same pauses; Esc stops it at once.
+Programs you start (from the Start menu, the desktop, the taskbar) and commands you give Jarvis while recording
+(«открой ютуб», «громкость 30») are recorded too, and run again on playback.
 Records live only on this computer (data/actions, never in git). Do not type passwords while recording:
 the keys are stored as they are.
 """
@@ -68,11 +70,48 @@ def start(name: str) -> None:
         if _key_name(k) != f"Key.{STOP_KEY}":
             add(["key", _key_name(k), False])
 
+    REC["add"] = add
+    threading.Thread(target=_watch_programs, daemon=True, name="rec-programs").start()
     ml = mouse.Listener(on_click=on_click, on_scroll=on_scroll)
     kl = keyboard.Listener(on_press=on_press, on_release=on_release)
     ml.start()
     kl.start()
     REC["listeners"] = [ml, kl]
+
+
+def _user_started(proc) -> bool:
+    """Started by you (its parent is Windows' shell), not by another program in the background."""
+    try:
+        parent = proc.parent()
+        return bool(parent and parent.name().lower() == "explorer.exe")
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _watch_programs() -> None:
+    import psutil
+    seen = set(psutil.pids())
+    while REC["on"]:
+        time.sleep(1.0)
+        now = set(psutil.pids())
+        for pid in now - seen:
+            try:
+                proc = psutil.Process(pid)
+                if _user_started(proc):
+                    REC["add"](["run", proc.exe()])
+            except Exception:  # noqa: BLE001
+                continue
+        seen = now
+
+
+def _intercept(text: str, lang: str, source: str):
+    """A command given to Jarvis while recording becomes a step (the stop phrase is not one)."""
+    if REC["on"] and "add" in REC and not re.search(r"запис\w* действий|^стоп$", core.normalize(text, "ru")):
+        REC["add"](["command", text])
+    return None
+
+
+core.INTERCEPTS.append(_intercept)
 
 
 def finish() -> str:
@@ -142,6 +181,16 @@ def play(name: str, times: int = 1) -> None:
                     _, _, x, y, dx, dy = ev
                     m.position = (x, y)
                     m.scroll(dx, dy)
+                elif kind == "run":
+                    import os
+                    try:
+                        os.startfile(ev[2])
+                    except OSError:
+                        core.log.warning("recorded program is gone: %s", ev[2])
+                elif kind == "command":
+                    reply = core.process(ev[2], "ru", "запись")
+                    if reply:
+                        core.speak(reply, "ru")
                 elif kind == "key":
                     key = _parse_key(ev[2])
                     if key is None:

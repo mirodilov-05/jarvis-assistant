@@ -199,7 +199,6 @@ class Speaker:
         self.last_end = 0.0
         self._piper: dict = {}
         self._edge_off_until: dict[str, float] = {}     # per language: a Russian failure must not silence Japanese
-        self._edge_plain: set[str] = set()               # voices that give no audio with a changed rate/pitch
         self.gain = 1.0              # 0.3 while deciding whether you are interrupting
         self.last_text = ""
         self.current = ""            # what he is saying now (to tell his own echo from your words)
@@ -320,6 +319,34 @@ class Speaker:
                 pass
         return data
 
+    def _edge_fixed(self, voice: str, rate: str, pitch: str) -> tuple[str, str]:
+        """The speed and tone this voice is known to accept (saved after a refusal), else the wanted ones."""
+        fix = (core.setting("voice", "edge_fix", {}) or {}).get(voice)
+        return (fix[0], fix[1]) if fix and fix[2:] == [rate, pitch] else (rate, pitch)
+
+    def _edge_try(self, part: str, voice: str, timeout: float, tries: int, rate: str, pitch: str) -> bytes | None:
+        """One sentence. Microsoft sometimes gives no audio for a voice at a changed speed or tone (Dmitry: above about
+        +20 % / +10 Hz): then +20 % without a tone change, then the voice's own settings; what works is saved."""
+        r, p = self._edge_fixed(voice, rate, pitch)
+        data = self._edge_synth(part, voice, timeout, tries, r, p)
+        if data or (r, p) != (rate, pitch) or (rate, pitch) == ("+0%", "+0Hz"):
+            return data
+        try:
+            r20 = f"{min(20, int(rate.rstrip('%'))):+d}%"
+        except ValueError:
+            r20 = "+0%"
+        for r2, p2 in dict.fromkeys([(r20, "+0Hz"), ("+0%", "+0Hz")]):
+            if (r2, p2) == (rate, pitch):
+                continue
+            data = self._edge_synth(part, voice, timeout, 1, r2, p2)
+            if data:
+                fix = dict(core.setting("voice", "edge_fix", {}) or {})
+                fix[voice] = [r2, p2, rate, pitch]
+                core.save_setting("voice", "edge_fix", fix)
+                log.warning("Microsoft voice %s gives no audio at rate %s, pitch %s: using %s, %s", voice, rate, pitch, r2, p2)
+                return data
+        return None
+
     def warm_cache(self, phrases: list[str], lang: str = "ru") -> None:
         """Prepares the frequent short phrases in the background, so the first «Слушаю» has no pause."""
         if cfg("voice", f"tts_engine_{lang}", "piper" if lang == "ru" else "edge") != "edge":
@@ -330,11 +357,17 @@ class Speaker:
             speed += float(str(cfg("voice", "edge_rate", "+0%")).rstrip("%"))
         except ValueError:
             pass
-        rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6):+d}Hz"
+        try:
+            extra_hz = float(str(cfg("voice", "edge_pitch", "+0Hz")).lower().rstrip("hz"))
+        except ValueError:
+            extra_hz = 0.0
+        rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6 + extra_hz):+d}Hz"     # the same as when he speaks
         for ph in phrases:
             for part in _sentences(speakable(ph), 220):
-                if not self._cache_path(part, voice, rate, pitch).exists():
-                    self._edge_synth(part, voice, 12, 1, rate, pitch)
+                r, p = self._edge_fixed(voice, rate, pitch)
+                if not self._cache_path(part, voice, r, p).exists():
+                    if self._edge_try(part, voice, 12, 1, rate, pitch) is None:
+                        return                       # Microsoft is not answering now: no point in trying every phrase
 
     def _edge_fetch(self, text: str, voice: str, timeout: float, tries: int, rate: str, pitch: str) -> bytes | None:
         import edge_tts
@@ -394,8 +427,6 @@ class Speaker:
             except ValueError:
                 extra_hz = 0.0
         rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6 + extra_hz):+d}Hz"      # tone %: about 1.6 Hz per percent
-        if voice in self._edge_plain:
-            rate, pitch = "+0%", "+0Hz"
         parts = _sentences(text, 220 if lang != "ja" else 90)
         if not parts:
             return True
@@ -405,16 +436,7 @@ class Speaker:
         played = False
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="edge")
         def synth(part: str, to: float, n: int) -> bytes | None:
-            data = self._edge_synth(part, voice, to, n, rate, pitch)
-            if data or (rate, pitch) == ("+0%", "+0Hz") or voice in self._edge_plain:
-                return data
-            # Microsoft sometimes refuses a voice with a changed speed or tone (Dmitry: above about +20 % / +10 Hz):
-            # the same sentence with the voice's own settings, and that voice stays plain from now on
-            data = self._edge_synth(part, voice, to, 1, "+0%", "+0Hz")
-            if data:
-                self._edge_plain.add(voice)
-                log.warning("Microsoft voice %s gives no audio at rate %s, pitch %s: using its normal settings", voice, rate, pitch)
-            return data
+            return self._edge_try(part, voice, to, n, rate, pitch)
 
         try:
             fut = pool.submit(synth, parts[0], first_timeout, tries)
@@ -1288,7 +1310,21 @@ class Listener:
             core.CONFIG["_last_voice_score"] = score
             if need is not None:
                 ok = score >= need
-            log.info("Voice check (%s): %.2f -> %s", what, score, "owner" if ok else "someone else, ignored")
+            limit = need if need is not None else (vp.STRICT if GAME["on"] else vp.LENIENT)
+            second = time.time() - getattr(self, "_rejected_at", 0.0) < 15
+            if not ok and second and score >= limit - 0.12:
+                ok = True                     # you called again right away: people repeat, background voices rarely do
+                log.info("Voice check (%s): %.2f -> owner on the second try", what, score)
+            else:
+                log.info("Voice check (%s): %.2f -> %s", what, score, "owner" if ok else "someone else, ignored")
+            if ok:
+                self._rejected_at = 0.0
+                if score >= vp.LEARN_MIN:     # a clear case: the voiceprint gets used to this microphone and room
+                    threading.Thread(target=vp.learn, args=(audio,), daemon=True, name="voice-learn").start()
+            elif what in ("name", "wake phrase"):
+                self._rejected_at = time.time()
+                if score >= 0.12:             # probably you, not a stranger: say so on the screen instead of silence
+                    core.emit({"type": "heard", "ok": False, "text": "не узнал голос — скажите «Джарвис» ещё раз"})
         return ok
 
     def interruption(self, audio: np.ndarray, final: bool) -> bool:
@@ -1665,7 +1701,7 @@ def handle(text: str, lang: str, source: str, speak: bool, echo: bool = True, al
 # ---------------------------------------------------------------------------
 
 def open_app_window() -> None:
-    hwnd = ctypes.windll.user32.FindWindowW(None, "Джарвис")
+    hwnd = core.find_jarvis_window()           # not a browser tab's Alt+Tab shadow with the same title
     if hwnd:                                   # already open (maybe hidden in the tray): just bring it back
         ctypes.windll.user32.ShowWindow(hwnd, 9)
         ctypes.windll.user32.SetForegroundWindow(hwnd)

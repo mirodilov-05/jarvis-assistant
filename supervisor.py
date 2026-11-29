@@ -124,6 +124,10 @@ def main() -> None:
         if code == 0 and time.time() - started < 5:
             log("another Jarvis is already running — supervisor exits")
             return
+        if code == 3:                       # «Перезапустить» in the tray: at once, it is not a crash
+            log("restart requested — starting Jarvis again")
+            time.sleep(1)
+            continue
         log(f"Jarvis exited with code {code}")
         crashes = [t for t in crashes if time.time() - t < 600] + [time.time()]
         time.sleep(min(300, 5 * 2 ** (len(crashes) - 1)))  # 5 s, 10 s, 20 s … up to 5 min

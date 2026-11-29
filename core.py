@@ -649,6 +649,51 @@ def wake_listening() -> None:
         fn()
 
 
+def find_jarvis_window() -> int:
+    """The Jarvis window itself (pywebview or an Edge app window), never a look-alike with the same title.
+
+    A browser tab with the Jarvis page makes Windows 11 create an invisible Explorer window titled «Джарвис»
+    (Windows.Internal.Shell.TabProxyWindow, for Alt+Tab). FindWindow found that one, so «open the window»
+    thought it was already open and did nothing."""
+    import ctypes
+    from ctypes import wintypes
+    u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
+    found: list[int] = []
+    proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    def exe_of(hwnd) -> str:
+        pid = wintypes.DWORD()
+        u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = k32.OpenProcess(0x1000, False, pid.value)
+        if not h:
+            return ""
+        try:
+            buf, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            return buf.value.rsplit("\\", 1)[-1].lower() if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else ""
+        finally:
+            k32.CloseHandle(h)
+
+    def cb(hwnd, _l):
+        n = u32.GetWindowTextLengthW(hwnd)
+        if n != len("Джарвис"):
+            return True
+        t = ctypes.create_unicode_buffer(n + 1)
+        u32.GetWindowTextW(hwnd, t, n + 1)
+        if t.value != "Джарвис":
+            return True
+        cls = ctypes.create_unicode_buffer(256)
+        u32.GetClassNameW(hwnd, cls, 256)
+        if "TabProxy" in cls.value or exe_of(hwnd) in ("explorer.exe", ""):
+            return True
+        if exe_of(hwnd) in ("pythonw.exe", "python.exe", "msedge.exe"):
+            found.append(int(hwnd))
+            return False
+        return True
+
+    u32.EnumWindows(proc(cb), 0)
+    return found[0] if found else 0
+
+
 API_ROUTES: list[tuple[str, str, Callable]] = []   # (method, path, async handler) that plugins add to the app server
 
 

@@ -27,7 +27,7 @@ def opacity() -> int:
 
 
 def apply_opacity(hwnd: int | None = None) -> bool:
-    hwnd = hwnd or u32.FindWindowW(None, WINDOW_TITLE)
+    hwnd = hwnd or core.find_jarvis_window()
     if not hwnd:
         return False
     style = u32.GetWindowLongW(hwnd, GWL_EXSTYLE)
@@ -47,7 +47,7 @@ def _keep_applied() -> None:
     while True:
         time.sleep(3)
         try:
-            hwnd = u32.FindWindowW(None, WINDOW_TITLE)
+            hwnd = core.find_jarvis_window()
             key = (hwnd, opacity())
             if hwnd and key != last and (opacity() < 100 or last is not None):
                 apply_opacity(hwnd)

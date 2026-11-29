@@ -22,8 +22,9 @@ def check(name, ok):
 
 
 def test_a_voice_that_refuses_a_rate_is_retried_plain():
-    check("a refused speed/tone is retried with the voice's own settings", 'self._edge_synth(part, voice, to, 1, "+0%", "+0Hz")' in APP)
-    check("and that voice stays plain from then on", "self._edge_plain.add(voice)" in APP and "if voice in self._edge_plain:" in APP)
+    check("a refused speed/tone is retried at +20 %, then with the voice's own settings", 'for r2, p2 in dict.fromkeys([(r20, "+0Hz"), ("+0%", "+0Hz")]):' in APP)
+    check("what works is saved on disk and used from then on, also for the prepared phrases",
+          'core.save_setting("voice", "edge_fix", fix)' in APP and "r, p = self._edge_fixed(voice, rate, pitch)" in APP)
     check("a Russian failure no longer silences Japanese and English", "self._edge_off_until: dict[str, float] = {}" in APP
           and 'if lang == "ru":                              # Russian has the offline voice' in APP)
     check("the talk is read at a presenter's pace", '"presenter": True' in (ROOT / "cognition" / "show.py").read_text(encoding="utf-8")
@@ -86,6 +87,34 @@ def test_an_opened_program_comes_to_the_front():
             mock.patch.object(wp, "title", return_value=""), mock.patch.object(wp, "focus", side_effect=lambda h: focused.append(h) or True), mock.patch.object(wp.time, "sleep"):
         wp.bring_to_front(["Telegram Desktop"], wait=1)
     check("«открой телеграм» puts Telegram's window in front", focused == [2])
+
+
+def test_jarvis_starts_at_the_first_try():
+    core_src = (ROOT / "core.py").read_text(encoding="utf-8")
+    check("the window is found by its program, not by the title alone", '"TabProxy" in cls.value' in core_src and 'exe_of(hwnd) in ("pythonw.exe", "python.exe", "msedge.exe")' in core_src)
+    for f in ("assistant.py", "tray.py", "plugins/look_plus.py"):
+        check(f"{f} uses it", 'FindWindowW(None, "Джарвис")' not in (ROOT / f).read_text(encoding="utf-8") and "find_jarvis_window()" in (ROOT / f).read_text(encoding="utf-8"))
+    sup = (ROOT / "supervisor.py").read_text(encoding="utf-8")
+    check("«Перезапустить» restarts at once, not after 5–40 s", "if code == 3:" in sup and sup.index("if code == 3:") < sup.index("crashes = [t for t"))
+    ps = (ROOT / "start-hidden.ps1").read_text(encoding="utf-8")
+    check("the shortcut waits for Jarvis during a restart, then opens the window", "for ($i = 0; $i -lt 120; $i++)" in ps and "if (Test-Jarvis) { Open-Window; break }" in ps)
+
+
+def test_the_voiceprint_gets_used_to_new_microphones():
+    import numpy as np
+    import voiceprint as vp
+    rng = np.random.default_rng(1)
+    me = rng.normal(size=256); me /= np.linalg.norm(me)
+    other = rng.normal(size=256); other /= np.linalg.norm(other)
+    def near(v, k=0.35):
+        x = v + rng.normal(size=256) * k / 16; return (x / np.linalg.norm(x)).astype(np.float32)
+    store = {"user": np.stack([near(me, 0.3) for _ in range(6)])}
+    with mock.patch.object(vp, "_load", lambda: store), mock.patch.object(vp, "_save", lambda d: store.update(d)):
+        with mock.patch.object(vp, "embed", return_value=near(me, 0.2)):
+            check("a clear owner's phrase is learned", vp.learn(np.zeros(16000)) and len(store["adapted"]) == 1)
+        with mock.patch.object(vp, "embed", return_value=near(other, 0.1)):
+            check("another voice is never learned", not vp.learn(np.zeros(16000)) and len(store["adapted"]) == 1)
+    check("the second try is a little kinder, only right after a refusal", "score >= limit - 0.12" in APP and "< 15" in APP)
 
 
 if __name__ == "__main__":

@@ -152,7 +152,7 @@ def enroll(audio: np.ndarray) -> int:
     keep = embs[embs @ (centroid / np.linalg.norm(centroid)) > 0.5]   # drop pieces with coughs/noise/other people
     if len(keep) < 3:
         keep = embs
-    _save({**_load(), "user": keep.astype(np.float32)})
+    _save({**{k: v for k, v in _load().items() if k != "adapted"}, "user": keep.astype(np.float32)})   # a new enrolment starts the learning over
     log.info("Voice enrolled from %d pieces", len(keep))
     return len(keep)
 
@@ -164,12 +164,36 @@ def _score(emb: np.ndarray, ref: np.ndarray) -> float:
     return float(0.5 * (emb @ centroid) + 0.5 * top)
 
 
+LEARN_MIN = 0.45   # only a clear owner's voice is learned: another voice can never creep into the print
+LEARN_KEEP = 30
+
+
+def _reference(data: dict) -> np.ndarray:
+    """The enrolment pieces plus the clear samples learned in daily use (other microphones, a cold, noise)."""
+    ref = data["user"]
+    extra = data.get("adapted")
+    return np.vstack([ref, extra]) if extra is not None and len(extra) else ref
+
+
 def user_score(audio: np.ndarray) -> float | None:
     data = _load()
     if "user" not in data:
         return None
     emb = embed(audio)
-    return None if emb is None else _score(emb, data["user"])
+    return None if emb is None else _score(emb, _reference(data))
+
+
+def learn(audio: np.ndarray) -> bool:
+    """A confidently recognised phrase of the owner joins the voiceprint (the newest 30 are kept)."""
+    emb = embed(audio)
+    with _lock:
+        data = _load()
+        if emb is None or "user" not in data or _score(emb, _reference(data)) < LEARN_MIN:
+            return False
+        extra = data.get("adapted")
+        extra = emb[None] if extra is None or not len(extra) else np.vstack([extra, emb[None]])
+        _save({**data, "adapted": extra[-LEARN_KEEP:].astype(np.float32)})
+    return True
 
 
 def is_owner(audio: np.ndarray, strict: bool = False) -> tuple[bool, float | None]:

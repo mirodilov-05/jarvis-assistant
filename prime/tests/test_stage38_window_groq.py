@@ -100,6 +100,14 @@ def test_groq_sees_the_screen_light_and_fast():
     check("the Groq tab: chat, vision, models, voice", all(x in JS for x in ('["chat", "Чат с моделью"]', '["look", "Зрение"]', '"/api/groq/use"', '"/api/groq/speak"')))
 
 
+def test_the_window_always_opens():
+    app = (ROOT / "assistant.py").read_text(encoding="utf-8")
+    check("the window runs on the project's own Python (the system one has no pywebview)", 'venv = BASE / ".venv" / "Scripts" / "pythonw.exe"' in app)
+    check("a window that dies at start is replaced by an Edge window", "if child.poll() is not None:" in app and "using Edge" in app)
+    check("the desktop shortcut waits for that check", "open_app_window()
+            time.sleep(5)" in app)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

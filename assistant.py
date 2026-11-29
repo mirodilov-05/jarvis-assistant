@@ -1653,9 +1653,20 @@ def open_app_window() -> None:
         try:
             import importlib.util
             if importlib.util.find_spec("webview"):
-                pyw = Path(sys.executable).with_name("pythonw.exe")
-                subprocess.Popen([str(pyw if pyw.exists() else sys.executable), str(BASE / "app_window.py")], cwd=str(BASE),
-                                 creationflags=subprocess.CREATE_NO_WINDOW)
+                # the project's own Python: the system one (which the supervisor may start Jarvis with) has no pywebview,
+                # and the window process would quietly die
+                venv = BASE / ".venv" / "Scripts" / "pythonw.exe"
+                pyw = venv if venv.exists() else Path(sys.executable).with_name("pythonw.exe")
+                child = subprocess.Popen([str(pyw if pyw.exists() else sys.executable), str(BASE / "app_window.py")], cwd=str(BASE),
+                                         creationflags=subprocess.CREATE_NO_WINDOW, stderr=subprocess.PIPE)
+
+                def watch() -> None:          # still not there after a few seconds: open it in Edge instead
+                    time.sleep(4)
+                    if child.poll() is not None:
+                        err = (child.stderr.read() or b"").decode("utf-8", "replace")[-400:] if child.stderr else ""
+                        log.warning("native window exited (%s): %s — using Edge", child.returncode, err.strip())
+                        _open_edge_window()
+                threading.Thread(target=watch, daemon=True, name="window-watch").start()
                 return
         except Exception:  # noqa: BLE001
             log.exception("native window failed, using Edge")
@@ -2640,6 +2651,7 @@ def main() -> None:
         # already running: just open the window
         if "--app" in sys.argv:
             open_app_window()
+            time.sleep(5)          # long enough for the check that falls back to Edge if the window did not start
         sys.exit(0)
     log.info("Starting Jarvis")
     # stay out of the way of games and other apps: below-normal CPU priority

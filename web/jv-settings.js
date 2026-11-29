@@ -1,7 +1,7 @@
 /* Jarvis window v4: Settings, the first-run setup, and the full-screen presentation. */
 (function () {
   "use strict";
-  const { $, $$, esc, num, api, toast, ask, busy, svg, card, empty, sw, seg, set, setting, subtabs, range, bindRange, tab, S, PREFS, savePrefs, ACCENTS, applyAccent, applyFx, pollSlow, pollGroq, HOME_CARDS } = window.JV;
+  const { $, $$, esc, num, api, toast, ask, busy, svg, card, empty, sw, seg, set, setting, subtabs, range, bindRange, tab, S, PREFS, savePrefs, ACCENTS, applyAccent, applyFx, pollSlow, pollGroq } = window.JV;
   const V = () => S.v3 || {};
 
   /* ====================================================================== SETTINGS */
@@ -107,7 +107,7 @@
         ${set("Непрозрачность окна", `${plus.opacity || 100}%`, `<div style="width:180px">${range("opa", 40, 100, plus.opacity || 100, "Непрозрачность")}</div>`)}
         ${set("Картинка или видео", ui.bg?.url ? "выбрано" : "нет", `<label class="btn sm">${svg("image")}Выбрать<input type="file" id="bgFile" accept="image/*,video/mp4,video/webm" hidden></label>${ui.bg?.url ? `<button class="btn sm ghost" id="bgDel">Убрать</button>` : ""}`)}`)}
       ${card("Мини-капсула", "bolt", `<p class="note">Маленькая полоска поверх окон и игр (Ctrl+Alt+Space).</p>${set("Вид", "", seg(CAPS, ui.capsule_style || "wave", "data-cap"))}${set("Появляется сама", "когда вы зовёте Джарвиса", swSet("ui", "capsule_auto", ui.capsule_auto !== false, "Капсула сама"))}<button class="btn sm" id="capShow">Показать капсулу</button>`)}
-      ${card("Главная", "home", `<p class="note">Какие карточки показывать рядом с ядром.</p>${Object.entries(HOME_CARDS).map(([k, c]) => set(c.title, "", `<label class="sw"><input type="checkbox" data-hc="${k}" ${PREFS.home.includes(k) ? "checked" : ""} aria-label="${esc(c.title)}"><span></span></label>`)).join("")}`)}</div>`;
+      ${card("Главная", "home", `<p class="note">Раскладка, глобус, его форма и размер, виджеты и их порядок — в студии «Персонализация» на главной.</p><button class="btn pri" id="toStudio">${svg("star")}Открыть Персонализацию</button>`)}</div>`;
     bindRange(box);
     box.onclick = async (e) => {
       const a = e.target.closest("[data-acc]"); if (a) { PREFS.accent = a.dataset.acc; savePrefs(); applyAccent(); setting("ui", "accent", ACCENTS.find((x) => x.id === a.dataset.acc).a); return secLook(box); }
@@ -117,7 +117,7 @@
     };
     $("#opa").onchange = async (e) => { const r = await api("/api/ui/look", "POST", { opacity: Number(e.target.value) }); S.plus = { ...(S.plus || {}), ...r }; toast(`Непрозрачность ${r.opacity}%`); };
     $("#capShow").onclick = () => api("/api/capsule", "POST");
-    $$("[data-hc]", box).forEach((c) => c.onchange = () => { const k = c.dataset.hc; PREFS.home = c.checked ? [...new Set([...PREFS.home, k])] : PREFS.home.filter((x) => x !== k); savePrefs(); });
+    $("#toStudio").onclick = () => { JV.go("home"); setTimeout(() => JV.openStudio(), 50); };
     $("#bgFile").onchange = async (e) => { const file = e.target.files[0]; if (!file) return; const fd = new FormData(); fd.append("file", file); const r = await fetch("/api/bg", { method: "POST", body: fd, headers: { "X-Jarvis": "1" } }); toast(r.ok ? "Фон сохранён" : "Не получилось"); await pollSlow(); JV.applyBackground(); secLook(box); };
     const bd = $("#bgDel"); if (bd) bd.onclick = async () => { await fetch("/api/bg", { method: "DELETE", headers: { "X-Jarvis": "1" } }); await pollSlow(); JV.applyBackground(); secLook(box); };
   }
@@ -264,6 +264,8 @@
       case "problem": return `<div class="lay">${head}<div class="flow">${(x.points || []).map((p, i) => `<div style="--d:${i}"><b>${String(i + 1).padStart(2, "0")}</b>${esc(p)}</div>`).join("")}</div><p class="lead">${lang === "ja" ? "＝ 毎日、何時間も" : lang === "en" ? "= hours, every day" : "= часы каждый день"}</p></div>`;
       case "quote": return `<div class="lay">${head}<p class="lead" style="font-size:clamp(22px,2.6vw,36px);color:var(--text)">«${esc(x.sub || "")}»</p></div>`;
       case "features": case "emotions": return `<div class="lay">${head}${cards(x.items)}</div>`;
+      case "dialog": return `<div class="lay">${head}<div class="talk">${(x.dialog || []).map(([who, t], i) => `<div class="bub ${who === "you" ? "you" : "jv"}" style="--d:${i}"><span class="who">${who === "you" ? (lang === "ja" ? "あなた" : lang === "en" ? "You" : "Вы") : "Jarvis"}</span>${esc(t)}</div>`).join("")}</div></div>`;
+      case "compare": return `<div class="lay">${head}<div class="cmp"><div class="col old" style="--d:0"><b>${esc(x.left?.title || "")}</b>${(x.left?.points || []).map((p) => `<span>✕ ${esc(p)}</span>`).join("")}</div><div class="col new" style="--d:1"><b>${esc(x.right?.title || "")}</b>${(x.right?.points || []).map((p) => `<span>✓ ${esc(p)}</span>`).join("")}</div></div></div>`;
       case "pipeline": return `<div class="lay">${head}<div class="flow">${(x.steps || []).map((p, i) => `<div style="--d:${i}"><b>${i + 1}</b>${esc(p)}<div class="muted small">${esc((x.points || [])[i] || "")}</div></div>`).join("")}</div></div>`;
       case "cycle": return `<div class="lay">${head}<div class="flow">${(x.cycle || []).map((p, i) => `<div style="--d:${i}"><b>↻</b>${esc(p)}</div>`).join("")}</div>${stats(x.stats)}</div>`;
       case "security": return `<div class="lay">${head}${pts(x.points)}</div>`;

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import sys
 import urllib.parse
 from pathlib import Path
@@ -240,6 +241,18 @@ def clipboard_text() -> str:
 _URL_RE = re.compile(r"(https?://\S+|www\.\S+|[\w-]+\.(?:com|ru|uz|org|net|io|ai|tv|me)(?:/\S*)?)")
 
 
+def _front(*names: str) -> None:
+    """The opened program in front of the other windows (Windows often leaves an already running one behind)."""
+    wp = sys.modules.get("jarvis_plugin_windows_plus")
+    if not wp:
+        return
+    words = []
+    for n in names:
+        n = str(n or "")
+        words += [Path(n).stem] if ("\\" in n or "/" in n) else n.split()
+    threading.Thread(target=wp.bring_to_front, args=(words,), daemon=True, name="front").start()
+
+
 def open_target(ctx: Ctx, target: str) -> str:
     target = target.strip()
     candidates = [target, _strip_uz_suffix(target)] if ctx.lang == "uz" else [target]
@@ -267,11 +280,13 @@ def open_target(ctx: Ctx, target: str) -> str:
         hit = finder.find(t, use_brain=False) if finder else None
         if hit:
             os.startfile(hit[1])
+            _front(hit[0], hit[1], t)
             return ctx.t(f"Запускаю {hit[0]}.", f"{hit[0]} ishga tushirilmoqda.")
     for t in candidates:
         found = find_app(t)
         if found:
             os.startfile(found[1])
+            _front(found[0], found[1], t)
             return ctx.t(f"Запускаю {found[0]}.", f"{found[0]} ishga tushirilmoqda.")
     games = sys.modules.get("jarvis_plugin_games")
     for t in candidates:
@@ -284,6 +299,7 @@ def open_target(ctx: Ctx, target: str) -> str:
         hit = finder.find(t) if finder else None
         if hit:
             os.startfile(hit[1])
+            _front(hit[0], hit[1], t)
             return ctx.t(f"Запускаю {hit[0]}.", f"{hit[0]} ishga tushirilmoqda.")
     for t in candidates:
         if t in WEB_FALLBACK:

@@ -16,6 +16,11 @@ import time
 from pathlib import Path
 
 import connections
+import logging
+
+# Telethon retries every connection six times and logs each try (hundreds of lines when Telegram is unreachable);
+# our own code says once that Telegram is not available
+logging.getLogger("telethon").setLevel(logging.CRITICAL)
 import core
 from core import Ctx, plural_ru, skill
 

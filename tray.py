@@ -57,7 +57,7 @@ MENU = {1: "Показать / скрыть окно", 2: "Мини-капсул
 # ---------------------------------------------------------------------------
 
 def _find_window() -> int:
-    return user32.FindWindowW(None, WINDOW_TITLE) or 0
+    return core.find_jarvis_window()            # not Explorer's invisible copy of a browser tab titled «Джарвис»
 
 
 def _main():

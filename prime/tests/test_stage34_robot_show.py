@@ -112,7 +112,7 @@ def test_voices_have_their_own_speed_and_tone():
         check("the preview's own values win", vp("piper_irina", {"speed": 5, "tone": 3}) == (5.0, 3.0))
         check("values are kept in a safe range", vp("edge_en", {"speed": 500, "tone": -90}) == (60.0, -25.0))
     check("Piper keeps the speed when the tone changes", "* pitch" in src and "samplerate=int(chunk.sample_rate * pitch)" in src)
-    check("Microsoft voices get their rate and pitch", 'rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6):+d}Hz"' in src)
+    check("Microsoft voices get their rate and pitch (the prepared phrases the same as speech)", src.count('rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6 + extra_hz):+d}Hz"') == 2)
     check("the editor can play any voice", 'web.post("/api/voice/preview", voice_preview)' in src)
     js = (ROOT / "web" / "jv-settings.js").read_text(encoding="utf-8")
     check("Settings has the voice editor for all voices", "Редактор голосов" in js and "edge_ja" in js and "Сделать основным" in js)

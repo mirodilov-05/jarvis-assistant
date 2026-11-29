@@ -1,4 +1,4 @@
-"""Stage 34: the robot's feelings, the twelve-slide talk, and speech cut into sentences for the Microsoft voices."""
+"""Stage 34: the robot's feelings, the fourteen-slide talk, and speech cut into sentences for the Microsoft voices."""
 import re
 import sys
 from pathlib import Path
@@ -31,20 +31,20 @@ def test_rudeness_hurts_and_an_apology_heals():
     e.reset()
 
 
-def test_the_talk_has_twelve_slides_in_three_languages():
+def test_the_talk_has_fourteen_slides_in_three_languages():
     import presentation
     n = dict(skills=222, tools=67, commands=131, lessons=2, learned=1, tests=34)
     kinds = None
     for lang in ("ru", "en", "ja"):
         d = presentation.deck(lang, n)
-        check(f"{lang}: twelve slides with a headline and a spoken text", len(d) == 12 and all(s["big"] and s["say"] for s in d))
+        check(f"{lang}: fourteen slides with a headline and a spoken text", len(d) == 14 and all(s["big"] and s["say"] for s in d))
         k = [s["kind"] for s in d]
         kinds = kinds or k
         check(f"{lang}: the same layouts in the same order", k == kinds)
     check("each idea has its own layout", len(set(kinds)) >= 10)
     ja = " ".join(s["say"] for s in presentation.deck("ja", n))
     check("the Japanese talk has no Russian letters", not re.search(r"[а-яА-Я]", ja))
-    ru = presentation.deck("ru", n)[9]["say"]
+    ru = presentation.deck("ru", n)[11]["say"]
     check("Russian numbers agree", "222 навыка" in ru and "131 команда уже выполнена" in ru)
 
 

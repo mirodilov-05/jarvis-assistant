@@ -47,7 +47,8 @@ def _speak(text: str, lang: str) -> None:
     core.stop_speaking()
     if text:
         core.emit({"type": "message", "role": "jarvis", "text": text, "lang": lang, "source": "презентация"})
-        core._speak_fn(text, lang)
+        fn = getattr(core, "_speak_opts_fn", None)          # a calm presenter's pace when the app supports it
+        fn(text, lang, {"presenter": True}) if fn else core._speak_fn(text, lang)
 
 
 def say_current() -> str:

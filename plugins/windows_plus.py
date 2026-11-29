@@ -108,3 +108,22 @@ def focus(hwnd: int) -> bool:
     u32.SetForegroundWindow(hwnd)
     time.sleep(0.15)
     return u32.GetForegroundWindow() == hwnd
+
+
+def bring_to_front(words: list[str], wait: float = 8.0) -> bool:
+    """After «открой телеграм»: the program's window, new or already open behind others, is put in front."""
+    import re
+    common = {"desktop", "app", "application", "launcher", "beta", "the", "for", "windows", "microsoft", "программа", "приложение"}
+    keys = [k for k in (re.sub(r"[^a-zа-я0-9]", "", x) for w in words for x in str(w).lower().split()) if len(k) >= 3 and k not in common]
+    if not keys:
+        return False
+    end = time.time() + wait
+    while time.time() < end:
+        for hwnd in windows():
+            exe = re.sub(r"\.exe$", "", _exe(hwnd))
+            name = (exe + " " + title(hwnd)).lower().replace(" ", "")
+            if any(k in name for k in keys) and "jarvis" not in exe:
+                time.sleep(0.3)
+                return focus(hwnd)
+        time.sleep(0.4)
+    return False

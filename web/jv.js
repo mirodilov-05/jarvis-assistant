@@ -99,6 +99,7 @@
     rocket: "M5 15c-1.5 1.5-2 5-2 5s3.5-.5 5-2M9 11a12 12 0 0111-8 12 12 0 01-8 11l-3 1-1-1z",
     monitor: "M3 4h18v12H3zM8 20h8M12 16v4",
   };
+  Object.assign(P, { task: P.check, msg: P.chat, show: P.monitor, doc: P.note, cal: P.cal, goal: P.star, apps: P.folder });   // older names
   const svg = (name, cls = "i") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[name] || P.star}"/></svg>`;
 
   /* ---------- accent colours (each one also gives the core its shape) ---------- */
@@ -119,7 +120,7 @@
   function applyAccent() {
     const a = accent(), s = document.documentElement.style;
     s.setProperty("--a", a.a); s.setProperty("--a-rgb", a.rgb);
-    if (window.JarvisCore) { JarvisCore.setShape(a.shape, a.rgb); JarvisCore.setCore(PREFS.core); }
+    if (window.JarvisCore) { JarvisCore.setShape(PREFS.shape && PREFS.shape !== "auto" ? PREFS.shape : a.shape, a.rgb); JarvisCore.setCore(PREFS.core); }
   }
 
   /* ---------- state from the server ---------- */
@@ -370,18 +371,28 @@
   const HIST = { cpu: [], ram: [] };
   function remember() { const s = S.hud?.sys; if (!s) return; HIST.cpu.push(s.cpu); HIST.ram.push(s.ram_pct); if (HIST.cpu.length > 40) { HIST.cpu.shift(); HIST.ram.shift(); } }
 
-  /* ====================================================================== HOME */
-  const QUICK = ["Что ты умеешь?", "Какой план на сегодня?", "Что занимает место на диске", "Включи режим работы", "Погода", "Покажи историю буфера"];
+  /* ====================================================================== HOME
+   * A greeting with the time, the core, and the widgets you chose — all changed live in «Персонализация». */
+  const QUICK = ["Что ты умеешь?", "Какой план на сегодня?", "Узнай курс доллара", "Включи режим работы", "Что на экране?", "Покажи историю буфера"];
+  const LAYOUTS = [["left", "Ядро слева"], ["right", "Ядро справа"], ["center", "По центру"], ["focus", "Только ядро"], ["tiles", "Плитки"]];
+  const SHAPES = [["auto", "По цвету"], ["rings", "Кольца"], ["dots", "Точки"], ["grid", "Сетка"], ["shield", "Щит"], ["orbits", "Орбиты"]];
+  const SIZES = [["s", "S"], ["m", "M"], ["l", "L"]];
+  const LAZY = { cal: null, calAt: 0, notes: null, notesAt: 0, games: null, gamesAt: 0 };
+  async function lazy(key, url, pick, ttl = 300000) {
+    if (Date.now() - LAZY[key + "At"] < ttl) return;
+    LAZY[key + "At"] = Date.now();
+    try { LAZY[key] = pick(await api(url)); } catch { LAZY[key] = null; }
+    const b = $(`[data-hc]`); if (b) paintWidgets();
+  }
   const HOME_CARDS = {
     vitals: { title: "Компьютер", icon: "cpu", html: () => {
       const h = S.hud || {}, s = h.sys || {}, g = h.gpu;
       return `<div class="vitals">${meter("процессор", s.cpu, s.cores ? `${s.cores} ядер` : "")}${meter("память", s.ram_pct, s.ram_total ? `${num(s.ram_used, 1)} из ${num(s.ram_total)} ГБ` : "")}${meter("видео", g ? g.util : null, g ? `${num(g.temp)}°C` : "нет данных")}</div>${spark(HIST.cpu)}`;
     } },
     today: { title: "Сегодня", icon: "check", html: () => {
-      const tasks = (S.state?.tasks || []).filter((t) => !t.done).slice(0, 5);
-      const rem = (S.state?.reminders || []).slice(0, 3);
+      const tasks = (S.state?.tasks || []).filter((t) => !t.done).slice(0, 5), rem = (S.state?.reminders || []).slice(0, 3);
       const rows = tasks.map((t) => `<div class="row"><button class="check" data-done="${esc(t.id)}" aria-label="Готово: ${esc(t.text)}">${svg("check")}</button><span class="grow ell">${esc(t.text)}</span>${t.due ? `<span class="tag">${esc(hm(t.due))}</span>` : ""}</div>`).join("")
-        + rem.map((r) => `<div class="row">${svg("bolt")}<span class="grow ell">${esc(r.text || r.title || "")}</span><span class="tag a">${esc(hm(r.at || r.time))}</span></div>`).join("");
+        + rem.map((r) => `<div class="row">${svg("bolt")}<span class="grow ell">${esc(r.text || "")}</span><span class="tag a">${esc(hm(r.at))}</span></div>`).join("");
       return rows ? `<div class="rows">${rows}</div>` : empty("Дел на сегодня нет", "Скажите «добавь дело …»");
     } },
     weather: { title: "Погода", icon: "sun", html: () => {
@@ -391,11 +402,11 @@
     } },
     groq: { title: "Groq", icon: "bolt", html: () => {
       const q = S.groq; if (!q) return empty("Загружаю…");
-      if (!q.has_key) return `${empty("Нет ключа Groq", "Без него Джарвис отвечает только на простые команды")}<button class="btn pri" data-go="settings">Вставить ключ</button>`;
-      const l = q.limits || {}, rr = Number(l["remaining-requests"]), lr = Number(l["limit-requests"]), rt = Number(l["remaining-tokens"]), lt = Number(l["limit-tokens"]);
+      if (!q.has_key) return `${empty("Нет ключа Groq", "Без него Джарвис отвечает только на простые команды")}<button class="btn pri" data-go="groq">Вставить ключ</button>`;
+      const l = q.limits || {}, rr = +l["remaining-requests"], lr = +l["limit-requests"], rt = +l["remaining-tokens"], lt = +l["limit-tokens"];
       return `<div class="kv"><span>Основная модель</span><b class="ell">${esc(q.roles?.main || "")}</b></div>
         ${lr ? meter("запросов в минуту осталось", (rr / lr) * 100, `${num(rr)} из ${num(lr)}`, true) : ""}
-        ${lt ? `<div style="height:8px"></div>${meter("токенов в минуту осталось", (rt / lt) * 100, `${num(rt)} из ${num(lt)}`, true)}` : `<p class="note">Лимиты появятся после первого ответа.</p>`}
+        ${lt ? `<div style="height:8px"></div>${meter("токенов в минуту осталось", (rt / lt) * 100, `${num(rt)} из ${num(lt)}`, true)}` : `<p class="note">Лимиты появятся после первого вопроса Groq.</p>`}
         <div style="margin-top:12px"><button class="btn sm" data-go="groq">${svg("bolt")}Открыть Groq</button></div>`;
     } },
     net: { title: "Сеть и питание", icon: "wifi", html: () => {
@@ -406,46 +417,140 @@
         <div class="kv"><span>Батарея</span><b>${b ? `${b.pct}%${b.plugged ? " · заряжается" : ""}` : "нет"}</b></div>`;
     } },
     disk: { title: "Диски", icon: "disk", html: () => (S.hud?.disks || []).map((d) => meter(`${d.name} · свободно ${num(d.free, 0)} ГБ`, d.pct)).join("<div style='height:10px'></div>") || empty("Нет данных") },
-    calendar: { title: "Календарь", icon: "cal", html: () => empty("Откройте «Дела»", "События календаря там") },
+    calendar: { title: "Календарь", icon: "cal", html: () => {
+      lazy("cal", "/api/calendar?days=3", (r) => r.events || []);
+      const ev = LAZY.cal || [];
+      return ev.length ? `<div class="rows">${ev.slice(0, 5).map((e) => `<div class="row">${svg("cal")}<div class="grow"><span class="t ell">${esc(e.title)}</span><span class="s">${esc(e.all_day ? new Date(e.start).toLocaleDateString("ru-RU", { weekday: "short", day: "numeric", month: "short" }) : new Date(e.start).toLocaleString("ru-RU", { weekday: "short", hour: "2-digit", minute: "2-digit" }))}</span></div></div>`).join("")}</div>` : empty("Событий нет", "Подключите календарь во вкладке «Связь»");
+    } },
+    notes: { title: "Заметки", icon: "note", html: () => {
+      lazy("notes", "/api/notes/list", (r) => r.items || [], 60000);
+      const n = LAZY.notes || [];
+      return n.length ? `<div class="rows">${n.slice(0, 4).map((x) => `<div class="row">${svg("note")}<span class="grow ell">${esc(x.text || "Фото")}</span><span class="faint small">${esc(String(x.time).slice(5, 16))}</span></div>`).join("")}</div>` : empty("Заметок нет", "Скажите «запиши заметку …»");
+    } },
+    quick: { title: "Быстрые команды", icon: "bolt", html: () => `<div class="qgrid">${[["sun", "Погода"], ["check", "Какой план на сегодня?"], ["globe", "Узнай курс доллара"], ["eye", "Что на экране?"], ["music", "Включи музыку"], ["monitor", "Самопрезентация"]].map(([i, q]) => `<button class="qbtn" data-q="${esc(q)}">${svg(i)}<span>${esc(q)}</span></button>`).join("")}</div>` },
+    media: { title: "Музыка", icon: "music", html: () => `<div class="line" style="justify-content:center"><button class="btn icon" data-q="предыдущий трек" title="Назад">${svg("prev")}</button><button class="btn icon pri" data-q="пауза" title="Пауза">${svg("pause")}</button><button class="btn icon" data-q="следующий трек" title="Дальше">${svg("next")}</button></div>
+      <div class="chips" style="margin-top:12px;justify-content:center">${["музыку для работы", "что-нибудь спокойное", "уютный вечер"].map((x) => `<button class="chip" data-q="${x === "уютный вечер" ? x : "включи " + x}">${esc(x)}</button>`).join("")}</div>` },
+    games: { title: "Игры", icon: "game", html: () => {
+      lazy("games", "/api/games", (r) => (r.top || []).length ? r.top : (r.all || []).slice(0, 4));
+      const g = LAZY.games || [];
+      return g.length ? `<div class="rows">${g.slice(0, 4).map((x) => `<div class="row">${svg("game")}<span class="grow ell">${esc(x.name)}</span><button class="btn sm" data-play="${esc(x.name)}">${svg("play")}</button></div>`).join("")}</div>` : empty("Игр нет");
+    } },
+    clip: { title: "Буфер обмена", icon: "clip", html: () => (S.plus?.clip || []).length ? `<div class="rows">${S.plus.clip.slice(0, 4).map((t, i) => `<div class="row"><span class="grow ell" title="${esc(t)}">${esc(t)}</span><button class="btn sm" data-clipi="${i}">${svg("copy")}</button></div>`).join("")}</div>` : empty("Пусто", "Скопируйте текст") },
+    clock: { title: "Часы", icon: "clock", html: () => { const d = new Date(); return `<div class="clock-big">${d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</div><div class="muted" style="text-align:center">${d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</div>`; } },
   };
-  function homeSide() {
-    return PREFS.home.filter((k) => HOME_CARDS[k]).map((k) => card(HOME_CARDS[k].title, HOME_CARDS[k].icon, `<div data-hc="${k}">${HOME_CARDS[k].html()}</div>`)).join("");
+  P.clock = "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2";
+  const DEFAULT_WIDGETS = [["vitals", "l"], ["today", "m"], ["weather", "m"], ["groq", "m"], ["quick", "m"]];
+  function widgets() {
+    if (!Array.isArray(PREFS.widgets)) PREFS.widgets = (PREFS.home || DEFAULT_WIDGETS.map(([k]) => k)).map((id) => ({ id, size: (DEFAULT_WIDGETS.find((x) => x[0] === id) || [0, "m"])[1] }));
+    return PREFS.widgets.filter((w) => HOME_CARDS[w.id]);
+  }
+  function greet() {
+    const h = new Date().getHours(), name = S.state?.settings?.assistant?.user_name || "";
+    const part = h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
+    return `${part}${name ? ", " + name : ""}`;
+  }
+  function heroHtml() {
+    const d = new Date(), w = S.hud?.weather, tasks = (S.state?.tasks || []).filter((t) => !t.done).length, q = S.groq?.limits;
+    return `<section class="hero"><div><div class="hero-hi">${esc(greet())}</div><div class="hero-time">${d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}<span>${esc(d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }))}</span></div></div>
+      <div class="hero-chips">${w && w.temp != null ? `<span class="hchip">${(JV.WX || {})[w.icon] || ""} ${num(w.temp)}° ${esc(w.city || "")}</span>` : ""}<span class="hchip">${svg("check")} ${tasks} ${plural(tasks, "дело", "дела", "дел")}</span>
+        ${S.game ? `<span class="hchip a">${svg("game")} игра</span>` : ""}${q && q["remaining-requests"] ? `<span class="hchip">${svg("bolt")} Groq ${num(q["remaining-requests"])}</span>` : ""}
+        <button class="btn pri" id="studioBtn">${svg("star")}Персонализация</button></div></section>`;
+  }
+  function paintWidgets() {
+    const g = $("#wgrid"); if (!g) return;
+    g.innerHTML = widgets().map((w) => { const c = HOME_CARDS[w.id]; return card(c.title, c.icon, `<div data-hc="${w.id}">${c.html()}</div>`, "", `w sz-${w.size}`); }).join("") || empty("Виджетов нет", "Добавьте их в «Персонализации»");
   }
   function lastExchange() {
     const me = [...S.log].reverse().find((m) => m.who === "me"), jv = [...S.log].reverse().find((m) => m.who === "jv");
     return { me, jv };
   }
-  tab({ id: "home", title: "Главная", sub: "Ядро, состояние и главное на сегодня", icon: "home",
-    render(el) {
-      const { me, jv } = lastExchange();
-      el.innerHTML = `<div class="home">
-        <section class="card core-card">
-          <div class="core-wrap" id="coreWrap"></div>
-          <div class="core-state" id="coreState">${esc(stateText())}</div>
-          <div class="heard" id="heard">${me ? "Вы: " + esc(me.text) : "Скажите «Джарвис» или напишите ниже"}</div>
-          <div class="said" id="said">${jv ? esc(jv.text) + (jv.secs != null ? `<span class="secs">${secsTxt(jv.secs)}</span>` : "") : ""}</div>
-          <form class="ask" id="askForm"><input id="askIn" type="text" placeholder="Напишите Джарвису…" aria-label="Команда" autocomplete="off"><button class="btn pri" type="submit">${svg("send")}</button></form>
-          <div class="quick">${QUICK.map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-        </section>
-        <div class="home-side" id="homeSide">${homeSide()}</div>
-      </div>`;
-      $("#coreWrap").appendChild(coreCanvas());
-      $("#askForm").onsubmit = (e) => { e.preventDefault(); const v = $("#askIn").value; $("#askIn").value = ""; sendText(v); };
-      el.onclick = async (e) => {
-        const q = e.target.closest("[data-q]"); if (q) return sendText(q.dataset.q);
-        const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go);
-        const d = e.target.closest("[data-done]"); if (d) { d.classList.add("on"); await api(`/api/tasks/${d.dataset.done}`, "PATCH", { done: true }).catch((er) => toast(er.message)); pollSlow(); }
-      };
+  function renderHome(el) {
+    const { me, jv } = lastExchange(), L = PREFS.layout || "left";
+    el.innerHTML = `${heroHtml()}<div class="home lay-${L} core-${PREFS.coreSize || "m"}">
+      <section class="card core-card" ${L === "tiles" ? 'style="display:none"' : ""}>
+        <div class="core-wrap" id="coreWrap"></div>
+        <div class="core-state" id="coreState">${esc(stateText())}</div>
+        <div class="heard" id="heard">${me ? "Вы: " + esc(me.text) : "Скажите «Джарвис» или напишите ниже"}</div>
+        <div class="said" id="said">${jv ? esc(jv.text) + (jv.secs != null ? `<span class="secs">${secsTxt(jv.secs)}</span>` : "") : ""}</div>
+        <form class="ask" id="askForm"><input id="askIn" type="text" placeholder="Напишите Джарвису…" aria-label="Команда" autocomplete="off"><button class="btn pri" type="submit">${svg("send")}</button></form>
+        <div class="quick">${QUICK.map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+      </section>
+      <div class="wgrid" id="wgrid" ${L === "focus" ? 'style="display:none"' : ""}></div>
+    </div>`;
+    paintWidgets();
+    if (L !== "tiles") $("#coreWrap").appendChild(coreCanvas());
+    $("#askForm").onsubmit = (e) => { e.preventDefault(); const v = $("#askIn").value; $("#askIn").value = ""; sendText(v); };
+    $("#studioBtn").onclick = openStudio;
+    el.onclick = async (e) => {
+      const q = e.target.closest("[data-q]"); if (q) return q.dataset.q === "Самопрезентация" ? JVStage && JVStage.open() : sendText(q.dataset.q);
+      const g = e.target.closest("[data-go]"); if (g) return go(g.dataset.go);
+      const p = e.target.closest("[data-play]"); if (p) { const r = await api("/api/games/launch", "POST", { name: p.dataset.play }).catch((er) => ({ reply: er.message })); return toast(r.reply || "Запускаю"); }
+      const c = e.target.closest("[data-clipi]"); if (c) { await api("/api/plus", "POST", { kind: "clip_copy", i: Number(c.dataset.clipi) }); return toast("Скопировано"); }
+      const d = e.target.closest("[data-done]"); if (d) { d.classList.add("on"); await api(`/api/tasks/${d.dataset.done}`, "PATCH", { done: true }).catch((er) => toast(er.message)); pollSlow(); }
+    };
+  }
+  tab({ id: "home", title: "Главная", sub: "Ядро, состояние и главное на сегодня", icon: "home", render: renderHome,
+    onHud() {
+      remember();
+      widgets().forEach((w) => { const b = $(`[data-hc="${w.id}"]`); if (b && !["quick", "media"].includes(w.id)) b.innerHTML = HOME_CARDS[w.id].html(); });
+      const h = $(".hero"); if (h && !document.activeElement?.closest(".hero")) { const x = document.createElement("div"); x.innerHTML = heroHtml(); h.replaceWith(x.firstElementChild); $("#studioBtn").onclick = openStudio; }
     },
-    onHud() { remember(); PREFS.home.forEach((k) => { const b = $(`[data-hc="${k}"]`); if (b && HOME_CARDS[k]) b.innerHTML = HOME_CARDS[k].html(); }); },
     onMsg() {
-      const { me, jv } = lastExchange();
-      const h = $("#heard"), s = $("#said");
+      const { me, jv } = lastExchange(), h = $("#heard"), s = $("#said");
       if (h && me) h.textContent = "Вы: " + me.text;
       if (s && jv) s.innerHTML = esc(jv.text) + (jv.secs != null ? `<span class="secs">${secsTxt(jv.secs)}</span>` : "");
     },
     onData() { this.onHud(); },
   });
+
+  /* ---------- «Персонализация»: layout, the core, the widgets, the background — all live ---------- */
+  function studioHtml() {
+    const list = widgets(), on = new Set(list.map((w) => w.id)), shape = PREFS.shape || "auto";
+    return `<div class="studio-h"><b>Персонализация</b><button class="btn icon ghost" id="stClose" aria-label="Закрыть">${svg("x")}</button></div>
+      <div class="st-sec"><div class="section-t">Раскладка</div><div class="lay-pick">${LAYOUTS.map(([k, n]) => `<button class="lay-opt ${(PREFS.layout || "left") === k ? "on" : ""}" data-lay="${k}"><i class="mini mini-${k}"><b></b><s></s><s></s></i>${esc(n)}</button>`).join("")}</div></div>
+      <div class="st-sec"><div class="section-t">Ядро</div>
+        ${set("Вид", "", seg([["globe", "Глобус"], ["sphere", "Сфера"]], PREFS.core || "globe", "data-core"))}
+        ${set("Фигура вокруг", "", `<select id="stShape" aria-label="Фигура">${SHAPES.map(([k, n]) => `<option value="${k}" ${shape === k ? "selected" : ""}>${n}</option>`).join("")}</select>`)}
+        ${set("Размер", "", seg(SIZES, PREFS.coreSize || "m", "data-csize"))}
+        <div class="swatches" style="margin-top:6px">${ACCENTS.map((a) => `<button class="swatch" data-acc="${a.id}" style="background:${a.a}" aria-pressed="${PREFS.accent === a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}"></button>`).join("")}</div></div>
+      <div class="st-sec"><div class="section-t">Виджеты на главной</div>
+        <div class="rows">${list.map((w, i) => `<div class="row"><span class="grow">${svg(HOME_CARDS[w.id].icon)} ${esc(HOME_CARDS[w.id].title)}</span>${seg(SIZES, w.size, `data-ws="${w.id}" data-wsz`)}<button class="btn sm icon ghost" data-up="${i}" aria-label="Выше" ${i ? "" : "disabled"}>${svg("up")}</button><button class="btn sm icon ghost" data-down="${i}" aria-label="Ниже" ${i < list.length - 1 ? "" : "disabled"}>${svg("down")}</button><button class="btn sm icon ghost" data-wdel="${w.id}" aria-label="Убрать">${svg("x")}</button></div>`).join("")}</div>
+        <div class="section-t" style="margin-top:14px">Добавить</div><div class="chips">${Object.entries(HOME_CARDS).filter(([k]) => !on.has(k)).map(([k, c]) => `<button class="chip" data-wadd="${k}">${svg("plus")}${esc(c.title)}</button>`).join("") || `<span class="faint small">Добавлены все</span>`}</div></div>
+      <div class="st-sec"><div class="section-t">Фон</div>${set("Эффект", "", seg([["", "Нет"], ["snow", "Снег"], ["stars", "Звёзды"]], S.plus?.fx || "", "data-fx"))}
+        <p class="note">Картинка или видео на фон, прозрачность окна — в Настройках → «Внешний вид».</p></div>
+      <div class="st-sec"><button class="btn ghost" id="stReset">${svg("refresh")}Вернуть как было</button></div>`;
+  }
+  function openStudio() {
+    let d = $("#studio");
+    if (!d) { d = document.createElement("aside"); d.id = "studio"; d.className = "studio"; d.setAttribute("aria-label", "Персонализация"); document.body.appendChild(d); d.addEventListener("click", studioClick); d.addEventListener("change", studioChange); }
+    d.innerHTML = studioHtml(); d.hidden = false; requestAnimationFrame(() => d.classList.add("on"));
+  }
+  function applyStudio() {
+    savePrefs(); applyAccent();
+    if (current === "home") renderHome($("#view"));
+    const d = $("#studio"); if (d && !d.hidden) d.innerHTML = studioHtml();
+  }
+  async function studioClick(e) {
+    const t = (sel) => e.target.closest(sel);
+    if (t("#stClose")) { const d = $("#studio"); d.classList.remove("on"); setTimeout(() => { d.hidden = true; }, 200); return; }
+    const W = widgets();
+    let b;
+    if ((b = t("[data-lay]"))) PREFS.layout = b.dataset.lay;
+    else if ((b = t("[data-core]"))) PREFS.core = b.dataset.core;
+    else if ((b = t("[data-csize]"))) PREFS.coreSize = b.dataset.csize;
+    else if ((b = t("[data-acc]"))) { PREFS.accent = b.dataset.acc; setting("ui", "accent", accent().a).catch(() => {}); }
+    else if ((b = t("[data-wsz]"))) { const w = W.find((x) => x.id === b.dataset.ws); if (w) w.size = b.dataset.wsz; }
+    else if ((b = t("[data-up]"))) { const i = +b.dataset.up; [W[i - 1], W[i]] = [W[i], W[i - 1]]; PREFS.widgets = W; }
+    else if ((b = t("[data-down]"))) { const i = +b.dataset.down; [W[i + 1], W[i]] = [W[i], W[i + 1]]; PREFS.widgets = W; }
+    else if ((b = t("[data-wdel]"))) PREFS.widgets = W.filter((x) => x.id !== b.dataset.wdel);
+    else if ((b = t("[data-wadd]"))) PREFS.widgets = [...W, { id: b.dataset.wadd, size: "m" }];
+    else if ((b = t("[data-fx]"))) { const r = await api("/api/ui/look", "POST", { fx: b.dataset.fx }).catch(() => null); if (r) { S.plus = { ...(S.plus || {}), ...r }; applyFx(r.fx); } }
+    else if (t("#stReset")) { if (!(await ask({ title: "Вернуть вид как было?", yes: "Вернуть" }))) return; Object.assign(PREFS, { layout: "left", core: "globe", shape: "auto", coreSize: "m", accent: "cyan" }); PREFS.widgets = DEFAULT_WIDGETS.map(([id, size]) => ({ id, size })); }
+    else return;
+    applyStudio();
+  }
+  function studioChange(e) { if (e.target.id === "stShape") { PREFS.shape = e.target.value; applyStudio(); } }
+
   let CORE = null;
   function coreCanvas() {
     if (!CORE) { CORE = document.createElement("canvas"); CORE.id = "orb"; CORE.setAttribute("aria-label", "Ядро Джарвиса"); }
@@ -497,7 +602,7 @@
 
   /* ---------- start ---------- */
   window.JV = { $, $$, esc, num, clamp, gb, hm, plural, api, toast, ask, busy, svg, card, empty, meter, sw, seg, set, setting, subtabs, range, bindRange, spark,
-    tab, go, S, PREFS, savePrefs, ACCENTS, accent, applyAccent, applyFx, applyBackground, sendText, pollHud, pollSlow, pollGroq, HOME_CARDS, md, secsTxt, HIST };
+    tab, go, S, PREFS, savePrefs, ACCENTS, accent, applyAccent, openStudio, applyFx, applyBackground, sendText, pollHud, pollSlow, pollGroq, HOME_CARDS, md, secsTxt, HIST };
   window.addEventListener("DOMContentLoaded", async () => {
     shell(); bindK(); applyAccent();
     document.body.addEventListener("paste", pasteImage);

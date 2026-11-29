@@ -198,7 +198,8 @@ class Speaker:
         self.speaking = threading.Event()
         self.last_end = 0.0
         self._piper: dict = {}
-        self._edge_off_until = 0.0
+        self._edge_off_until: dict[str, float] = {}     # per language: a Russian failure must not silence Japanese
+        self._edge_plain: set[str] = set()               # voices that give no audio with a changed rate/pitch
         self.gain = 1.0              # 0.3 while deciding whether you are interrupting
         self.last_text = ""
         self.current = ""            # what he is saying now (to tell his own echo from your words)
@@ -375,20 +376,26 @@ class Speaker:
         """
         from concurrent.futures import ThreadPoolExecutor
 
-        if time.time() < self._edge_off_until:
+        if time.time() < self._edge_off_until.get(lang, 0.0):
             return False
         voice = cfg("voice", f"edge_voice_{lang}") or self.EDGE_VOICES.get(lang, "en-US-AndrewNeural")
-        speed, tone = voice_profile(f"edge_{lang}", opts)
-        base = str(cfg("voice", "edge_rate", "+0%")).rstrip("%")
-        try:
-            speed += float(base)
-        except ValueError:
-            pass
-        try:
-            extra_hz = float(str(cfg("voice", "edge_pitch", "+0Hz")).lower().rstrip("hz"))
-        except ValueError:
-            extra_hz = 0.0
+        presenter = bool((opts or {}).get("presenter"))
+        speed, tone = voice_profile(f"edge_{lang}", None if presenter else opts)
+        extra_hz = 0.0
+        if presenter:
+            speed = min(speed, 0.0) - 4.0          # a talk: a calm presenter's pace, not the everyday +40 %
+        else:
+            try:
+                speed += float(str(cfg("voice", "edge_rate", "+0%")).rstrip("%"))
+            except ValueError:
+                pass
+            try:
+                extra_hz = float(str(cfg("voice", "edge_pitch", "+0Hz")).lower().rstrip("hz"))
+            except ValueError:
+                extra_hz = 0.0
         rate, pitch = f"{round(speed):+d}%", f"{round(tone * 1.6 + extra_hz):+d}Hz"      # tone %: about 1.6 Hz per percent
+        if voice in self._edge_plain:
+            rate, pitch = "+0%", "+0Hz"
         parts = _sentences(text, 220 if lang != "ja" else 90)
         if not parts:
             return True
@@ -397,15 +404,28 @@ class Speaker:
         stream = None
         played = False
         pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="edge")
+        def synth(part: str, to: float, n: int) -> bytes | None:
+            data = self._edge_synth(part, voice, to, n, rate, pitch)
+            if data or (rate, pitch) == ("+0%", "+0Hz") or voice in self._edge_plain:
+                return data
+            # Microsoft sometimes refuses a voice with a changed speed or tone (Dmitry: above about +20 % / +10 Hz):
+            # the same sentence with the voice's own settings, and that voice stays plain from now on
+            data = self._edge_synth(part, voice, to, 1, "+0%", "+0Hz")
+            if data:
+                self._edge_plain.add(voice)
+                log.warning("Microsoft voice %s gives no audio at rate %s, pitch %s: using its normal settings", voice, rate, pitch)
+            return data
+
         try:
-            fut = pool.submit(self._edge_synth, parts[0], voice, first_timeout, tries, rate, pitch)
+            fut = pool.submit(synth, parts[0], first_timeout, tries)
             for i in range(len(parts)):
                 data = fut.result()
                 if i + 1 < len(parts):
-                    fut = pool.submit(self._edge_synth, parts[i + 1], voice, timeout, tries, rate, pitch)
+                    fut = pool.submit(synth, parts[i + 1], timeout, tries)
                 if not data:
                     if not played:
-                        self._edge_off_until = time.time() + 300      # unreliable now: the local voice for 5 minutes
+                        if lang == "ru":                              # Russian has the offline voice to fall back on
+                            self._edge_off_until[lang] = time.time() + 300
                         return False
                     continue                                          # one lost sentence: go on with the next
                 stream = self._play_mp3(data, stream)
@@ -514,6 +534,7 @@ class Speaker:
 
 speaker = Speaker()
 core.set_speaker(speaker.say, stop=speaker.stop, busy=lambda: speaker.speaking.is_set() or not speaker._q.empty())
+core._speak_opts_fn = speaker.say      # the presentation passes {"presenter": True}
 
 
 def _stop_show() -> None:

@@ -104,8 +104,7 @@ def test_the_window_always_opens():
     app = (ROOT / "assistant.py").read_text(encoding="utf-8")
     check("the window runs on the project's own Python (the system one has no pywebview)", 'venv = BASE / ".venv" / "Scripts" / "pythonw.exe"' in app)
     check("a window that dies at start is replaced by an Edge window", "if child.poll() is not None:" in app and "using Edge" in app)
-    check("the desktop shortcut waits for that check", "open_app_window()
-            time.sleep(5)" in app)
+    check("the desktop shortcut waits for that check", "open_app_window()\n            time.sleep(5)" in app)
 
 
 if __name__ == "__main__":

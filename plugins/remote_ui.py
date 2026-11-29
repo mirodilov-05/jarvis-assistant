@@ -36,8 +36,10 @@ def to_tray(ctx: Ctx) -> str:
 
 
 @skill("ui.window", title={"ru": "Показать окно Джарвиса"},
-       patterns={"ru": [r"(?:покажи|открой|разверни) (?:свое |твое )?окно", r"^(?:покажи|открой) интерфейс$"]},
-       examples={"ru": ["Покажи окно"]}, priority=8)
+       patterns={"ru": [r"(?:покажи|открой|разверни) (?:свое |твое )?окно", r"^(?:покажи|открой) интерфейс$",
+                        # «открой Джарвис» is his own window, not some other program called Jarvis (Whisper also hears «Джарус»)
+                        r"^(?:джарвис )?(?:открой|покажи|разверни|запусти) (?:окно )?(?:джарвис\w*|жарвис\w*|джарус\w*|jarvis|себя|сам себя)$"]},
+       examples={"ru": ["Покажи окно", "Открой Джарвис"]}, priority=8)
 def show(ctx: Ctx) -> str:
     import tray
     tray.show_window()

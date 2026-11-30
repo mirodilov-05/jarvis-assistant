@@ -6,10 +6,9 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.router import Budget, Router, gemini_key  # noqa: E402
-from domains import tv_samsung as tv  # noqa: E402
+from prime.core.router import Budget, Router, gemini_key  # noqa: E402
+from prime.domains import tv_samsung as tv  # noqa: E402
 
 CFG = {"ip": "192.0.2.10", "mac": "02:00:00:aa:bb:01"}
 

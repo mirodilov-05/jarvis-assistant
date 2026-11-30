@@ -69,7 +69,7 @@ async def wake(cfg: dict[str, Any], wait: float | None = None) -> str:
     Fallback: Wake-on-LAN packets to the cable and Wi-Fi addresses, if the link does not answer.
     """
     import time
-    from domains.device_hub import wake_on_lan
+    from prime.domains.device_hub import wake_on_lan
     wait = WAKE_WAIT_S if wait is None else wait
     ip, mac = _settings(cfg)
     t0 = time.monotonic()

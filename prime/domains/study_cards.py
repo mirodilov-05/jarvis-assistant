@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from domains.second_brain import sm2
+from prime.domains.second_brain import sm2
 
 # JLPT N2 words: front is the word, back is reading and meaning.
 N2_DECK = [

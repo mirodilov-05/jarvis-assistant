@@ -20,7 +20,12 @@ import subprocess
 import sys
 import tempfile
 import time
-import winreg
+
+try:
+    import winreg
+except ImportError:            # не Windows: разделы реестра просто отсутствуют
+    winreg = None
+
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -95,7 +100,10 @@ def _battery() -> dict | None:
     return out
 
 
-def _reg(path: str, name: str, root=winreg.HKEY_CURRENT_USER):
+def _reg(path: str, name: str, root=None):
+    if winreg is None:
+        return None
+    root = root or winreg.HKEY_CURRENT_USER
     try:
         with winreg.OpenKey(root, path) as k:
             return winreg.QueryValueEx(k, name)[0]
@@ -103,12 +111,17 @@ def _reg(path: str, name: str, root=winreg.HKEY_CURRENT_USER):
         return None
 
 
-def _reg_set(path: str, name: str, value, kind=winreg.REG_DWORD) -> None:
+def _reg_set(path: str, name: str, value, kind=None) -> None:
+    if winreg is None:
+        return
+    kind = kind or winreg.REG_DWORD
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
         winreg.SetValueEx(k, name, 0, kind, value)
 
 
 def _reg_del(path: str, name: str) -> None:
+    if winreg is None:
+        return
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as k:
             winreg.DeleteValue(k, name)
@@ -119,6 +132,8 @@ def _reg_del(path: str, name: str) -> None:
 def startup() -> list[dict]:
     """Programs that start with Windows for this user: [{id, name, cmd, on}]. Machine-wide entries need admin: left alone."""
     out = []
+    if winreg is None:
+        return []
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN) as k:
             for i in range(winreg.QueryInfoKey(k)[1]):

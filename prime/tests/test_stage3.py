@@ -5,11 +5,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from domains import device_hub as dh  # noqa: E402
-from domains.life_flow import morning_brief, rebalance, rollup, rule_of_three, sort_inbox  # noqa: E402
-from domains.second_brain import search, sm2  # noqa: E402
+from prime.domains import device_hub as dh  # noqa: E402
+from prime.domains.life_flow import morning_brief, rebalance, rollup, rule_of_three, sort_inbox  # noqa: E402
+from prime.domains.second_brain import search, sm2  # noqa: E402
 
 
 def test_cascade_rolls_up_to_the_year():

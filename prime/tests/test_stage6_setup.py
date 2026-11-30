@@ -5,12 +5,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from config.env import load_env, present  # noqa: E402
-from config.persona import PERSONA, greeting  # noqa: E402
-from core.notify import push  # noqa: E402
-from core.watchdog import supervise  # noqa: E402
+from prime.config.env import load_env, present  # noqa: E402
+from prime.config.persona import PERSONA, greeting  # noqa: E402
+from prime.core.notify import push  # noqa: E402
+from prime.core.watchdog import supervise  # noqa: E402
 
 
 def test_env_file_is_loaded_and_never_overrides_real_variables():

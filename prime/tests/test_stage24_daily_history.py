@@ -66,8 +66,7 @@ def test_generic_music_request_plays_something_popular(monkeypatch=None):
 
 
 def test_tv_music_means_youtube():
-    sys.path.insert(0, str(ROOT / "prime"))
-    from domains import tv_samsung as tv
+    from prime.domains import tv_samsung as tv
     assert tv.resolve_app("музыку") == ("youtube", "111299001912")
 
 

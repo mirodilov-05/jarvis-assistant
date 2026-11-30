@@ -699,6 +699,8 @@ def find_jarvis_window() -> int:
     thought it was already open and did nothing."""
     import ctypes
     from ctypes import wintypes
+    if not hasattr(ctypes, "windll"):            # не Windows: окно джарвиса не ищем
+        return 0
     u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
     found: list[int] = []
     proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)

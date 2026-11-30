@@ -6,10 +6,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT / "prime"))
-
-from core.tv_intents import tv_intent  # noqa: E402
-from domains import tv_samsung as tv  # noqa: E402
+from prime.core.tv_intents import tv_intent  # noqa: E402
+from prime.domains import tv_samsung as tv  # noqa: E402
 
 
 def test_tv_app_names_resolve_to_ids():

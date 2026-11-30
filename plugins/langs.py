@@ -16,11 +16,16 @@ from core import Ctx, skill
 
 # the language word in any of the four languages -> its code
 _NAMED = [
-    ("ru", r"русс\w*|по-русски|russian|rus til|rus|ロシア語"),
-    ("uz", r"узбек\w*|по-узбекски|o'?zbek|ozbek|uzbek|ウズベク語"),
-    ("en", r"английск\w*|по-английски|english|ingliz|英語|えいご"),
-    ("ja", r"японск\w*|по-японски|japanese|yapon|日本語|にほんご"),
+    ("ru", r"русс\w*|по[- ]русски|по[- ]русском|на русском|russian|русском|ロシア語|ろしあご"),
+    ("uz", r"узбек\w*|по[- ]узбекски|узбекском|o'?zbek\w*|ozbek\w*|uzbek|ウズベク語|うずべくご"),
+    ("en", r"английск\w*|по[- ]английски|английском|на английском|english|ingliz\w*|英語|えいご"),
+    ("ja", r"японск\w*|по[- ]японски|японском|на японском|japanese|yapon\w*|日本語|にほんご"),
 ]
+
+# one alternation of every language word, for embedding into the command patterns themselves:
+# a switch command must never swallow «включи музыку» / "switch on the tv" — the captured
+# tail has to be an actual language word, otherwise the phrase belongs to another skill.
+_LANG_ALT = "|".join(words for _c, words in _NAMED)
 
 
 def _code(name: str) -> str | None:
@@ -49,14 +54,14 @@ def _enable_stt(code: str) -> None:
            "uz": "Javob tilini almashtirish", "en": "Switch the reply language",
            "ja": "応答言語を切り替える"},
     patterns={
-        "ru": [r"^(?:переключи|смени|поставь|установи|включи)(?: язык)?(?: на)? (.+?)(?: язык)?$",
-               r"^(?:говори|отвечай)(?: только)? по-(.+?)(?: язык)?$"],
-        "en": [r"^(?:switch|change|set)(?: the)? ?(?:language )?(?:to )?(.+?)(?: language)?$",
-               r"^(?:speak|talk|answer|reply)(?: only)? (?:in )?(.+?)(?: only| language)?$"],
-        "ja": [r"^言語を?(.+?)(?:に)?(?:切り替え|変更|にし)て?(?:ください|くれ)?$",
-               r"^(.+?)(?:に)?(?:切り替えて|にして|で話してください)$"],
-        "uz": [r"^tilni (.+?)(?: tiliga| tilida)?(?: otkaz| ozgartir| qil)?$",
-               r"^(.+?) tilida(?: gapir| gapirish)$"],
+        "ru": [rf"^(?:переключи|смени|поставь|установи|включи)(?: язык)?(?: на)? ({_LANG_ALT})(?: язык)?$",
+               r"^(?:говори|отвечай)(?: только)? по[- ](?:русски|английски|японски|узбекски|русском|английском|японском|узбекском)(?: язык)?$"],
+        "en": [rf"^(?:switch|change|set)(?: the)? ?(?:language )?(?:to )?({_LANG_ALT})(?: language)?$",
+               rf"^(?:speak|talk|answer|reply)(?: only)? (?:in )?({_LANG_ALT})(?: only| language)?$"],
+        "ja": [rf"^言語を?({_LANG_ALT})(?:に)?(?:切り替え|変更|にし)て?(?:ください|くれ)?$",
+               rf"^({_LANG_ALT})(?:に)?(?:切り替えて|にして|で話してください)$"],
+        "uz": [rf"^tilni ({_LANG_ALT})(?: tiliga| tilida)?(?: otkaz| ozgartir| qil)?$",
+               rf"^({_LANG_ALT}) tilida(?: gapir| gapirish)$"],
     },
     examples={"ru": ["Переключи на английский", "Говори по-японски"],
               "uz": ["Tilni inglizchaga o'tkaz"],

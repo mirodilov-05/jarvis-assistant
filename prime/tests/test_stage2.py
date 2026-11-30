@@ -3,11 +3,10 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.orchestrator import MAX_STEPS, Orchestrator, Registry, Tool  # noqa: E402
-from core.router import Budget, Router, battery_saver  # noqa: E402
-from core.security_guard import Guard, Level, check  # noqa: E402
+from prime.core.orchestrator import MAX_STEPS, Orchestrator, Registry, Tool  # noqa: E402
+from prime.core.router import Budget, Router, battery_saver  # noqa: E402
+from prime.core.security_guard import Guard, Level, check  # noqa: E402
 
 
 async def _ok(**kw):

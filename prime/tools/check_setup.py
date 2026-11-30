@@ -11,8 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from config.env import load_env, present  # noqa: E402
-from domains.device_hub import load_devices  # noqa: E402
+from prime.config.env import load_env, present  # noqa: E402
+from prime.domains.device_hub import load_devices  # noqa: E402
 
 
 def has_module(name: str) -> bool:

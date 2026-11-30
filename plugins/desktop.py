@@ -21,7 +21,7 @@ from pathlib import Path
 import core
 from core import Ctx, skill
 
-NO_WINDOW = subprocess.CREATE_NO_WINDOW
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # 0 вне Windows: флаг просто не применяется
 
 
 def _keys(k: str) -> None:

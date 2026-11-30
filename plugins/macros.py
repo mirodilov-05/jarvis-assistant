@@ -26,7 +26,10 @@ import threading
 import time
 import uuid
 import webbrowser
-import winsound
+try:
+    import winsound
+except ImportError:            # не Windows: макрос живёт, звук просто молчит
+    winsound = None
 from pathlib import Path
 
 import core
@@ -189,6 +192,8 @@ def play(kind: str, wait: bool = False) -> bool:
     """Play a character clip (0.01 s, no synthesis). False if the pack has none — then the synthesiser speaks."""
     c = clip(kind)
     if not c:
+        return False
+    if not winsound:            # не Windows: воспроизведение недоступно, остальное уже сделано
         return False
     if wait:
         winsound.PlaySound(str(c), winsound.SND_FILENAME)

@@ -3,11 +3,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from domains.showman_agent import Stats, build_script  # noqa: E402
-from domains.skill_forge import check_source, run_in_sandbox, save_candidate  # noqa: E402
-from domains.web_agent import safe_url  # noqa: E402
+from prime.domains.showman_agent import Stats, build_script  # noqa: E402
+from prime.domains.skill_forge import check_source, run_in_sandbox, save_candidate  # noqa: E402
+from prime.domains.web_agent import safe_url  # noqa: E402
 
 
 def test_only_web_urls_are_allowed():

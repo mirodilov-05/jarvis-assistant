@@ -22,12 +22,14 @@ from core import Ctx, skill
 PHOTOS = core.DATA / "media" / "notes"
 PHOTO_TAG = re.compile(r"\s*\[фото: ([\w.-]+\.png)\]")
 CF_DIB = 8
-_u32, _k32 = ctypes.windll.user32, ctypes.windll.kernel32
-_u32.GetClipboardData.restype = wintypes.HANDLE
-_k32.GlobalLock.restype = ctypes.c_void_p
-_k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-_k32.GlobalSize.restype = ctypes.c_size_t
-_k32.GlobalSize.argtypes = [wintypes.HGLOBAL]
+IS_WIN = hasattr(ctypes, "windll")
+_u32, _k32 = (ctypes.windll.user32, ctypes.windll.kernel32) if IS_WIN else (None, None)
+if IS_WIN:
+    _u32.GetClipboardData.restype = wintypes.HANDLE
+    _k32.GlobalLock.restype = ctypes.c_void_p
+    _k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    _k32.GlobalSize.restype = ctypes.c_size_t
+    _k32.GlobalSize.argtypes = [wintypes.HGLOBAL]
 
 
 def notes():
@@ -44,6 +46,8 @@ def gallery_dir() -> Path:
 
 def clipboard_png() -> bytes | None:
     """A picture in the clipboard (CF_DIB, 24 or 32 bit) as PNG, or None."""
+    if not IS_WIN:            # не Windows: картинки в буфере не читаем
+        return None
     if not _u32.OpenClipboard(None):
         return None
     try:

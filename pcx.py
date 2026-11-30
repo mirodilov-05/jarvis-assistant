@@ -10,7 +10,8 @@ from ctypes import wintypes
 
 import core
 
-user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+IS_WIN = hasattr(ctypes, "windll")
+user32, kernel32 = (ctypes.windll.user32, ctypes.windll.kernel32) if IS_WIN else (None, None)
 
 BROWSERS = {"chrome.exe", "msedge.exe", "browser.exe", "firefox.exe", "opera.exe", "brave.exe", "vivaldi.exe", "yandex.exe"}
 IDES = {"code.exe", "cursor.exe", "pycharm64.exe", "idea64.exe", "devenv.exe", "sublime_text.exe", "notepad++.exe",

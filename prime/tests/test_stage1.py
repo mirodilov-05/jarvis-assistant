@@ -4,11 +4,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core.event_bus import EventBus, _match  # noqa: E402
-from core.memory_core import Memory  # noqa: E402
-from core.watchdog import preflight  # noqa: E402
+from prime.core.event_bus import EventBus, _match  # noqa: E402
+from prime.core.memory_core import Memory  # noqa: E402
+from prime.core.watchdog import preflight  # noqa: E402
 
 
 def test_topic_matching():

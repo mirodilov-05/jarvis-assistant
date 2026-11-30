@@ -14,6 +14,8 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+import pytest  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
@@ -21,6 +23,14 @@ import core  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp())
 OPENED: list[str] = []
+_READY = False
+
+
+@pytest.fixture(autouse=True)
+def _bootstrap():
+    """Pytest collects the test_* functions one by one; the direct run uses run_all().
+    Either way the router must be loaded exactly once before the first command."""
+    setup()
 
 
 def check(name, ok):
@@ -37,6 +47,11 @@ def plug(name):
 
 
 def setup():
+    global _READY
+    if _READY:                                          # one router: re-loading would duplicate skills
+        return
+    _READY = True
+    core.SKILLS.clear()      # hermetic router: in the full run other tests have already filled SKILLS
     core.load_config()
     core.SETTINGS_FILE = TMP / "settings.json"          # the language switch must not touch real settings
     core._REPLY_LANG["code"] = "auto"                   # follow the spoken language, like the demo

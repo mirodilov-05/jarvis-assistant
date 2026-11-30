@@ -4,7 +4,10 @@ import ctypes
 import subprocess
 import time
 
-import keyboard
+try:
+    import keyboard
+except ImportError:            # hotkey-пакет опционален: маршруты живут, нажатия пропускаются
+    keyboard = None
 
 from core import Ctx, skill
 
@@ -13,7 +16,8 @@ NO_WINDOW = 0x08000000
 
 def _press(key: str, times: int = 1) -> None:
     for _ in range(times):
-        keyboard.send(key)
+        if keyboard:
+            keyboard.send(key)
         time.sleep(0.03)
 
 
@@ -84,7 +88,8 @@ def media(ctx: Ctx) -> str:
     priority=10,
 )
 def screenshot(ctx: Ctx) -> str:
-    keyboard.send("windows+print screen")
+    if keyboard:
+        keyboard.send("windows+print screen")
     return ctx.t("Скриншот сохранён в папку Изображения, Снимки экрана.", "Skrinshot Rasmlar papkasiga saqlandi.")
 
 

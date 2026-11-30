@@ -19,7 +19,8 @@ import numpy as np
 import core
 
 log = logging.getLogger("vision")
-user32, gdi32, dwmapi = ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.dwmapi
+IS_WIN = hasattr(ctypes, "windll")
+user32, gdi32, dwmapi = (ctypes.windll.user32, ctypes.windll.gdi32, ctypes.windll.dwmapi) if IS_WIN else (None, None, None)
 MAX_SIDE = 1600
 
 

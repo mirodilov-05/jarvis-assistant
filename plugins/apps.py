@@ -27,6 +27,10 @@ SITES = {
     "instagram": "https://www.instagram.com", "instagramni": "https://www.instagram.com",
     "гитхаб": "https://github.com", "github": "https://github.com", "чатгпт": "https://chatgpt.com",
     "chatgpt": "https://chatgpt.com", "переводчик": "https://translate.yandex.ru", "tarjimon": "https://translate.yandex.ru",
+    # chats / messengers — «открой чаты», "open chats", 「チャットを開いて」
+    "чаты": "https://web.telegram.org", "чат": "https://web.telegram.org", "чата": "https://web.telegram.org",
+    "chats": "https://web.telegram.org", "chat": "https://web.telegram.org",
+    "мессенджер": "https://web.telegram.org", "messenger": "https://web.telegram.org",
     "карты": "https://yandex.ru/maps", "xarita": "https://yandex.ru/maps", "погоду": "https://yandex.ru/pogoda",
     "джарвис": "http://127.0.0.1:50778", "jarvis": "http://127.0.0.1:50778", "openjarvis": "http://127.0.0.1:5173",
     # music & video
@@ -67,17 +71,39 @@ WEB_FALLBACK = {
 
 COMMANDS = {
     "блокнот": "notepad.exe", "notepad": "notepad.exe", "bloknot": "notepad.exe",
-    "калькулятор": "calc.exe", "kalkulyator": "calc.exe",
+    "калькулятор": "calc.exe", "kalkulyator": "calc.exe", "calculator": "calc.exe",
     "проводник": "explorer.exe", "провод": "explorer.exe", "papkalar": "explorer.exe", "provodnik": "explorer.exe",
-    "диспетчер задач": "taskmgr.exe", "vazifalar dispetcheri": "taskmgr.exe",
-    "параметры": "ms-settings:", "настройки": "ms-settings:", "sozlamalar": "ms-settings:",
+    "file explorer": "explorer.exe", "explorer": "explorer.exe",
+    "диспетчер задач": "taskmgr.exe", "vazifalar dispetcheri": "taskmgr.exe", "task manager": "taskmgr.exe",
+    "параметры": "ms-settings:", "настройки": "ms-settings:", "sozlamalar": "ms-settings:", "settings": "ms-settings:",
     "пейнт": "mspaint.exe", "paint": "mspaint.exe", "командную строку": "cmd.exe", "терминал": "wt.exe",
+    "terminal": "wt.exe", "command prompt": "cmd.exe",
     "загрузки": str(Path.home() / "Downloads"), "yuklamalar": str(Path.home() / "Downloads"),
+    "downloads": str(Path.home() / "Downloads"),
     "документы": str(Path.home() / "Documents"), "hujjatlar": str(Path.home() / "Documents"),
+    "documents": str(Path.home() / "Documents"),
     "рабочий стол": str(Path.home() / "Desktop"), "ish stoli": str(Path.home() / "Desktop"),
+    "desktop": str(Path.home() / "Desktop"),
     "корзину": "shell:RecycleBinFolder", "korzina": "shell:RecycleBinFolder", "savat": "shell:RecycleBinFolder",
+    "recycle bin": "shell:RecycleBinFolder",
     "картинки": str(Path.home() / "Pictures"), "rasmlar": str(Path.home() / "Pictures"),
+    "pictures": str(Path.home() / "Pictures"),
     "заметки джарвиса": str(Path(__file__).resolve().parents[1] / "data"),
+}
+
+# Japanese names of programs and sites -> what open_target knows (katakana comes from Whisper)
+JA_APPS = {
+    "テレグラム": "telegram", "トグラム": "telegram", "ワッツアップ": "whatsapp", "ワッツアプ": "whatsapp",
+    "ディスコード": "discord", "スチーム": "steam", "スティーム": "steam", "スポティファイ": "spotify",
+    "ブラウザ": "browser", "ノートパッド": "notepad", "電卓": "calculator",
+    "ユーチューブ": "youtube", "ユーチューブミュージック": "youtube music",
+    "グーグル": "google", "クローム": "chrome", "インスタグラム": "instagram",
+    "チャット": "chat", "チャッツ": "chat", "メッセンジャー": "messenger", "メール": "mail",
+    "ワード": "word", "エクセル": "excel", "パワーポイント": "powerpoint", "ミュージック": "music",
+    "ギットハブ": "github", "ネットフリックス": "netflix", "ティックトック": "tiktok",
+    "エッジ": "edge", "オブズ": "obs", "ズーム": "zoom", "ツイッター": "x",
+    "フェイスブック": "facebook", "ダウンロード": "downloads", "ドキュメント": "documents",
+    "デスクトップ": "desktop", "ピクチャーズ": "pictures", "ゴミ箱": "recycle bin",
 }
 
 ALIASES = {  # spoken name -> start-menu name fragment
@@ -87,6 +113,8 @@ ALIASES = {  # spoken name -> start-menu name fragment
     "эксель": "excel", "eksel": "excel", "пауэр поинт": "powerpoint", "спотифай": "spotify",
     "вс код": "visual studio code", "вскод": "visual studio code", "обс": "obs", "зум": "zoom",
     "ватсап": "whatsapp", "вотсап": "whatsapp", "vatsap": "whatsapp", "эдж": "edge",
+    "browser": "yandex", "edge": "microsoft edge", "vs code": "visual studio code",
+    "vscode": "visual studio code", "code": "visual studio code",
 }
 
 PROCESS_ALIASES = {
@@ -254,59 +282,63 @@ def _front(*names: str) -> None:
 
 
 def open_target(ctx: Ctx, target: str) -> str:
-    target = target.strip()
+    target = JA_APPS.get(target.strip(), target).strip()      # katakana name from Whisper -> what we know
     candidates = [target, _strip_uz_suffix(target)] if ctx.lang == "uz" else [target]
     custom = shortcuts()
     for t in candidates:
         if t in custom:
             os.startfile(custom[t])
-            return ctx.t(f"Открываю {t}.", f"{t} ochilmoqda.")
+            return ctx.t(f"Открываю {t}.", f"{t} ochilmoqda.", f"Opening {t}.", f"{t}を開きます。")
         close = difflib.get_close_matches(t, list(custom), n=1, cutoff=0.8)
         if close:
             os.startfile(custom[close[0]])
-            return ctx.t(f"Открываю {close[0]}.", f"{close[0]} ochilmoqda.")
+            return ctx.t(f"Открываю {close[0]}.", f"{close[0]} ochilmoqda.", f"Opening {close[0]}.", f"{close[0]}を開きます。")
     for t in candidates:
         if t in SITES:
             os.startfile(SITES[t])
-            return ctx.t(f"Открываю {t}.", f"{t} ochilmoqda.")
+            return ctx.t(f"Открываю {t}.", f"{t} ochilmoqda.", f"Opening {t}.", f"{t}を開きます。")
         if t in COMMANDS:
             os.startfile(COMMANDS[t])
-            return ctx.t(f"Открываю {t}.", f"{t} ochilmoqda.")
+            return ctx.t(f"Открываю {t}.", f"{t} ochilmoqda.", f"Opening {t}.", f"{t}を開きます。")
         if re.match(r"^[\w.-]+\.(ru|com|org|net|io|uz|ai|tv)$", t):
             os.startfile("https://" + t)
-            return ctx.t(f"Открываю сайт {t}.", f"{t} sayti ochilmoqda.")
+            return ctx.t(f"Открываю сайт {t}.", f"{t} sayti ochilmoqda.", f"Opening the site {t}.", f"サイト{t}を開きます。")
     finder = sys.modules.get("jarvis_plugin_appfinder")
     for t in candidates:   # learned Russian names and sound-alike first: exact and quick
         hit = finder.find(t, use_brain=False) if finder else None
         if hit:
             os.startfile(hit[1])
             _front(hit[0], hit[1], t)
-            return ctx.t(f"Запускаю {hit[0]}.", f"{hit[0]} ishga tushirilmoqda.")
+            return ctx.t(f"Запускаю {hit[0]}.", f"{hit[0]} ishga tushirilmoqda.", f"Starting {hit[0]}.", f"{hit[0]}を起動します。")
     for t in candidates:
         found = find_app(t)
         if found:
             os.startfile(found[1])
             _front(found[0], found[1], t)
-            return ctx.t(f"Запускаю {found[0]}.", f"{found[0]} ishga tushirilmoqda.")
+            return ctx.t(f"Запускаю {found[0]}.", f"{found[0]} ishga tushirilmoqda.", f"Starting {found[0]}.", f"{found[0]}を起動します。")
     games = sys.modules.get("jarvis_plugin_games")
     for t in candidates:
         game = games.find_game(t) if games else None
         if game:
             os.startfile(game["launch"])
-            return ctx.t(f"Запускаю игру {game['name']}.", f"{game['name']} o'yini ishga tushirilmoqda.")
+            return ctx.t(f"Запускаю игру {game['name']}.", f"{game['name']} o'yini ishga tushirilmoqda.",
+                         f"Starting the game {game['name']}.", f"ゲーム{game['name']}を起動します。")
     finder = sys.modules.get("jarvis_plugin_appfinder")
     for t in candidates:
         hit = finder.find(t) if finder else None
         if hit:
             os.startfile(hit[1])
             _front(hit[0], hit[1], t)
-            return ctx.t(f"Запускаю {hit[0]}.", f"{hit[0]} ishga tushirilmoqda.")
+            return ctx.t(f"Запускаю {hit[0]}.", f"{hit[0]} ishga tushirilmoqda.", f"Starting {hit[0]}.", f"{hit[0]}を起動します。")
     for t in candidates:
         if t in WEB_FALLBACK:
             os.startfile(WEB_FALLBACK[t])
-            return ctx.t(f"Приложение не установлено, открываю {t} в браузере.", f"{t} brauzerda ochilmoqda.")
+            return ctx.t(f"Приложение не установлено, открываю {t} в браузере.", f"{t} brauzerda ochilmoqda.",
+                         f"The app is not installed, opening {t} in the browser.", f"アプリは未インストールなので、{t}をブラウザで開きます。")
     return ctx.t(f"Не нашёл программу «{target}». Скажите название, как в меню Пуск.",
-                 f"«{target}» dasturini topmadim. Pusk menyusidagi nomini ayting.")
+                 f"«{target}» dasturini topmadim. Pusk menyusidagi nomini ayting.",
+                 f"I couldn't find the app \"{target}\". Say its name as it appears in the Start menu.",
+                 f"「{target}」というアプリが見つかりません。スタートメニューの名前を言ってください。")
 
 
 @skill(
@@ -349,24 +381,42 @@ def save_link(ctx: Ctx) -> str:
     return ctx.t(f"Сохранил. Теперь скажите «открой {name}».", f"Saqlandi. Endi «{name}ni och» deng.")
 
 
-_OPEN_HEAD = re.compile(r"^(?:эй,?\s*)?(?:джарвис[,!\s]*)?(?:открой|запусти|открыть|запустить)(?: мне)?\s+", re.I)
+_OPEN_HEADS = [  # what the phrase starts with before the program name (ru / en / ja)
+    re.compile(r"^(?:эй,?\s*)?(?:джарвис|jarvis)[,、!！\s]*(?:мне )?", re.I),
+    re.compile(r"^(?:открой|запусти|открыть|запустить)(?: мне)?\s+", re.I),
+    re.compile(r"^(?:open|launch|run|start)(?: up)?(?: me)?\s+(?:the |a |an |my )?", re.I),
+    re.compile(r"^(?:go to|visit)\s+", re.I),
+    re.compile(r"^開(?:い|け)て\s*|^起動して\s*|^ジャービス[、,!！\s]+"),
+]
+_JA_TAIL = re.compile(r"(?:を|は)?(?:開(?:い|け)て|起動して)(?:ください|くれ|ね|よ)?$")
 
 
 @skill(
     "apps.open",
-    title={"ru": "Открыть программу, папку или сайт", "uz": "Dastur, papka yoki saytni ochish"},
+    title={"ru": "Открыть программу, папку или сайт", "uz": "Dastur, papka yoki saytni ochish",
+           "en": "Open a program, folder or site", "ja": "アプリ・フォルダ・サイトを開く"},
     patterns={
         "ru": [r"^(?:джарвис )?(?:открой|запусти|открыть|запустить)(?: мне)? (?:программу |приложение |сайт |папку )?(.+)$"],
         "uz": [r"^(?:jarvis )?(.+?) (?:och|ochib ber|ochgin|ochib qoy|ishga tushir)\w*$",
                r"^(?:jarvis )?(?:och|ishga tushir)\w* (.+)$"],
+        "en": [r"^(?:jarvis )?(?:open|launch|run|start)(?: up)?(?: me)? (?:the |a |an |my )?"
+               r"(?:program |app |application |website |site |folder )?(.+)$",
+               r"^(?:jarvis )?(?:go to|visit) (.+)$"],
+        "ja": [r"^(?:ジャービス[、,!！\s]*)?(.+?)(?:を|は)?(?:開(?:い|け)て|起動して)(?:ください|くれ|ね|よ)?$"],
     },
-    examples={"ru": ["Открой телеграм", "Открой загрузки", "Открой ютуб"], "uz": ["Telegramni och", "Brauzerni och"]},
+    examples={"ru": ["Открой телеграм", "Открой загрузки", "Открой ютуб"], "uz": ["Telegramni och", "Brauzerni och"],
+              "en": ["Open telegram", "Open the downloads folder", "Open youtube"],
+              "ja": ["テレグラムを開いて", "ユーチューブを開いて"]},
     priority=60,
 )
 def open_app(ctx: Ctx) -> str:
-    # «открой Counter-Strike, Discord и Telegram»: every program, not only the first one
-    raw = _OPEN_HEAD.sub("", ctx.text.strip())
-    parts = [p.strip(" .!?") for p in re.split(r"\s*[,;]\s*|\s+и\s+", raw) if p.strip(" .!?")]
+    # «открой CS, Discord и Telegram» / "open telegram and whatsapp" / 「テレグラムとワッツアップを開いて」: every one
+    raw = ctx.text.strip()
+    for head in _OPEN_HEADS:
+        raw = head.sub("", raw, count=1)
+    raw = _JA_TAIL.sub("", raw).strip(" .!?、。,;:")
+    parts = [re.sub(r"[をは]$", "", p.strip(" .!?、。,;:")) for p in
+             re.split(r"\s*[,;、，]\s*|\s+и\s+|\s+and\s+|\s+va\s+|\s*と\s*", raw) if p.strip(" .!?、。,;:")]
     if 1 < len(parts) <= 5:
         return " ".join(open_target(ctx, core.normalize(p, ctx.lang)) for p in parts)
     return open_target(ctx, ctx.group(1))
@@ -375,12 +425,15 @@ def open_app(ctx: Ctx) -> str:
 @skill(
     "apps.open_turn_on",
     title={"ru": "«Включи телеграм» — открыть программу, если такая есть"},
-    patterns={"ru": [r"^(?:джарвис )?(?:включи|включить) (.+)$"]},
-    examples={"ru": ["Включи телеграм", "Включи блокнот"]},
+    patterns={"ru": [r"^(?:джарвис )?(?:включи|включить) (.+)$"],
+              "en": [r"^(?:jarvis )?(?:turn on|boot up|fire up) (.+)$"],
+              "ja": [r"^(.+?)(?:を|は)?(?:つけて|起動させて)(?:ください|くれ)?$"]},
+    examples={"ru": ["Включи телеграм", "Включи блокнот"],
+              "en": ["Turn on telegram"], "ja": ["テレビをつけて"]},
     priority=59,                 # before «включи <исполнитель>» (music), only if the name is a known program
 )
 def open_turn_on(ctx: Ctx):
-    name = ctx.group(1).strip()
+    name = JA_APPS.get(ctx.group(1).strip(), ctx.group(1)).strip()
     finder = sys.modules.get("jarvis_plugin_appfinder")
     if not (finder and finder.find(name, use_brain=False)):
         return None              # «включи Imagine Dragons» is music, not a program
@@ -388,6 +441,8 @@ def open_turn_on(ctx: Ctx):
 
 
 def _processes() -> list[str]:
+    if os.name != "nt":        # tasklist is a Windows tool; elsewhere there is simply nothing running
+        return []
     out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, creationflags=NO_WINDOW)
     text = out.stdout.decode("cp866", errors="replace")
     return sorted({row[0].lower() for row in csv.reader(io.StringIO(text)) if row})
@@ -395,16 +450,19 @@ def _processes() -> list[str]:
 
 @skill(
     "apps.close",
-    title={"ru": "Закрыть программу", "uz": "Dasturni yopish"},
+    title={"ru": "Закрыть программу", "uz": "Dasturni yopish", "en": "Close a program", "ja": "アプリを閉じる"},
     patterns={
         "ru": [r"^(?:джарвис )?(?:закрой|выключи|заверши) (?:программу |приложение )?(.+)$"],
         "uz": [r"^(?:jarvis )?(.+?) (?:yop|yopib qoy|yopgin)\w*$"],
+        "en": [r"^(?:jarvis )?(?:close|quit|exit|shut down|kill) (?:the |a |an )?(?:program |app |application )?(.+)$"],
+        "ja": [r"^(?:ジャービス[、,!！\s]*)?(.+?)(?:を|は)?(?:閉じて|終了して|止めて)(?:ください|くれ)?$"],
     },
-    examples={"ru": ["Закрой блокнот"], "uz": ["Telegramni yop"]},
+    examples={"ru": ["Закрой блокнот"], "uz": ["Telegramni yop"],
+              "en": ["Close notepad", "Close telegram"], "ja": ["テレグラムを閉じて"]},
     priority=65,
 )
 def close_app(ctx: Ctx):
-    name = ctx.group(1).strip()
+    name = JA_APPS.get(ctx.group(1).strip(), ctx.group(1)).strip()
     if ctx.lang == "uz":
         name = _strip_uz_suffix(name)
     procs = _processes()
@@ -418,19 +476,25 @@ def close_app(ctx: Ctx):
     if not exe:
         if ctx.lang == "ru" and core.feature("smart_understanding") and not name.startswith(("программ", "приложен")):
             return None
-        return ctx.t(f"Не нашёл запущенную программу «{name}».", f"«{name}» ishlab turgan dastur topilmadi.")
+        return ctx.t(f"Не нашёл запущенную программу «{name}».", f"«{name}» ishlab turgan dastur topilmadi.",
+                     f"I couldn't find a running program called \"{name}\".",
+                     f"「{name}」という実行中のプログラムが見つかりません。")
     subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)
-    return ctx.t(f"Закрываю {exe}.", f"{exe} yopilmoqda.")
+    return ctx.t(f"Закрываю {exe}.", f"{exe} yopilmoqda.", f"Closing {exe}.", f"{exe}を閉じます。")
 
 
 @skill(
     "apps.youtube",
-    title={"ru": "Найти видео на YouTube", "uz": "YouTube'dan video qidirish"},
+    title={"ru": "Найти видео на YouTube", "uz": "YouTube'dan video qidirish",
+           "en": "Find a video on YouTube", "ja": "YouTubeで動画を探す"},
     patterns={
         "ru": [r"(?:найди|включи|поставь|покажи) (?:на|в) ютубе? (.+)$", r"(?:найди|включи) (?:видео|клип) (.+?)(?: на ютубе)?$"],
         "uz": [r"(?:youtubedan|yutubdan|youtubeda|yutubda) (.+?) (?:qidir|top|qoy|och)\w*$", r"(.+?) (?:ni )?(?:youtubedan|yutubdan) (?:qidir|top|qoy)\w*$"],
+        "en": [r"(?:find|search|play)(?: for)? (.+) (?:on )?youtube$", r"^(?:find|play) (?:a )?(?:video|clip) (?:of |about )?(.+?)(?: on youtube)?$"],
+        "ja": [r"(?:ユーチューブ|ユーチューブ)で(.+?)を?(?:探|検索|さが)して(?:ください|くれ)?$"],
     },
-    examples={"ru": ["Найди на ютубе рецепт плова"], "uz": ["YouTube'dan palov retseptini qidir"]},
+    examples={"ru": ["Найди на ютубе рецепт плова"], "uz": ["YouTube'dan palov retseptini qidir"],
+              "en": ["Find plov recipe on youtube"], "ja": ["ユーチューブでプロの料理を探して"]},
     priority=38,
 )
 def youtube(ctx: Ctx) -> str:
@@ -440,8 +504,11 @@ def youtube(ctx: Ctx) -> str:
     os.startfile("https://www.youtube.com/results?search_query=" + urllib.parse.quote(q))
     if items:
         return ctx.t(f"Ищу на YouTube: {q}. Первое: {items[0]['title']}. Скажите «запусти второе видео», если нужно другое.",
-                     f"YouTube'dan qidiryapman: {q}.")
-    return ctx.t(f"Ищу на YouTube: {q}.", f"YouTube'dan qidiryapman: {q}.")
+                     f"YouTube'dan qidiryapman: {q}.",
+                     f"Searching YouTube for {q}. First: {items[0]['title']}. Say \"play the second video\" for another one.",
+                     f"YouTubeで「{q}」を探しています。最初は{items[0]['title']}です。別のものは「二番目の動画」と言ってください。")
+    return ctx.t(f"Ищу на YouTube: {q}.", f"YouTube'dan qidiryapman: {q}.",
+                 f"Searching YouTube for {q}.", f"YouTubeで「{q}」を探しています。")
 
 
 _YT_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -532,37 +599,48 @@ def result_open(ctx: Ctx) -> str | None:
 
 @skill(
     "apps.music",
-    title={"ru": "Включить музыку (Яндекс Музыка)", "uz": "Musiqa qo'yish (Yandex Musiqa)"},
+    title={"ru": "Включить музыку (Яндекс Музыка)", "uz": "Musiqa qo'yish (Yandex Musiqa)",
+           "en": "Play music (Yandex Music)", "ja": "音楽をかける"},
     patterns={
         "ru": [r"^(?:джарвис )?(?:включи|поставь|запусти|найди)(?: мне)? (?:песню|трек|альбом|плейлист|музыку|группу|исполнителя) (.+?)(?: (?:на|в) яндекс музык\w*)?$",
                r"^(?:джарвис )?(?:включи|поставь|найди) (.+?) (?:на|в) яндекс музык\w*$",
                r"^(?:джарвис )?(?:включи|поставь)(?: мне)? (музыку|что нибудь послушать|мою волну|радио)$"],
         "uz": [r"^(?:jarvis )?(.+?) (?:qoshigini|qoshiqni|musiqasini|trekini) (?:qoy|och|top)\w*$",
                r"^(?:jarvis )?(musiqa|qoshiq) (?:qoy|och)\w*$"],
+        "en": [r"^(?:jarvis )?(?:play|put on)(?: some| a)? (music|song|track|album|playlist) ?(.*?)$",
+               r"^(?:jarvis )?(?:play|find)(?: me)? (?:the song |the track )?(.+?)(?: on yandex music)?$"],
+        "ja": [r"^(?:ジャービス[、,!！\s]*)?(?:音楽|ミュージック)を?(?:かけて|つけて|再生して)(?:ください|くれ)?$",
+               r"^(?:ジャービス[、,!！\s]*)?(.+?)(?:の|という)?(?:曲|うた|歌)を?(?:かけて|流して|再生して)(?:ください|くれ)?$"],
     },
     examples={"ru": ["Включи музыку", "Включи песню Шахзода", "Поставь Imagine Dragons на Яндекс Музыке"],
-              "uz": ["Musiqa qo'y", "Shahzoda qo'shig'ini qo'y"]},
+              "uz": ["Musiqa qo'y", "Shahzoda qo'shig'ini qo'y"],
+              "en": ["Play music", "Play the song Queen"], "ja": ["音楽をかけて", "クイーンの曲をかけて"]},
     priority=54,
 )
 def music(ctx: Ctx) -> str:
     q = ctx.group(1)
-    service = core.CONFIG.get("music", {}).get("service", "yandex")
-    if q in ("музыку", "что нибудь послушать", "мою волну", "радио", "musiqa", "qoshiq"):
+    service = core.CONFIG.get("music", {}).get("service", "yandex")       # the owner's choice: Yandex Music
+    if q in ("музыку", "что нибудь послушать", "мою волну", "радио", "musiqa", "qoshiq", "music", "song", "track", "album", "playlist", "音楽", "ミュージック"):
         url = "https://music.yandex.ru" if service == "yandex" else "https://music.youtube.com"
         os.startfile(url)
-        return ctx.t("Включаю музыку.", "Musiqa ochilmoqda.")
+        return ctx.t("Включаю музыку.", "Musiqa ochilmoqda.", "Playing music.", "音楽をかけています。")
     url = (f"https://music.yandex.ru/search?text={urllib.parse.quote(q)}" if service == "yandex"
            else f"https://music.youtube.com/search?q={urllib.parse.quote(q)}")
     os.startfile(url)
-    return ctx.t(f"Ищу в Яндекс Музыке: {q}.", f"Yandex Musiqada qidiryapman: {q}.")
+    return ctx.t(f"Ищу в Яндекс Музыке: {q}.", f"Yandex Musiqada qidiryapman: {q}.",
+                 f"Searching Yandex Music for {q}.", f"{q}をYandexミュージックで探しています。")
 
 
 @skill(
     "apps.browser",
-    title={"ru": "Открыть сайт или запрос в браузере", "uz": "Saytni brauzerda ochish"},
+    title={"ru": "Открыть сайт или запрос в браузере", "uz": "Saytni brauzerda ochish",
+           "en": "Open a site or search in the browser", "ja": "ブラウザでサイトを開く"},
     patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) в браузере (.+)$", r"^(?:джарвис )?(?:зайди|перейди) на (?:сайт )?(.+)$"],
-              "uz": [r"^(?:jarvis )?brauzerda (.+?) (?:och|korsat)\w*$", r"^(?:jarvis )?(.+?) saytiga kir\w*$"]},
-    examples={"ru": ["Открой в браузере кун уз", "Зайди на сайт olx.uz"], "uz": ["Brauzerda kun.uz ni och"]},
+              "uz": [r"^(?:jarvis )?brauzerda (.+?) (?:och|korsat)\w*$", r"^(?:jarvis )?(.+?) saytiga kir\w*$"],
+              "en": [r"^(?:jarvis )?(?:open|show) (?:it )?in (?:the )?browser (.+)$", r"^(?:jarvis )?(?:browse|navigate) to (.+)$"],
+              "ja": [r"^(?:ジャービス[、,!！\s]*)?ブラウザで(.+)を?開(?:い|け)て(?:ください|くれ)?$"]},
+    examples={"ru": ["Открой в браузере кун уз", "Зайди на сайт olx.uz"], "uz": ["Brauzerda kun.uz ni och"],
+              "en": ["Open in the browser olx.uz"], "ja": ["ブラウザでクン・ウズを開いて"]},
     priority=52,
 )
 def browser(ctx: Ctx) -> str:
@@ -576,21 +654,28 @@ def browser(ctx: Ctx) -> str:
     else:
         url = "https://yandex.ru/search/?text=" + urllib.parse.quote(q)
     os.startfile(url)
-    return ctx.t(f"Открываю в браузере: {q}.", f"Brauzerda ochilmoqda: {q}.")
+    return ctx.t(f"Открываю в браузере: {q}.", f"Brauzerda ochilmoqda: {q}.",
+                 f"Opening in the browser: {q}.", f"ブラウザで{q}を開きます。")
 
 
 @skill(
     "apps.search",
-    title={"ru": "Найти в интернете", "uz": "Internetdan qidirish"},
+    title={"ru": "Найти в интернете", "uz": "Internetdan qidirish",
+           "en": "Search the internet", "ja": "インターネットで検索"},
     patterns={
         "ru": [r"^(?:джарвис )?(?:найди|поищи|загугли|погугли)(?: в интернете| в гугле| в яндексе)? (.+)$"],
         "uz": [r"^(?:jarvis )?(.+?) (?:ni )?(?:internetdan |googledan |guguldan )?(?:qidir|topib ber)\w*$",
                r"^(?:jarvis )?(?:internetdan |googledan )?qidir\w* (.+)$"],
+        "en": [r"^(?:jarvis )?(?:search|google|look up|find)(?: for| on the internet| in google| in yandex)? (.+)$"],
+        "ja": [r"^(?:ジャービス[、,!！\s]*)?(?:ネットで|ウェブで)?(.+?)を?(?:検索|さが)して(?:ください|くれ)?$",
+               r"^(?:ジャービス[、,!！\s]*)?(.+)について調べて(?:ください|くれ)?$"],
     },
-    examples={"ru": ["Найди в интернете курс доллара"], "uz": ["Dollar kursini internetdan qidir"]},
+    examples={"ru": ["Найди в интернете курс доллара"], "uz": ["Dollar kursini internetdan qidir"],
+              "en": ["Search the dollar rate"], "ja": ["ドルのレートを検索して"]},
     priority=70,
 )
 def search(ctx: Ctx) -> str:
     q = ctx.group(1)
     os.startfile("https://yandex.ru/search/?text=" + urllib.parse.quote(q))
-    return ctx.t(f"Ищу в интернете: {q}.", f"Internetdan qidiryapman: {q}.")
+    return ctx.t(f"Ищу в интернете: {q}.", f"Internetdan qidiryapman: {q}.",
+                 f"Searching the web for {q}.", f"{q}をネットで検索しています。")

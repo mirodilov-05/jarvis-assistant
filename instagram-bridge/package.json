@@ -1,0 +1,10 @@
+{
+  "name": "jarvis-instagram-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local bridge between Jarvis and Instagram DMs (unofficial, use at your own risk)",
+  "main": "bridge.js",
+  "dependencies": {
+    "instagram-private-api": "^1.46.1"
+  }
+}

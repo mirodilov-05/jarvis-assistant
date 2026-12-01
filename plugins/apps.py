@@ -129,7 +129,7 @@ PROCESS_ALIASES = {
 _TRANSLIT = str.maketrans({
     "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ж": "zh", "з": "z", "и": "i", "й": "y",
     "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
-    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "",
+    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch", "ъ": "", "ы": "y", "ь": "", "э": "e",
     "ю": "yu", "я": "ya",
 })
 
@@ -266,7 +266,7 @@ def clipboard_text() -> str:
     return out.stdout.decode("utf-8", errors="replace").strip()
 
 
-_URL_RE = re.compile(r"(https?://\S+|www\.\S+|[\w-]+\.(?:com|ru|uz|org|net|io|ai|tv)(?:/\S*)?)")
+_URL_RE = re.compile(r"(https?://\S+|www\.\S+|[\w-]+\.(?:com|ru|uz|org|net|io|ai|tv|me)(?:/\S*)?)")
 
 
 def _front(*names: str) -> None:
@@ -455,7 +455,8 @@ def _processes() -> list[str]:
         "ru": [r"^(?:джарвис )?(?:закрой|выключи|заверши) (?:программу |приложение )?(.+)$"],
         "uz": [r"^(?:jarvis )?(.+?) (?:yop|yopib qoy|yopgin)\w*$"],
         "en": [r"^(?:jarvis )?(?:close|quit|exit|shut down|kill) (?:the |a |an )?(?:program |app |application )?(.+)$"],
-        "ja": [r"^(?:ジャービス[、,!！\s]*)?(.+?)(?:を|は)?(?:閉じて|終了して|止めて)(?:ください|くれ)?$"]},
+        "ja": [r"^(?:ジャービス[、,!！\s]*)?(.+?)(?:を|は)?(?:閉じて|終了して|止めて)(?:ください|くれ)?$"],
+    },
     examples={"ru": ["Закрой блокнот"], "uz": ["Telegramni yop"],
               "en": ["Close notepad", "Close telegram"], "ja": ["テレグラムを閉じて"]},
     priority=65,

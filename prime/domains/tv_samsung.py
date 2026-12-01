@@ -87,14 +87,32 @@ async def wake(cfg: dict[str, Any], wait: float | None = None) -> str:
                 await asyncio.to_thread(wake_on_lan, m)
             await asyncio.sleep(0.3)
     while time.monotonic() - t0 < wait:
-        st = await status(cfg)
-        if st["online"] and st["power"] == "on":
+        if await _awake(cfg, ip):
             return f"Телевизор включился за {time.monotonic() - t0:.0f} с" + (f" ({via})." if via else " (пакетом сети).")
         await asyncio.sleep(0.5)
-    if wait < WAKE_WAIT_S:          # the command is sent: he is still starting, do not keep the owner waiting
-        return "Включаю телевизор. Через несколько секунд он будет готов."
+    if wait < WAKE_WAIT_S:          # the signal is sent: say so, and that waking takes a while (measured 15–35 s from deep sleep)
+        return ("Отправил сигнал включения. Телевизор просыпается, из глубокого сна это занимает до 40 секунд." if via is None
+                else "Нажал кнопку питания. Телевизор включается.")
     return (f"Телевизор не ответил за {WAKE_WAIT_S:.0f} с. Проверьте в его настройках «Включение по сети» "
-            "и что он подключён к той же сети.")
+            "(Общие → Сеть → Дополнительно → «Включение с мобильного устройства») и что он в той же сети, что ноутбук.")
+
+
+async def _awake(cfg: dict[str, Any], ip: str) -> bool:
+    """On and obeying: its control link opens. «Answers on the network» is not enough: in standby it answers too."""
+    st = await status(cfg)
+    if not st["online"]:
+        return False
+    if st["power"] == "on":
+        return True
+    try:
+        ws = await asyncio.wait_for(_connect(ip), timeout=3)
+    except Exception:  # noqa: BLE001 — not ready yet
+        return False
+    try:
+        await ws.close()
+    except Exception:  # noqa: BLE001
+        pass
+    return True
 
 
 # One open connection is kept between commands: opening it costs about a second, sending a key costs milliseconds.

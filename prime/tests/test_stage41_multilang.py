@@ -155,7 +155,7 @@ def test_open_commands():
     global OPENED
     OPENED.clear()
     r = say("открой телеграм", "ru")
-    assert "елеграм" in r or "телеграм" in r, r                         # ru works as before
+    assert "елеграм" in r or "telegram" in r.lower(), r       # ru works as before (the program may be named «Telegram Desktop»)
     r = say("open telegram", "en")
     assert "elegram" in r or "Starting" in r or "installed" in r, r
     r = say("open the chats", "en")
@@ -163,11 +163,11 @@ def test_open_commands():
     r = say("チャットを開いて", "ja")
     assert OPENED[-1] == "https://web.telegram.org" and ("チャット" in r or "chat" in r), r
     r = say("ワッツアップを開いて", "ja")
-    assert OPENED[-1] == "https://web.whatsapp.com", (r, OPENED[-1])
+    assert "whatsapp" in OPENED[-1].lower(), (r, OPENED[-1])          # the installed app or WhatsApp Web, whichever this PC has
     say("テレグラムとワッツアップを開いて", "ja")                            # two apps in one Japanese phrase
-    assert OPENED[-2:] == ["https://web.telegram.org", "https://web.whatsapp.com"], OPENED
+    assert "telegram" in OPENED[-2].lower() and "whatsapp" in OPENED[-1].lower(), OPENED
     say("open telegram and whatsapp", "en")
-    assert OPENED[-2:] == ["https://web.telegram.org", "https://web.whatsapp.com"], OPENED
+    assert "telegram" in OPENED[-2].lower() and "whatsapp" in OPENED[-1].lower(), OPENED
     r = say("close notepad", "en")
     assert "notepad" in r.lower() or "couldn't find" in r, r             # runs, replies in English
     check("apps: открыть тг/ватсап/чаты на ru/en/ja, мульти-фразы («и»/and/と/、)", True)

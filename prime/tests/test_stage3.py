@@ -6,6 +6,9 @@ import tempfile
 from pathlib import Path
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
 from prime.domains import device_hub as dh  # noqa: E402
 from prime.domains.life_flow import morning_brief, rebalance, rollup, rule_of_three, sort_inbox  # noqa: E402
 from prime.domains.second_brain import search, sm2  # noqa: E402

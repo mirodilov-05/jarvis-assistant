@@ -4,6 +4,9 @@ import tempfile
 from pathlib import Path
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
 from prime.domains.showman_agent import Stats, build_script  # noqa: E402
 from prime.domains.skill_forge import check_source, run_in_sandbox, save_candidate  # noqa: E402
 from prime.domains.web_agent import safe_url  # noqa: E402

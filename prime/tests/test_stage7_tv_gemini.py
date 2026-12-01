@@ -7,6 +7,9 @@ from pathlib import Path
 from unittest import mock
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
 from prime.core.router import Budget, Router, gemini_key  # noqa: E402
 from prime.domains import tv_samsung as tv  # noqa: E402
 

@@ -6,6 +6,9 @@ import tempfile
 from pathlib import Path
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
 from prime.config.env import load_env, present  # noqa: E402
 from prime.config.persona import PERSONA, greeting  # noqa: E402
 from prime.core.notify import push  # noqa: E402

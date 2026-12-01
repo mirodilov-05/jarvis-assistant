@@ -5,6 +5,9 @@ import tempfile
 from pathlib import Path
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
 from prime.core.event_bus import EventBus, _match  # noqa: E402
 from prime.core.memory_core import Memory  # noqa: E402
 from prime.core.watchdog import preflight  # noqa: E402

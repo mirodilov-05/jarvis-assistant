@@ -10,6 +10,9 @@ import tempfile
 from pathlib import Path
 
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
 from prime import main as prime_main  # noqa: E402
 from prime.interfaces.web_command_center import make_app  # noqa: E402
 

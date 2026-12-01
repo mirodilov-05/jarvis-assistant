@@ -152,7 +152,6 @@ def test_switching():
 # ---------------------------------------------------------------------------
 
 def test_open_commands():
-    global OPENED
     OPENED.clear()
     r = say("открой телеграм", "ru")
     assert "елеграм" in r or "telegram" in r.lower(), r       # ru works as before (the program may be named «Telegram Desktop»)
@@ -202,9 +201,8 @@ def test_basics_multilang():
 # ---------------------------------------------------------------------------
 
 def test_ultra_multilang():
-    cr = sys.modules["jarvis_plugin_classroom"]
-    dp = sys.modules["jarvis_plugin_day_plan"]
-    ar = sys.modules["jarvis_plugin_autoreply"]
+    for plugin in ("classroom", "day_plan", "autoreply"):
+        assert f"jarvis_plugin_{plugin}" in sys.modules, plugin
 
     # classroom
     assert "Алгебра" in say("what's the homework", "en")

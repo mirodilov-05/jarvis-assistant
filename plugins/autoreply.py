@@ -142,7 +142,6 @@ def decide(mode: str, item: dict, state: dict, now: dt.datetime | None = None,
 # ---------------------------------------------------------------------------
 
 def style_prompt(item: dict, history: str, facts: list[str], stage: str = "") -> str:
-    who = f"{item.get('name', '')} ({item.get('source', '')})"
     base = (f"Ты — ассистент. {item.get('name', '')} написал владельцу в {item.get('source', '')}. "
             f"Напиши ответ ЗА владельца: коротко, живо, как владелец пишет сам. "
             "Правила: одно сообщение, без подписи, без смайликов через слово; "

@@ -19,7 +19,7 @@ import re
 import threading
 
 import core
-from core import Ctx, plural_ru, skill
+from core import Ctx, skill
 
 FILE = core.DATA / "classroom.json"
 API_FILE = core.DATA / "classroom_api.json"          # {"client_id": "...", "client_secret": "..."}
@@ -384,7 +384,6 @@ def _mark_undone(title: str) -> None:
 @core.api_route("GET", "/api/classroom/oauth")
 async def api_oauth(r):
     import asyncio
-    import connections
     from aiohttp import web
     try:
         code = r.query.get("code", "")

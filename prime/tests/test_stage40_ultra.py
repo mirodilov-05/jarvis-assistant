@@ -200,7 +200,7 @@ def test_corrections():
     store.DB = TMP / "learn.db"                       # тестовая база, не боевая
 
     wrong = next(s for s in core.SKILLS if s.name == "corrections.wrong")
-    right = next(s for s in core.SKILLS if s.name == "corrections.right")
+    assert any(s.name == "corrections.right" for s in core.SKILLS)
     assert wrong.patterns["ru"][0].search("ты ошибся")
     assert wrong.patterns["ru"][0].search("джарвис ты не так понял")
     assert not wrong.patterns["ru"][0].search("включи музыку")
@@ -223,4 +223,4 @@ if __name__ == "__main__":
     test_day_plan()
     test_autoreply()
     test_corrections()
-    print(f"\nStage 40: все проверки пройдены.")
+    print("\nStage 40: все проверки пройдены.")

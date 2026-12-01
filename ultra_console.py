@@ -24,7 +24,6 @@ import datetime as dt
 import json
 import logging
 import re
-import subprocess
 import sys
 import threading
 import time
@@ -46,8 +45,6 @@ import tools  # noqa: E402
 tools.load_all()
 LOAD_ERRORS = core.load_plugins()
 core.log.setLevel(logging.ERROR)
-
-import importlib.util  # noqa: E402
 
 WEB = BASE / "web"
 PORT = 50790

@@ -33,12 +33,50 @@ def magic_packet(mac: str) -> bytes:
     return b"\xff" * 6 + raw * 16
 
 
-def wake_on_lan(mac: str, broadcast: str = "255.255.255.255", port: int = 9) -> str:
+def lan_interfaces() -> list[tuple[str, str]]:
+    """[(own address, broadcast address)] of the real networks: Wi-Fi and cable, not VPN, WARP or virtual adapters."""
+    import ipaddress
+
+    import psutil
+    out: list[tuple[str, str]] = []
+    for name, addrs in psutil.net_if_addrs().items():
+        if any(w in name.lower() for w in ("vpn", "warp", "virtual", "vethernet", "vmware", "virtualbox", "loopback", "tailscale", "wireguard")):
+            continue
+        for a in addrs:
+            if a.family != socket.AF_INET or not a.netmask:
+                continue
+            ip = ipaddress.ip_address(a.address)
+            if not ip.is_private or ip.is_loopback or ip.is_link_local:
+                continue
+            net = ipaddress.ip_network(f"{a.address}/{a.netmask}", strict=False)
+            out.append((a.address, str(net.broadcast_address)))
+    return out
+
+
+def wake_on_lan(mac: str, broadcast: str | None = None, port: int = 9) -> str:
+    """Magic packets out of EVERY real network card, to its own subnet's broadcast and to 255.255.255.255, on ports 9 and 7.
+
+    One packet to 255.255.255.255 with no card chosen goes out of whichever adapter Windows prefers: with a VPN or WARP
+    installed that is often not the Wi-Fi the TV is on, and the TV never wakes (measured: that failed, this worked in 2 s)."""
     packet = magic_packet(mac)
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        s.sendto(packet, (broadcast, port))
-    return f"Пакет включения отправлен на {mac}."
+    if broadcast:                               # an explicit address: exactly that, as before
+        targets = [(None, broadcast)]
+    else:
+        nets = lan_interfaces()
+        targets = [(own, bc) for own, bc in nets] + [(own, "255.255.255.255") for own, _ in nets] or [(None, "255.255.255.255")]
+    sent = 0
+    for own, dest in targets:
+        for p in ((port, 7) if port == 9 else (port,)):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    if own:
+                        s.bind((own, 0))
+                    s.sendto(packet, (dest, p))
+                    sent += 1
+            except OSError as e:
+                log.debug("wake packet to %s:%s from %s failed: %s", dest, p, own, e)
+    return f"Пакет включения отправлен на {mac} ({sent} шт.)."
 
 
 def reachable(ip: str, port: int, timeout: float = 1.0) -> bool:

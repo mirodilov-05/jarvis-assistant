@@ -117,6 +117,34 @@ def test_the_voiceprint_gets_used_to_new_microphones():
     check("the second try is a little kinder, only right after a refusal", "score >= limit - 0.12" in APP and "< 15" in APP)
 
 
+def test_the_tv_wakes_through_the_real_network_card():
+    import socket
+    import types
+    from prime.domains import device_hub as hub
+    nets = {"Wi-Fi": [types.SimpleNamespace(family=socket.AF_INET, address="192.168.1.4", netmask="255.255.255.0")],
+            "Cloudflare WARP": [types.SimpleNamespace(family=socket.AF_INET, address="172.16.0.2", netmask="255.255.255.255")],
+            "vEthernet (WSL)": [types.SimpleNamespace(family=socket.AF_INET, address="172.20.0.1", netmask="255.255.240.0")],
+            "Loopback": [types.SimpleNamespace(family=socket.AF_INET, address="127.0.0.1", netmask="255.0.0.0")]}
+    with mock.patch("psutil.net_if_addrs", return_value=nets):
+        check("only the Wi-Fi/cable network counts, not VPN, WARP or virtual adapters", hub.lan_interfaces() == [("192.168.1.4", "192.168.1.255")])
+        sent = []
+
+        class Sock:
+            def __init__(self, *a): self.own = None
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def setsockopt(self, *a): pass
+            def bind(self, addr): self.own = addr[0]
+            def sendto(self, data, addr): sent.append((self.own, addr, len(data)))
+        with mock.patch.object(hub.socket, "socket", Sock):
+            hub.wake_on_lan("c8:a6:ef:fe:20:7c")
+    check("the packet leaves that card, for its subnet and for everyone, on ports 9 and 7",
+          {(o, a) for o, a, _ in sent} == {("192.168.1.4", (b, p)) for b in ("192.168.1.255", "255.255.255.255") for p in (9, 7)} and all(n == 102 for *_, n in sent))
+    src = (ROOT / "prime" / "domains" / "tv_samsung.py").read_text(encoding="utf-8")
+    check("«включился» is said only when the control link opens, not when the TV merely answers in standby", "async def _awake(" in src and "_connect(ip), timeout=3" in src)
+    check("a slow wake-up is said as it is (up to 40 s), not «через несколько секунд»", "из глубокого сна это занимает до 40 секунд" in src and "будет готов" not in src)
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

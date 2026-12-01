@@ -1,6 +1,31 @@
 """Tasks, reminders, notes, time, calculator."""
 
+import ast
+import operator
 import re
+
+
+# --- Hardened calculator: AST-whitelist instead of eval() (audit fix) ---
+_ARITH_OPS = {
+    ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+    ast.Div: operator.truediv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+    ast.USub: operator.neg, ast.UAdd: operator.pos,
+}
+
+
+def _safe_arith(expr: str):
+    """Посчитать чистую арифметику без eval(): только числа и операции."""
+    def _ev(node):
+        if isinstance(node, ast.Expression):
+            return _ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in _ARITH_OPS:
+            return _ARITH_OPS[type(node.op)](_ev(node.left), _ev(node.right))
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _ARITH_OPS:
+            return _ARITH_OPS[type(node.op)](_ev(node.operand))
+        raise ValueError("not arithmetic")
+    return _ev(ast.parse(expr, mode="eval"))
 
 from tools import run_skill, tool
 
@@ -115,10 +140,10 @@ def get_datetime() -> str:
 @tool("calculate", "Посчитать арифметику: «25*4», «1500/3+20».", {"expression": S}, ["expression"])
 def calculate(expression: str) -> str:
     expr = expression.replace("×", "*").replace("÷", "/").replace(",", ".")
-    if not re.fullmatch(r"[\d\s.+\-*/()%]+", expr):
+    if not re.fullmatch(r"[\d\s.\-+*/()%]+", expr):
         return ""
     try:
-        value = eval(expr, {"__builtins__": {}}, {})  # digits/operators only, checked above
+        value = _safe_arith(expr)  # hardened: AST whitelist, no eval()
     except Exception:  # noqa: BLE001
         return ""
     if isinstance(value, float):

@@ -17,7 +17,7 @@ python prime\tools\check_setup.py
 
 ## 2. Telegram-бот (пульт с телефона)
 - Токен: откройте @BotFather в Telegram → `/newbot` → скопируйте токен.
-- Ваш числовой ID: уже известен для @jarvismr_bot (тот же, что в настройках Джарвиса), либо узнайте у @userinfobot.
+- Ваш числовой ID: узнайте у @userinfobot (он ответит числом) или вставьте в Джарвисе: Связь → «Управление с телефона».
 - Вставить в `.env`:
   - `PRIME_TELEGRAM_TOKEN=123456:ABC...`
   - `PRIME_TELEGRAM_OWNER=ваш_id`

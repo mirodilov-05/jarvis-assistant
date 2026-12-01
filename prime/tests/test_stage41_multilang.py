@@ -183,7 +183,8 @@ def test_basics_multilang():
     r = say("what's the date", "en")
     assert "2026" in r or "Today is" in r, r
     r = say("今日は何日ですか", "ja")
-    assert "年" in r and "月曜日" in r, r
+    weekday_ja = ("月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土曜日", "日曜日")[date.today().weekday()]
+    assert "年" in r and weekday_ja in r, r
     assert "answer is 100" in say("what is 25 times 4", "en")
     assert "答えは144です" in say("計算して 12 掛ける 12", "ja")
     assert "Получается 100" in say("сколько будет 25 умножить на 4", "ru")

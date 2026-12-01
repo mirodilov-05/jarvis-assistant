@@ -54,7 +54,8 @@ def test_classroom():
 
     en = cr.parse_email("New assignment posted in Algebra 2: Worksheet 5", "classroom-noreply@google.com")
     assert en and en["course"] == "Algebra 2" and en["title"] == "Worksheet 5" and en["kind"] == "assignment", en
-    ru = cr.parse_email("Новая работа в курсе «Алгебра»: Домашка 5, срок завтра", "noreply@classroom.google.com")
+    ru = cr.parse_email("Новая работа в курсе «Алгебра»: Домашка 5, срок завтра",
+                        "noreply@classroom.google.com", today=today)
     assert ru and ru["course"].strip("«»") == "Алгебра" and "Домашка 5" in ru["title"] and ru["due"] == "2026-12-01", ru
     assert cr.parse_email("Re: заказ пиццы", "mama@gmail.com") is None
 

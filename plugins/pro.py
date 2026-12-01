@@ -14,7 +14,7 @@ from pathlib import Path
 import core
 from core import Ctx, ask_confirm, skill
 
-NO_WINDOW = subprocess.CREATE_NO_WINDOW
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)   # 0 вне Windows: флаг просто не применяется
 
 
 def _llm():

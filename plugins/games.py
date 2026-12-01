@@ -8,7 +8,10 @@ import json
 import os
 import re
 import sys
-import winreg
+try:
+    import winreg
+except ImportError:            # не Windows: библиотеки Steam не читаются, поиск идёт по каталогу
+    winreg = None
 from pathlib import Path
 
 from core import Ctx, skill
@@ -17,6 +20,8 @@ _cache: list[dict] = []
 
 
 def _steam_games() -> list[dict]:
+    if winreg is None:
+        return []
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
             steam = Path(winreg.QueryValueEx(k, "SteamPath")[0])

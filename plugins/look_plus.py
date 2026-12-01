@@ -12,9 +12,11 @@ import time
 import core
 from core import Ctx, skill
 
-u32 = ctypes.windll.user32
+IS_WIN = hasattr(ctypes, "windll")
+u32 = ctypes.windll.user32 if IS_WIN else None
 GWL_EXSTYLE, WS_EX_LAYERED, LWA_ALPHA = -20, 0x00080000, 0x2
-u32.GetWindowLongW.restype = ctypes.c_long
+if IS_WIN:
+    u32.GetWindowLongW.restype = ctypes.c_long
 WINDOW_TITLE = "Джарвис"
 
 
@@ -27,6 +29,8 @@ def opacity() -> int:
 
 
 def apply_opacity(hwnd: int | None = None) -> bool:
+    if not IS_WIN:            # не Windows: окно джарвиса непрозрачно, настройка сохраняется
+        return False
     hwnd = hwnd or core.find_jarvis_window()
     if not hwnd:
         return False

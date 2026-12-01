@@ -9,10 +9,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import main as prime_main  # noqa: E402
-from interfaces.web_command_center import make_app  # noqa: E402
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from prime import main as prime_main  # noqa: E402
+from prime.interfaces.web_command_center import make_app  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp())
 prime_main.SETTINGS = dataclasses.replace(prime_main.SETTINGS, db_path=TMP / "prime.db", backup_dir=TMP / "backups")
@@ -41,8 +43,8 @@ def test_critical_action_waits_for_confirmation_then_runs_once():
     async def run():
         p = make_prime()
         # a tool that is CRITICAL by its level: parked until the owner sends the code
-        from core.orchestrator import Tool
-        from core.security_guard import Level
+        from prime.core.orchestrator import Tool
+        from prime.core.security_guard import Level
         ran = []
 
         async def wipe(note: str) -> str:
@@ -83,7 +85,7 @@ def test_web_api_status_and_command():
 
 
 def test_telegram_ignores_strangers_and_is_off_without_settings():
-    from interfaces import telegram_hub
+    from prime.interfaces import telegram_hub
 
     async def run():
         p = make_prime()

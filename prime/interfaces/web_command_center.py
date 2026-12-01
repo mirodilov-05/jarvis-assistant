@@ -10,8 +10,8 @@ from pathlib import Path
 
 from aiohttp import web
 
-from core.watchdog import battery_state
-from domains import study_cards
+from prime.core.watchdog import battery_state
+from prime.domains import study_cards
 
 TV_BUTTONS: dict[str, tuple[str, dict]] = {
     "on": ("tv_on", {}), "off": ("tv_off", {}), "youtube": ("tv_youtube", {}),

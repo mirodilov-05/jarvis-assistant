@@ -118,21 +118,25 @@ def disk_open(ctx: Ctx) -> str:
 
 CLIP: dict = {"items": [], "last": "", "thread": None}
 MAX_CLIP = 30
-_u32, _k32 = ctypes.windll.user32, ctypes.windll.kernel32
-_u32.GetClipboardData.restype = wintypes.HANDLE
-_u32.GetClipboardData.argtypes = [wintypes.UINT]
-_u32.SetClipboardData.restype = wintypes.HANDLE
-_u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
-_u32.OpenClipboard.argtypes = [wintypes.HWND]
-_k32.GlobalLock.restype = ctypes.c_void_p
-_k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-_k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-_k32.GlobalAlloc.restype = wintypes.HGLOBAL
-_k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+IS_WIN = hasattr(ctypes, "windll")
+_u32, _k32 = (ctypes.windll.user32, ctypes.windll.kernel32) if IS_WIN else (None, None)
+if IS_WIN:
+    _u32.GetClipboardData.restype = wintypes.HANDLE
+    _u32.GetClipboardData.argtypes = [wintypes.UINT]
+    _u32.SetClipboardData.restype = wintypes.HANDLE
+    _u32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+    _u32.OpenClipboard.argtypes = [wintypes.HWND]
+    _k32.GlobalLock.restype = ctypes.c_void_p
+    _k32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    _k32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    _k32.GlobalAlloc.restype = wintypes.HGLOBAL
+    _k32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
 CF_UNICODETEXT, GMEM_MOVEABLE = 13, 0x0002
 
 
 def clip_get() -> str:
+    if not IS_WIN:            # не Windows: буфер обмена системы не трогаем
+        return ""
     if not _u32.OpenClipboard(None):
         return ""
     try:
@@ -151,6 +155,8 @@ def clip_get() -> str:
 
 
 def clip_set(text: str) -> bool:
+    if not IS_WIN:            # не Windows: буфер обмена системы не трогаем
+        return False
     data = ctypes.create_unicode_buffer(text)
     size = ctypes.sizeof(data)
     h = _k32.GlobalAlloc(GMEM_MOVEABLE, size)

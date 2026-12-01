@@ -8,7 +8,11 @@ Stored in data/reminders.json, so they survive restarts.
 
 import datetime as dt
 import time
-import winsound
+
+try:
+    import winsound
+except ImportError:            # не Windows: напоминания работают, звук просто молчит
+    winsound = None
 
 import core
 from core import Ctx, skill
@@ -182,7 +186,8 @@ def scheduler() -> None:
                     core.save_json(FILE, [r for r in items if r not in due])
             for r in due:
                 for _ in range(3):
-                    winsound.Beep(988, 180)
+                    if winsound:
+                        winsound.Beep(988, 180)
                     time.sleep(0.08)
                 late = (now - dt.datetime.fromisoformat(r["at"])).total_seconds() > 300
                 if r["kind"] == "timer":

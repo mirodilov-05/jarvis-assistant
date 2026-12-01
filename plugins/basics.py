@@ -32,7 +32,7 @@ _WD_JA = ["月曜日", "火曜日", "水曜日", "木曜日", "金曜日", "土�
                r"^できること(?:は|を)?(?:何|教えて)(?:ですか)?$"],
     },
     examples={"ru": ["Что ты умеешь?"], "uz": ["Nima qila olasan?"],
-              "en": ["What can you do?"], "ja": ["何ができますか?"]},
+              "en": ["What can you do?"], "ja": ["何ができますか？"]},
     priority=1,
 )
 def help_skill(ctx: Ctx) -> str:
@@ -69,7 +69,7 @@ def help_skill(ctx: Ctx) -> str:
         "ja": [r"^(?:今|いま)(?:は|は)?何時(?:ですか|です|かな)?$", r"^何時(?:ですか|です)?$", r"^今何時$",
                r"^(?:時刻|時間)を?(?:教えて|言って)(?:ください|くれ)?$"],
     },
-    examples={"ru": ["Который час?"], "uz": ["Soat necha?"], "en": ["What time is it?"], "ja": ["今何時ですか?"]},
+    examples={"ru": ["Который час?"], "uz": ["Soat necha?"], "en": ["What time is it?"], "ja": ["今何時ですか？"]},
     priority=5,
 )
 def time_skill(ctx: Ctx) -> str:
@@ -91,7 +91,7 @@ def time_skill(ctx: Ctx) -> str:
                r"^何曜日(?:ですか|です)?$", r"^(?:日付|曜日)を?(?:教えて|言って)(?:ください|くれ)?$"],
     },
     examples={"ru": ["Какое сегодня число?"], "uz": ["Bugun nechanchi sana?"],
-              "en": ["What's the date?"], "ja": ["今日は何日ですか?"]},
+              "en": ["What's the date?"], "ja": ["今日は何日ですか？"]},
     priority=5,
 )
 def date_skill(ctx: Ctx) -> str:
@@ -124,14 +124,14 @@ _OPS = {
         "ja": [r"^計算して[:：]?\s*(.+)$", r"^(.+?)(?:の)?(?:答え|答えは)(?:何|なに)(?:ですか)?$"],
     },
     examples={"ru": ["Сколько будет 25 умножить на 4?"], "uz": ["25 karra 4 necha bo'ladi?"],
-              "en": ["What is 25 times 4?"], "ja": ["25足す4は何?"]},
+              "en": ["What is 25 times 4?"], "ja": ["25足す4は何？"]},
     priority=20,
 )
 def calc_skill(ctx: Ctx):
     expr = ctx.group(2) if ctx.lang == "ru" and ctx.match.lastindex and ctx.match.lastindex >= 2 else ctx.group(1)
     raw = re.search(r"(?:будет|посчитай|вычисли)\s+(.+)$", ctx.text, re.I)   # normalised text has lost * / ( )
     if raw and re.search(r"[*/×÷()]", raw.group(1)):
-        expr = raw.group(1).strip(" ?!.").replace("×", "*").replace("÷", "/").lower()
+        expr = raw.group(1).strip(" ?!.=").replace("×", "*").replace("÷", "/").lower()
     for word, op in sorted(_OPS.items(), key=lambda kv: -len(kv[0])):
         expr = re.sub(rf"\b{word}\b", f" {op} ", expr)
     expr = expr.replace(",", ".")

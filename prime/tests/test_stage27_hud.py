@@ -44,9 +44,9 @@ def prime_part():
     for m in [k for k in sys.modules if k == "core" or k.startswith("core.")]:
         del sys.modules[m]
     sys.path.insert(0, str(ROOT / "prime"))
-    from core.memory_core import Memory
-    from domains import study_cards
-    from interfaces.web_command_center import TV_BUTTONS
+    from prime.core.memory_core import Memory
+    from prime.domains import study_cards
+    from prime.interfaces.web_command_center import TV_BUTTONS
 
     async def run():
         mem = Memory(Path(tempfile.mkdtemp()) / "t.db")

@@ -2,11 +2,14 @@
 
 psutil opens every process separately, which took 3 seconds while a game was running. The same numbers come from
 NtQuerySystemInformation at once: name, memory and processor time.
+On Linux/macOS there is no NtQuerySystemInformation: a psutil snapshot is used instead
+(slower, but honest numbers for tests and non-Windows runs).
 """
 from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import threading
 import time
 from ctypes import wintypes
@@ -27,7 +30,27 @@ _PREV: dict[int, tuple[float, int]] = {}
 _LOCK = threading.Lock()
 
 
+def _read_posix() -> list[dict]:
+    """A psutil snapshot where NtQuerySystemInformation does not exist."""
+    import psutil
+    rows = []
+    boot = psutil.boot_time()
+    for p in psutil.process_iter(["pid", "name", "memory_info", "cpu_times", "create_time"]):
+        try:
+            info = p.info
+            ct = info.get("cpu_times")
+            rows.append({"pid": info["pid"], "name": info.get("name") or "",
+                         "mem": (info.get("memory_info").rss if info.get("memory_info") else 0) / 2**20,
+                         "time": (ct.user + ct.system) * 1e7 if ct else 0,
+                         "start": info.get("create_time") or boot})
+        except (psutil.Error, KeyError, AttributeError):
+            continue
+    return rows
+
+
 def _read() -> list[dict]:
+    if sys.platform != "win32":
+        return _read_posix()
     need = wintypes.ULONG()
     while True:
         buf = ctypes.create_string_buffer(_SIZE[0])

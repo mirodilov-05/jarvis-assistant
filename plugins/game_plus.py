@@ -41,6 +41,8 @@ def game_exe() -> str:
 def front_exe() -> str:
     """The program of the window in front, e.g. "cs2.exe"."""
     import ctypes
+    if not hasattr(ctypes, "windll"):            # не Windows: активное окно не спрашиваем
+        return ""
     u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
     hwnd = u32.GetForegroundWindow()
     if not hwnd:

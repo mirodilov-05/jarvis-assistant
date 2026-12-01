@@ -52,7 +52,7 @@ def sleep_off(ctx: Ctx) -> str:
 
 # ------------------------------------------------------------------ cursor
 
-_u32 = ctypes.windll.user32
+_u32 = ctypes.windll.user32 if hasattr(ctypes, "windll") else None
 DIRS = {"вверх": (0, -1), "наверх": (0, -1), "выше": (0, -1), "вниз": (0, 1), "ниже": (0, 1), "влево": (-1, 0),
         "налево": (-1, 0), "левее": (-1, 0), "вправо": (1, 0), "направо": (1, 0), "правее": (1, 0)}
 NUMW = {"немного": 60, "чуть": 40, "чуть-чуть": 30, "много": 400, "сильно": 400}
@@ -64,6 +64,8 @@ def _mouse():
 
 
 def screen() -> tuple[int, int]:
+    if _u32 is None:                     # не Windows: нейтральный размер, курсор двигает pynput
+        return 1920, 1080
     return _u32.GetSystemMetrics(0), _u32.GetSystemMetrics(1)
 
 

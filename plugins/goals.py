@@ -19,7 +19,10 @@ import re
 import threading
 import time
 import uuid
-import winsound
+try:
+    import winsound
+except ImportError:            # не Windows: цель считается, звук просто молчит
+    winsound = None
 
 import core
 from core import Ctx, skill
@@ -41,7 +44,8 @@ def _today() -> str:
 
 def _beeps(n: int = 3) -> None:
     for _ in range(n):
-        winsound.Beep(988, 180)
+        if winsound:
+            winsound.Beep(988, 180)
         time.sleep(0.08)
 
 

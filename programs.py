@@ -37,13 +37,16 @@ _LIST: dict = {"at": 0.0, "items": []}
 
 
 def _scan() -> list[dict]:
-    import comtypes
-    import comtypes.client
-    try:
-        comtypes.CoInitialize()
+    try:                                                   # WScript.Shell reads .lnk targets; without COM
+        import comtypes                                   # (another OS, a stripped Windows) there are no
+        import comtypes.client                            # shortcuts anyway
+        try:
+            comtypes.CoInitialize()
+        except OSError:
+            pass
+        shell = comtypes.client.CreateObject("WScript.Shell", dynamic=True)
     except OSError:
-        pass
-    shell = comtypes.client.CreateObject("WScript.Shell", dynamic=True)
+        return []
     found: dict[str, dict] = {}
     for root in ROOTS:
         if not root.exists():

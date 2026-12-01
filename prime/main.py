@@ -14,18 +14,18 @@ import logging
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+ROOT = Path(__file__).resolve().parent                 # prime/
+sys.path.insert(0, str(ROOT.parent))    # repo root: package imports prime.* work as a script too
 
-from config.settings import SETTINGS  # noqa: E402
-from core.event_bus import EventBus  # noqa: E402
-from core.memory_core import Memory  # noqa: E402
-from core.orchestrator import Orchestrator, Registry, Tool  # noqa: E402
-from core.router import Budget, Router  # noqa: E402
-from core.security_guard import Guard, Level  # noqa: E402
-from core.tv_intents import digit_keys, tv_intent  # noqa: E402
-from core.watchdog import battery_state, preflight  # noqa: E402
-from domains import device_hub, life_flow  # noqa: E402
+from prime.config.settings import SETTINGS  # noqa: E402
+from prime.core.event_bus import EventBus  # noqa: E402
+from prime.core.memory_core import Memory  # noqa: E402
+from prime.core.orchestrator import Orchestrator, Registry, Tool  # noqa: E402
+from prime.core.router import Budget, Router  # noqa: E402
+from prime.core.security_guard import Guard, Level  # noqa: E402
+from prime.core.tv_intents import digit_keys, tv_intent  # noqa: E402
+from prime.core.watchdog import battery_state, preflight  # noqa: E402
+from prime.domains import device_hub, life_flow  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("prime")
@@ -83,7 +83,7 @@ class Prime:
         self.bus = EventBus()
         self.mem = Memory(SETTINGS.db_path)
         self.budget = Budget(SETTINGS.daily_budget_usd)
-        from core.router import gemini_key
+        from prime.core.router import gemini_key
         self.router = Router(gemini_key(), self.budget)
         self.guard = Guard()
         self.registry = Registry()
@@ -129,8 +129,8 @@ class Prime:
             await mem.add_expense(amount, category)
             return f"Записал расход: {amount:g} ({category})."
 
-        from config.settings import ROOT as _root
-        from domains import tv_samsung as tv
+        from prime.config.settings import ROOT as _root
+        from prime.domains import tv_samsung as tv
 
         def tv_cfg() -> dict:
             return device_hub.load_devices(_root / "config" / "devices.yaml").get("tv_samsung", {})
@@ -316,7 +316,7 @@ class Prime:
         self.bus.subscribe("brief.*", self._log_event)
         self.bus.subscribe("checkin.*", self._log_event)
         self.bus.subscribe("backup.*", self._log_event)
-        from core.watchdog import supervise
+        from prime.core.watchdog import supervise
         tasks = [asyncio.create_task(supervise(self.scheduler, "scheduler"), name="scheduler")]
         log.info("JARVIS PRIME OS started (cloud brain: %s)", "Gemini" if self.router.key else "none")
         await self.stop_event.wait()
@@ -331,10 +331,10 @@ class Prime:
 
 async def main() -> None:
     app = Prime()
-    from interfaces.telegram_hub import run as telegram_run
-    from interfaces.web_command_center import serve
+    from prime.interfaces.telegram_hub import run as telegram_run
+    from prime.interfaces.web_command_center import serve
     site = await serve(app, port=8765)
-    from core.watchdog import supervise
+    from prime.core.watchdog import supervise
     tg = asyncio.create_task(supervise(lambda: telegram_run(app, SETTINGS.telegram_token, SETTINGS.telegram_owner_id),
                                        "telegram"), name="telegram")
     try:

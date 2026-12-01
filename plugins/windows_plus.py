@@ -11,14 +11,17 @@ from ctypes import wintypes
 
 import core
 
-u32 = ctypes.windll.user32
-EnumProc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+IS_WIN = hasattr(ctypes, "windll")
+u32 = ctypes.windll.user32 if IS_WIN else None
+EnumProc = (ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM) if IS_WIN else None)
 SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE = 3, 6, 9
 
 
 def windows() -> set[int]:
     """Visible top-level windows with a title."""
     out: set[int] = set()
+    if not IS_WIN:                      # не Windows: окон нет, маршруты живут, вызовы отдают пустоту
+        return out
 
     def cb(hwnd, _l):
         if u32.IsWindowVisible(hwnd) and u32.GetWindowTextLengthW(hwnd) > 0 and not u32.GetWindow(hwnd, 4):   # no owner
@@ -30,12 +33,16 @@ def windows() -> set[int]:
 
 
 def work_area() -> tuple[int, int, int, int]:
+    if not IS_WIN:
+        return 0, 0, 1920, 1080
     r = wintypes.RECT()
     u32.SystemParametersInfoW(0x0030, 0, ctypes.byref(r), 0)
     return r.left, r.top, r.right, r.bottom
 
 
 def place(hwnd: int, where: str) -> None:
+    if not IS_WIN:
+        return
     if where == "max":
         u32.ShowWindow(hwnd, SW_MAXIMIZE)
     elif where == "min":
@@ -66,6 +73,8 @@ def place_new_window(where: str, before: set[int] | None = None, wait: float = 2
 # ------------------------------------------------------------------ finding and focusing a window
 
 def _exe(hwnd: int) -> str:
+    if not IS_WIN:
+        return ""
     pid = wintypes.DWORD()
     u32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
     k32 = ctypes.windll.kernel32
@@ -80,6 +89,8 @@ def _exe(hwnd: int) -> str:
 
 
 def title(hwnd: int) -> str:
+    if not IS_WIN:
+        return ""
     n = u32.GetWindowTextLengthW(hwnd)
     buf = ctypes.create_unicode_buffer(n + 1)
     u32.GetWindowTextW(hwnd, buf, n + 1)
@@ -100,6 +111,8 @@ def find_window(exe: str = "", in_title: str = "") -> int:
 def focus(hwnd: int) -> bool:
     """Bring a window to the front. Windows lets only the app in front do this, so Alt is tapped first (the usual trick)."""
     if not hwnd:
+        return False
+    if not IS_WIN:
         return False
     if u32.IsIconic(hwnd):
         u32.ShowWindow(hwnd, SW_RESTORE)

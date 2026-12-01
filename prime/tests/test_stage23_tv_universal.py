@@ -6,11 +6,11 @@ import asyncio
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from core.tv_intents import tv_intent  # noqa: E402
-from domains import tv_samsung as tv  # noqa: E402
+from prime.core.tv_intents import tv_intent  # noqa: E402
+from prime.domains import tv_samsung as tv  # noqa: E402
 
 ROUTES = {
     "громкость 30 телевизор": ("tv_volume_set", {"level": 30}),
@@ -55,7 +55,7 @@ def test_wake_waits_for_the_tv_and_reports_seconds(monkeypatch=None):
         sent.append(("wol", mac))
         return "ok"
 
-    import domains.device_hub as hub
+    from prime.domains import device_hub as hub
     saved = (tv.status, tv._send, hub.wake_on_lan, tv.WAKE_WAIT_S)
     tv.status, tv._send, hub.wake_on_lan = fake_status, fake_send, fake_wol
     tv.WAKE_WAIT_S = 10.0
@@ -83,7 +83,7 @@ def test_wake_falls_back_to_packets_when_the_link_fails():
         sent.append(("wol", mac))
         return "ok"
 
-    import domains.device_hub as hub
+    from prime.domains import device_hub as hub
     saved = (tv.status, tv._send, hub.wake_on_lan, tv.WAKE_WAIT_S)
     tv.status, tv._send, hub.wake_on_lan = fake_status, dead_link, fake_wol
     tv.WAKE_WAIT_S = 10.0
@@ -101,7 +101,7 @@ def test_wake_gives_up_with_a_clear_message():
     async def never_on(cfg):
         return {"online": True, "power": "standby", "model": ""}
 
-    import domains.device_hub as hub
+    from prime.domains import device_hub as hub
     saved = (tv.status, hub.wake_on_lan, tv.WAKE_WAIT_S)
     tv.status, hub.wake_on_lan, tv.WAKE_WAIT_S = never_on, (lambda *a, **k: "ok"), 1.0
     try:

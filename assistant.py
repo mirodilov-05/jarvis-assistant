@@ -72,7 +72,7 @@ def cfg(section: str, key: str, default=None):
 
 
 def langs() -> list[str]:
-    return [lg for lg in cfg("voice", "languages", ["ru", "uz"]) if lg in core.LANGS] or ["ru", "uz"]
+    return [lg for lg in cfg("voice", "languages", ["ru", "uz"]) if lg in core.LANGS] or list(core.LANGS)
 
 
 STATUS = {"state": "starting"}
@@ -509,16 +509,20 @@ class Speaker:
                 break
 
     def _run(self) -> None:
-        import comtypes
-        import comtypes.client
+        sapi = None
+        try:                                                        # SAPI is one of the engines, not the only one:
+            import comtypes                                          # without COM (a stripped Windows, another OS)
+            import comtypes.client                                   # the voice thread keeps working on Piper
 
-        comtypes.CoInitialize()
-        sapi = comtypes.client.CreateObject("SAPI.SpVoice")
-        voices = sapi.GetVoices()
-        for i in range(voices.Count):
-            if cfg("voice", "tts_voice", "Irina").lower() in voices.Item(i).GetDescription().lower():
-                sapi.Voice = voices.Item(i)
-                break
+            comtypes.CoInitialize()
+            sapi = comtypes.client.CreateObject("SAPI.SpVoice")
+            voices = sapi.GetVoices()
+            for i in range(voices.Count):
+                if cfg("voice", "tts_voice", "Irina").lower() in voices.Item(i).GetDescription().lower():
+                    sapi.Voice = voices.Item(i)
+                    break
+        except Exception:  # noqa: BLE001
+            log.exception("SAPI unavailable, staying on the local voices")
         try:  # load the Russian voice now so the first answer is instant
             self._piper_voice(cfg("voice", "piper_voice_ru", "dmitri"))
         except Exception:  # noqa: BLE001
@@ -534,15 +538,16 @@ class Speaker:
             self.speaking.set()
             set_status("speaking")
             try:
-                sapi.Rate = int(cfg("voice", "tts_rate", 1))
-                sapi.Volume = 45 if core.feature("quiet_voice") else 100
+                if sapi:                                           # without SAPI the engines above already did it
+                    sapi.Rate = int(cfg("voice", "tts_rate", 1))
+                    sapi.Volume = 45 if core.feature("quiet_voice") else 100
                 engine = opts.get("engine") or cfg("voice", f"tts_engine_{lang}", "piper" if lang == "ru" else "edge")
                 done = False
                 if engine == "piper" and lang == "ru":
                     done = self._piper_say(text, opts)
                 elif engine == "edge":
                     done = self._edge(text, lang, opts) or (lang == "ru" and self._piper_say(text))
-                if not done:
+                if not done and sapi:
                     self._sapi_lang(sapi, re.sub(r"[ʻʼ’‘`]", "'", text), lang if lang in ("en", "ja") else "ru")
             except Exception:  # noqa: BLE001
                 log.exception("TTS failed")
@@ -632,6 +637,10 @@ def whisper(kind: str = "main"):
 PROMPTS = {
     "ru": "Открой Telegram. Включи музыку. Стоп музыка. Закрой вкладку. Выключи ноутбук. Какая погода.",
     "uz": "Jarvis, telegramni och, vazifa qo'sh, nechta vazifam bor, yozib ol, to'xtat.",
+    "en": "Open telegram. Open the chats. What time is it. Play music. Search the web for the weather. "
+          "Switch to japanese. Close the browser.",
+    "ja": "テレグラムを開いて。今何時ですか。音楽をかけて。ユーチューブを開いて。"
+          "日本語にして。ドルのレートを検索して。",
 }
 
 
@@ -799,9 +808,23 @@ def _phonetic(word: str) -> str:
     return re.sub(r"(.)\1+", r"\1", w)
 
 
+_JA_NAME = re.compile(r"ジャ[ー‐‑－ー]*ビ[ー]?ス|ジャーヴィス|ジャルヴィス|ジャビス")
+
+
+def _ja_wake(text: str) -> str:
+    """Japanese has no spaces: swap the katakana name for "jarvis" so the word logic can strip it.
+    「ジャービス、テレグラムを開いて」 -> "jarvis テレグラムを開いて"."""
+    m = _JA_NAME.search(text)
+    if m and m.start() <= 10:                      # the name wakes Jarvis only at the start of the phrase
+        return text[:m.start()] + " jarvis " + text[m.end():]
+    return text
+
+
 def is_jarvis(word: str) -> bool:
     import difflib
 
+    if _JA_NAME.fullmatch(word.strip("、。，！？ ")):   # the name exactly as Whisper writes it in katakana
+        return True
     p = _phonetic(word)
     if not 4 <= len(p) <= 11:
         return False
@@ -1473,6 +1496,7 @@ class Listener:
         if over_speech and not woken and own_words(text) >= 0.6:      # his own «Слушаю, сэр» came back
             self.set_mode("command", 6)
             return
+        text = _ja_wake(text)                     # 「ジャービス、…」 has no spaces: make the name a word
         words = re.findall(r"[^\s]+", text)
         idx = find_name(" ".join(re.sub(r"[^\w'ʻ’-]", "", w) for w in words)) if words else None
         rest = " ".join(words[idx + 1:]).strip(" ,.!?—-") if idx is not None else text
@@ -1487,7 +1511,10 @@ class Listener:
             elif self.retry:
                 self.retry = False
                 self.set_mode("command", LISTEN_SECONDS)
-                speaker.say("Не расслышал, повторите.", lang or "ru")
+                speaker.say(core.pick(lang or "ru",
+                                      ru="Не расслышал, повторите.", uz="Eshitmadim, qaytaring.",
+                                      en="I didn't catch that, please repeat.",
+                                      ja="聞こえませんでした。もう一度お願いします。"), lang or "ru")
             return
         core.emit({"type": "message", "role": "user", "text": text, "lang": lang, "source": "голос"})
         self.process(rest, lang, gen)

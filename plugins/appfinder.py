@@ -260,6 +260,9 @@ def running() -> dict[str, str]:
     """{exe name: window title or exe} of programs with a visible window."""
     import ctypes
 
+    if not hasattr(ctypes, "windll"):        # не Windows: перечня видимых окон нет
+        return {}
+
     import psutil
     u32 = ctypes.windll.user32
     out: dict[str, str] = {}

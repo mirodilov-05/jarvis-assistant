@@ -10,7 +10,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
-from core.security_guard import Guard, Level, check
+from prime.core.security_guard import Guard, Level, check
 
 log = logging.getLogger("prime.orchestrator")
 MAX_STEPS = 8

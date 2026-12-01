@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-from config.env import load_env  # noqa: E402 — secrets from prime\.env, before the settings read the environment
+from prime.config.env import load_env  # noqa: E402 — secrets from prime\.env, before the settings read the environment
 
 load_env(ROOT / ".env")
 

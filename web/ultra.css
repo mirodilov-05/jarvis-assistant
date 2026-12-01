@@ -1,0 +1,57 @@
+/* Ultra Console: a few additions ON TOP of the original design system (jv.css).
+ * Same tokens, same radii, same lines — only components jv.css never had. */
+
+/* the description that opens every tab: what this module does in the project */
+.tabhead { padding: 18px 2px 2px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.tabhead h2 { font: 600 21px/1.2 inherit; letter-spacing: .2px; margin: 0 0 6px; color: var(--text); }
+.tabhead p { margin: 0 0 14px; font-size: 13.5px; line-height: 1.55; color: var(--muted); max-width: 78ch; }
+
+/* the project positioning card on the home tab */
+.card.about .about-lead { font-size: 13.5px; line-height: 1.6; color: var(--muted); margin: 2px 0 14px; }
+.about-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.about-stats > div { display: grid; gap: 3px; padding: 12px 14px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg-2); }
+.about-stats b { font-size: 21px; font-weight: 700; color: var(--text); letter-spacing: .2px; }
+.about-stats span { font-size: 11.5px; color: var(--faint); }
+
+/* the language demo: one command, three languages */
+.langseg button[aria-pressed="true"] { background: rgba(var(--a-rgb), .18); border-color: rgba(var(--a-rgb), .5);
+  color: var(--text); }
+.langdemo { display: grid; gap: 8px; }
+.langrow { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--bg-2); min-height: 44px; flex-wrap: wrap; }
+.langrow .langlabel { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px;
+  color: var(--muted); min-width: 190px; flex: none; }
+
+/* the decision trace in the autopilot tab */
+.trace { display: grid; gap: 6px; }
+.trace .step { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg-2); font-size: 13px; min-height: 40px; }
+.trace .step .mark { width: 22px; height: 22px; flex: none; border-radius: 7px; display: grid; place-items: center; }
+.trace .step.ok .mark { background: rgba(61, 220, 151, 0.13); color: var(--ok); }
+.trace .step.ok { border-color: rgba(61, 220, 151, 0.22); }
+.trace .step.bad .mark { background: rgba(255, 92, 116, 0.13); color: var(--bad); }
+.trace .step.bad { border-color: rgba(255, 92, 116, 0.3); background: rgba(255, 92, 116, 0.05); }
+.trace .step .d { color: var(--faint); font-size: 12px; margin-left: auto; text-align: right; }
+
+/* importance bars in the inbox */
+.imp { display: grid; gap: 4px; width: 92px; flex: none; }
+.imp .bar { height: 5px; }
+.imp span { font-size: 11px; color: var(--faint); }
+
+/* lesson similarity rows in the brain tab */
+.sim { display: grid; gap: 8px; }
+.sim .s { display: grid; gap: 5px; font-size: 12.5px; }
+.sim .s .t { color: var(--muted); }
+
+/* code-ish preview of the style prompt */
+.prompt-box { font: 12px/1.55 var(--mono); white-space: pre-wrap; background: #070a0f; border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px; max-height: 220px; overflow: auto; color: #b9c4d3; }
+
+/* engine badge in the rail foot */
+.engine { display: grid; gap: 6px; padding: 10px 8px; font-size: 12px; color: var(--muted); }
+.engine b { color: var(--text); font-weight: 600; }
+.engine .dots { display: flex; gap: 4px; align-items: center; }
+.engine .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+
+@media (max-width: 860px) { .engine { display: none; } }

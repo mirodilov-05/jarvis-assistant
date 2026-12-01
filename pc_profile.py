@@ -16,6 +16,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent
@@ -97,13 +98,25 @@ def _reg_value(path: str, name: str) -> str:
 
 
 def _hardware() -> dict:
-    """Read from the registry, psutil and nvidia-smi: milliseconds instead of the seconds a WMI query takes."""
+    """Read from the registry, psutil and nvidia-smi: milliseconds instead of the seconds a WMI query takes.
+    On Linux there is no registry: the CPU name comes from /proc, the OS from platform."""
     import psutil
-    cpu = _reg_value(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")
-    os_name = _reg_value(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName") or platform.platform()
-    build = int(_reg_value(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber") or 0)
-    if build >= 22000 and os_name.startswith("Windows 10"):     # Windows 11 keeps the old product name in the registry
-        os_name = "Windows 11" + os_name[len("Windows 10"):]
+    cpu = ""
+    if sys.platform != "win32":
+        try:                                                     # /proc/cpuinfo: «model name\t: AMD Ryzen ...»
+            for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("model name") and ":" in line:
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+        except OSError:
+            cpu = ""
+        os_name = platform.platform()
+    else:
+        cpu = _reg_value(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString")
+        os_name = _reg_value(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "ProductName") or platform.platform()
+        build = int(_reg_value(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber") or 0)
+        if build >= 22000 and os_name.startswith("Windows 10"):  # Windows 11 keeps the old product name in the registry
+            os_name = "Windows 11" + os_name[len("Windows 10"):]
     gpu = ""
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, timeout=5,

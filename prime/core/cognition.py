@@ -1,4 +1,4 @@
-﻿"""Cognitive graph: Router -> Planner -> Parallel Executor -> Evaluator.
+"""Cognitive graph: Router -> Planner -> Parallel Executor -> Evaluator.
 
 Closes the audit item «перевести ядро на LangGraph (Router -> Planner ->
 Parallel Executor -> Evaluator)».

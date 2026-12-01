@@ -28,7 +28,44 @@ for d in (DATA, DATA / "log", DATA / "dictations"):
 
 log = logging.getLogger("jarvis")
 file_lock = threading.Lock()
-LANGS = ("ru", "uz")
+LANGS = ("ru", "uz", "en", "ja")
+
+# The reply language: "auto" = answer in the language that was spoken, or a fixed code
+# after «переключи на английский» / "switch to english" / 「日本語にして」 — until «авто» turns it back.
+_REPLY_LANG: dict = {}
+
+# how each language calls itself in the switching replies
+LANG_TITLES = {
+    "ru": {"ru": "по-русски", "uz": "rus tilida", "en": "Russian", "ja": "ロシア語で"},
+    "uz": {"ru": "по-узбекски", "uz": "o'zbek tilida", "en": "Uzbek", "ja": "ウズベク語で"},
+    "en": {"ru": "по-английски", "uz": "ingliz tilida", "en": "English", "ja": "英語で"},
+    "ja": {"ru": "по-японски", "uz": "yapon tilida", "en": "Japanese", "ja": "日本語で"},
+}
+
+
+def reply_lang() -> str:
+    """The fixed answer language or "auto" (answer in whatever was spoken)."""
+    if not _REPLY_LANG:
+        _REPLY_LANG["code"] = setting("assistant", "reply_lang", "auto")
+    return _REPLY_LANG.get("code", "auto")
+
+
+def set_reply_lang(code: str) -> None:
+    """Fix the language of every answer ("auto" = follow what was spoken)."""
+    _REPLY_LANG["code"] = code
+    save_setting("assistant", "reply_lang", code)
+    emit({"type": "lang", "lang": code})
+
+
+def user_lang(heard: str) -> str:
+    """The language to ANSWER in: the fixed one after a switch, otherwise the one that was spoken."""
+    fixed = reply_lang()
+    return fixed if fixed in LANGS else heard
+
+
+def pick(lang: str, **texts: str) -> str:
+    """Pick a phrase by language: pick(lang, ru=..., uz=..., en=..., ja=...) — ru is the fallback."""
+    return texts.get(lang) or texts.get("ru", next(iter(texts.values()), ""))
 
 
 # ---------------------------------------------------------------------------
@@ -45,15 +82,19 @@ _UZ_CYR = str.maketrans({
 
 
 def detect_lang(text: str) -> str:
-    """Guess ru/uz for typed text (speech gets its language from Whisper)."""
-    if CONFIG.get("voice", {}).get("languages", ["ru", "uz"]) == ["ru"]:
-        return "ru"
+    """Guess the language of typed text (speech gets its language from Whisper)."""
     low = text.lower()
+    if re.search(r"[ぁ-んァ-ヶ一-龯]", low):        # kana or kanji -> Japanese
+        return "ja"
     if re.search(r"[ўқғҳ]", low):
         return "uz"
     if re.search(r"[а-яё]", low):
         return "ru"
     if re.search(r"[a-z]", low):
+        # Latin letters: English by its service words, otherwise Uzbek in Latin script
+        if re.search(r"\b(?:the|what|when|open|close|please|time|date|hello|thank|switch|speak|language|"
+                     r"now|today|tomorrow|plan|homework|my|write|send)\b", low):
+            return "en"
         return "uz"
     return "ru"
 
@@ -505,9 +546,10 @@ class Ctx:
         if not self.norm:
             self.norm = normalize(self.text, self.lang)
 
-    def t(self, ru: str, uz: Optional[str] = None) -> str:
-        """Pick the reply in the user's language."""
-        return uz if (self.lang == "uz" and uz) else ru
+    def t(self, ru: str, uz: Optional[str] = None, en: Optional[str] = None,
+           ja: Optional[str] = None) -> str:
+        """Pick the reply in the user's language (anything missing falls back to Russian)."""
+        return {"uz": uz, "en": en, "ja": ja}.get(self.lang) or ru
 
     def group(self, i: int | str = 1) -> str:
         return (self.match.group(i) or "").strip() if self.match else ""
@@ -657,6 +699,8 @@ def find_jarvis_window() -> int:
     thought it was already open and did nothing."""
     import ctypes
     from ctypes import wintypes
+    if not hasattr(ctypes, "windll"):            # не Windows: окно джарвиса не ищем
+        return 0
     u32, k32 = ctypes.windll.user32, ctypes.windll.kernel32
     found: list[int] = []
     proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -864,10 +908,11 @@ def process(text: str, lang: str, source: str) -> str:
     LAST_ACTION.update(skill="", tools="", secs=None)
     corrected = _note_correction(text)
     try:
-        reply = styled(route(text, lang, source, CONFIG), lang)
+        reply = styled(route(text, lang, source, CONFIG), user_lang(lang))
     except Exception as e:  # noqa: BLE001
         log.exception("route failed for %r", text)
-        reply = f"Не получилось: {e}" if lang == "ru" else f"Bo'lmadi: {e}"
+        reply = pick(user_lang(lang), ru=f"Не получилось: {e}", uz=f"Bo'lmadi: {e}",
+                     en=f"That didn't work: {e}", ja=f"すみません、失敗しました：{e}")
     try:   # the robot's feelings: rudeness hurts, praise pleases; in the robot mode he says so first
         from cognition import emotion
         line = emotion.react(text, reply)
@@ -913,8 +958,10 @@ ENROLL_REQUEST = threading.Event()   # "запомни мой голос": the l
 RECORD_STOP = threading.Event()      # stop it (app button; voice "стоп" is handled by the listener)
 RECORD_LANG: dict = {"lang": "ru"}
 
-_YES = re.compile(r"^(да|ага|конечно|отправляй|отправь|подтверждаю|давай|верно|yes|ha|xa|albatta|yubor|tasdiqlayman|mayli)\b")
-_NO = re.compile(r"^(нет|не надо|отмена|отмени|стоп|no|yoq|kerak emas|bekor)\b")
+_YES = re.compile(r"^(да|ага|конечно|отправляй|отправь|подтверждаю|давай|верно|yes|yeah|sure|go ahead|confirm|"
+                   r"ok|okay|ha|xa|albatta|yubor|tasdiqlayman|mayli|はい|うん)\b")
+_NO = re.compile(r"^(нет|не надо|отмена|отмени|стоп|no|nope|don't|dont|cancel|stop it|yoq|kerak emas|bekor|"
+                 r"いいえ|いや|やめて|キャンセル)\b")
 
 
 def ask_confirm(ctx: "Ctx", question: str, action: Callable[[], str]) -> str:
@@ -932,9 +979,10 @@ def _handle_pending(text: str, lang: str) -> Optional[str]:
         PENDING.clear()
         return None
     norm = normalize(text, "uz" if detect_lang(text) == "uz" else "ru")
+    rl = user_lang(lang)                                  # the switched-to language, if one was fixed
     if re.search(r"\b(нет|не надо|не нужно|отмена|отмени|не выключай)\b", norm):
         PENDING.clear()
-        return "Хорошо, отменил."
+        return pick(rl, ru="Хорошо, отменил.", uz="Xo'p, bekor qilindi.", en="Alright, cancelled.", ja="わかりました。キャンセルしました。")
     if _YES.search(norm) or _YES.search(normalize(text, "uz")):
         action = PENDING["action"]
         PENDING.clear()
@@ -942,10 +990,10 @@ def _handle_pending(text: str, lang: str) -> Optional[str]:
             return action()
         except Exception as e:  # noqa: BLE001
             log.exception("Confirmed action failed")
-            return ("Не получилось: " if lang == "ru" else "Bajarilmadi: ") + str(e)
+            return pick(rl, ru=f"Не получилось: {e}", uz=f"Bajarilmadi: {e}", en=f"That didn't work: {e}", ja=f"失敗しました：{e}")
     if _NO.search(norm) or _NO.search(normalize(text, "uz")):
         PENDING.clear()
-        return "Хорошо, отменил." if lang == "ru" else "Xo'p, bekor qilindi."
+        return pick(rl, ru="Хорошо, отменил.", uz="Xo'p, bekor qilindi.", en="Alright, cancelled.", ja="わかりました。キャンセルしました。")
     PENDING.clear()  # something else was said: forget the question
     return None
 
@@ -955,7 +1003,13 @@ _rerouting: dict = {}
 _LONG_OK = {"vision.look", "tasks.add", "notes.add", "notes.search", "notes.recall", "reminders.in", "reminders.at", "messaging.send", "apps.search",
             "apps.youtube", "apps.music", "apps.browser", "modes.name", "recorder.start", "briefing.report", "llm.chat", "pc.about", "pc.analyze", "pc.optimize", "pc.optimize_undo", "pc.scan", "pc.index", "desktop.find_file", "activity.on", "activity.off", "activity.summary", "activity.forget",
             "docs.search", "docs.summary", "memory.fact_add", "memory.recall", "shield.block", "show.lang", "docs.index",
-            "show.about", "show.start"}
+            "show.about", "show.start",
+            # ultra: instant commands with a free-text tail — they must work even in a long phrase
+            "corrections.wrong", "corrections.right", "corrections.rule", "corrections.forget",
+            "dayplan.add", "dayplan.suggest", "autoreply.trust", "autoreply.never",
+            "inbox.teach_important", "inbox.teach_unimportant", "classroom.done",
+            # fixed full-sentence queries (no free text) that are naturally longer than five words
+            "inbox.important", "langs.status", "langs.list", "basics.calc"}
 # never run these from an AI guess — they change or delete things / talk to other people
 _NO_SMART = {"system.shutdown", "tasks.clear", "tasks.delete", "notes.delete", "notes.clear", "messaging.send",
              "apps.close", "reminders.cancel", "basics.reload", "recorder.start"}
@@ -965,8 +1019,9 @@ _POLITE = re.compile(r"(?:,\s*)?\b(?:пожалуйста|плиз|please|буд
 
 
 LAST_QUESTION: dict = {"user": "", "question": "", "source": "", "at": None}   # the brain's own open question
-_SHORT_YES = re.compile(r"^(да|ага|угу|давай|да давай|ок|окей|хорошо|конечно|перв\w{2,3}|втор\w{2,3}|трет\w{2,3})$")
-_SHORT_NO = re.compile(r"^(нет|не|не надо|не нужно|отмена|да нет)$")
+_SHORT_YES = re.compile(r"^(да|ага|угу|давай|да давай|ок|окей|хорошо|конечно|перв\w{2,3}|втор\w{2,3}|трет\w{2,3}"
+                        r"|yes|yeah|sure|ok|okay|first|second|third|はい|うん)$")
+_SHORT_NO = re.compile(r"^(нет|не|не надо|не нужно|отмена|да нет|no|nope|not really|いいえ|いや)$")
 
 
 _MISHEARD = [
@@ -1044,7 +1099,8 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     if q["question"] and q["source"] == source and now() - q["at"] < dt.timedelta(minutes=3):
         short = normalize(text, lang).strip(" .!?,")
         if _SHORT_NO.match(short):
-            return "Хорошо, не делаю." if lang == "ru" else "Xo'p, qilmayman."
+            return pick(user_lang(lang), ru="Хорошо, не делаю.", uz="Xo'p, qilmayman.",
+                         en="Alright, not doing it.", ja="わかりました。やめます。")
         if _SHORT_YES.match(short):
             return _ask_brain(f"{q['user']} (на твой вопрос «{q['question']}» отвечаю: {text})", source) or "Не понял, повторите, пожалуйста."
     # several actions in one phrase: do them one by one, each through the reliable path
@@ -1077,7 +1133,7 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                 m = pat.search(norm)
                 if not m:
                     continue
-                ctx = Ctx(text=text, lang=lang, source=source, config=config, match=m, norm=norm)
+                ctx = Ctx(text=text, lang=user_lang(lang), source=source, config=config, match=m, norm=norm)
                 try:
                     reply = sk.handler(ctx)
                 except Exception as e:  # noqa: BLE001
@@ -1090,7 +1146,8 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     # Voice: a one-word fragment that no skill understood is almost always mishearing — ask again
     if source == "голос" and len(normalize(text, lang).split()) < 2:
         FOLLOWUP.set()
-        return "Не понял, повторите, пожалуйста." if lang == "ru" else "Tushunmadim, qaytaring."
+        return pick(user_lang(lang), ru="Не понял, повторите, пожалуйста.", uz="Tushunmadim, qaytaring.",
+                    en="I didn't catch that, please repeat.", ja="聞き取れませんでした。もう一度お願いします。")
     # Anything else: the brain decides — call tools (any wording, chains) or just talk.
     if feature("smart_understanding"):
         reply = _ask_brain(text, source)
@@ -1099,7 +1156,8 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     fallback = next((s for s in SKILLS if s.name == "llm.chat"), None)
     if fallback:
         return fallback.handler(Ctx(text=text, lang=lang, source=source, config=config)) or ""
-    return "Не понял команду." if lang == "ru" else "Buyruqni tushunmadim."
+    return pick(user_lang(lang), ru="Не понял команду.", uz="Buyruqni tushunmadim.",
+                en="I didn't understand the command.", ja="コマンドがわかりませんでした。")
 
 
 # ---------------------------------------------------------------------------

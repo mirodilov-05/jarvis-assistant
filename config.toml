@@ -54,7 +54,8 @@ quiet_to = 9
 
 [voice]
 # Languages Jarvis understands; the spoken language is detected automatically.
-languages = ["ru"]
+# ru + en + ja: show it to a teacher in Russian, English or Japanese — the reply follows.
+languages = ["ru", "en", "ja"]   # add "uz" for Uzbek too
 # Speech recognition model (offline). This one is fine-tuned for Uzbek and also handles Russian.
 whisper_model = "large-v3-turbo"   # best Russian accuracy, hears even whispers (~0.45 s on the GPU)
 # Auto-gain for quiet speech/whispers: how much a quiet voice may be amplified (1 = off, 20 = whispers).
@@ -67,8 +68,12 @@ whisper_device = "cuda"
 #             sent to Microsoft). Needed for Uzbek. Falls back to "windows" when offline.
 tts_engine_ru = "piper"        # "piper" = natural offline voice (default), "edge", "windows"
 tts_engine_uz = "edge"
+tts_engine_en = "edge"          # English and Japanese voices are the natural Microsoft ones
+tts_engine_ja = "edge"
 edge_voice_ru = "ru-RU-DmitryNeural"     # or ru-RU-SvetlanaNeural
 edge_voice_uz = "uz-UZ-SardorNeural"     # or uz-UZ-MadinaNeural
+edge_voice_en = "en-US-AndrewNeural"    # or en-US-AriaNeural
+edge_voice_ja = "ja-JP-KeitaNeural"      # or ja-JP-NanamiNeural
 # Piper offline Russian voice: dmitri, denis, irina, ruslan (samples in voices/samples).
 piper_voice_ru = "dmitri"
 # Language detection model (stock Whisper; tells Russian from Uzbek reliably).

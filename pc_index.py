@@ -51,6 +51,7 @@ def _roots() -> list[Path]:
 def _connect() -> sqlite3.Connection:
     DB.parent.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB)
+    con.execute("PRAGMA journal_mode=WAL")  # WAL: голос + память + фоновое обучение больше не конфликтуют "database is locked"
     con.execute("CREATE TABLE IF NOT EXISTS files (path TEXT PRIMARY KEY, name TEXT, ext TEXT, folder TEXT, "
                 "size INTEGER, mtime REAL)")
     con.execute("CREATE INDEX IF NOT EXISTS files_name ON files(name)")

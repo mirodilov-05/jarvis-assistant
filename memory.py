@@ -73,6 +73,7 @@ def embed(texts: list[str]) -> np.ndarray:
 
 def _db() -> sqlite3.Connection:
     con = sqlite3.connect(DB)
+    con.execute("PRAGMA journal_mode=WAL")  # WAL: голос + память + фоновое обучение больше не конфликтуют "database is locked"
     con.execute("CREATE TABLE IF NOT EXISTS vec (h TEXT PRIMARY KEY, text TEXT, v BLOB)")
     return con
 

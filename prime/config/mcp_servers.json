@@ -1,3 +1,39 @@
 {
-  "servers": []
+  "mcpServers": {
+    "jarvis": {
+      "type": "stdio",
+      "command": "python",
+      "args": [
+        "-m",
+        "prime.interfaces.mcp_jarvis"
+      ],
+      "cwd": ".",
+      "env": {},
+      "enabled": true,
+      "notes": "Ядро J.A.R.V.I.S.: задачи, заметки, состояние памяти (prime/core/memory_core.py). Логи — только в stderr."
+    },
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "./"
+      ],
+      "env": {},
+      "enabled": false,
+      "notes": "Референсный сервер файловой системы. Включать только с белым списком путей и песочницей."
+    },
+    "everything": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-everything"
+      ],
+      "env": {},
+      "enabled": false,
+      "notes": "Тестовый референсный сервер для проверки MCP-интеграции клиента."
+    }
+  }
 }

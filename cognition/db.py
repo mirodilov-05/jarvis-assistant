@@ -32,6 +32,7 @@ def conn(path: Path | None = None) -> sqlite3.Connection:
     p = path or DB
     p.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(p, timeout=10)
+    c.execute("PRAGMA journal_mode=WAL")  # WAL: голос + память + фоновое обучение больше не конфликтуют "database is locked"
     c.row_factory = sqlite3.Row
     c.executescript(SCHEMA)
     return c

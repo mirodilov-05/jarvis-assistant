@@ -28,7 +28,7 @@
 
         /* embedded in the Jarvis window: only the sphere */
         html.embed { color-scheme: dark; }
-        html.embed, html.embed body { background: transparent !important; }   /* the sphere is blended over the window's own background */
+        html.embed, html.embed body { background: transparent !important; }
         html.embed .ui-element, html.embed #command-dock, html.embed #response-strip, html.embed header, html.embed .cinema-vignette,
         html.embed #hover-tooltip, html.embed #btn-cinema, html.embed #btn-xray, html.embed #btn-pause, html.embed #btn-reset, html.embed #btn-audio { display: none !important; }
 
@@ -76,7 +76,7 @@
 
         .cad-card {
             position: absolute;
-            background: rgba(5, 9, 18, 0.80);
+            background: rgba(5, 9, 18, 0.82);
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
             border: 1px solid rgba(255, 255, 255, 0.10);
@@ -202,8 +202,8 @@
     <script type="importmap">
     {
         "imports": {
-            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
         }
     }
     </script>
@@ -212,6 +212,17 @@
     <!-- WebGL Viewport -->
     <div id="canvas-container"></div>
     <div class="cinema-vignette"></div>
+
+    <!-- Fallback Banner (Hidden unless WebGL/CDN fails) -->
+    <div id="fallback-banner" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-[#000104]/95 p-6">
+        <div class="dark-glass rounded-2xl max-w-md p-6 text-center">
+            <div class="font-mono-code text-xs tracking-[0.2em] text-amber-300 mb-2">J.A.R.V.I.S. // DIAGNOSTIC</div>
+            <p id="fallback-message" class="text-sm text-slate-300 leading-relaxed mb-4">Не удалось инициализировать WebGL-контекст.</p>
+            <button type="button" onclick="location.reload()" class="submit-btn px-4 py-2 rounded-lg text-xs font-medium cursor-pointer">
+                Перезапустить ядро
+            </button>
+        </div>
+    </div>
 
     <!-- 45-Degree Architectural SVG Leader Lines & Cards -->
     <svg id="callout-svg" xmlns="http://www.w3.org/2000/svg"></svg>
@@ -365,9 +376,8 @@
 
         /**
          * ============================================================================
-         * J.A.R.V.I.S. // NEURAL CORE — QUANTUM CORTEX EDITION
-         * Territory Studio / VisionOS / Stark Industries Cinema-Grade 3D Architecture
-         * Calibrated ACESFilmic (0.92) + Strict High-Threshold Bloom (0.82)
+         * J.A.R.V.I.S. // NEURAL CORE — ACCRETION SANCTUARY & QUANTUM CORTEX
+         * Calibrated ACESFilmic (0.92) + High-Threshold UnrealBloomPass (0.82)
          * ============================================================================
          */
 
@@ -376,10 +386,11 @@
         const BG_INNER_COUNT = 720;
         const BG_OUTER_COUNT = 130; // Total 850 background neurons + 36 hero = 886 nodes
         const BG_MICRO_PULSE_COUNT = 120;
+        const ACCRETION_SPARK_COUNT = 140;
         const MAX_COMETS = 48;
         const COMET_TRAIL = 12;
         const CURVE_SEGS = 32;
-        const DEFAULT_CAM_POS = EMBED ? new THREE.Vector3(0, 0.45, 11.8) : new THREE.Vector3(0, 0.72, 9.6);   // embedded: further away, a smaller sphere
+        const DEFAULT_CAM_POS = EMBED ? new THREE.Vector3(0, 0.45, 11.8) : new THREE.Vector3(0, 0.92, 9.8);   // embedded: further away, a smaller sphere
         const DEFAULT_TARGET = new THREE.Vector3(0, -0.1, 0);
 
         // 1. AI ARCHITECTURE: 1 Core + 9 Libraries + 26 Functions = 36 Interactive Nodes
@@ -553,7 +564,7 @@
         // 2. OPTIONAL WEBAUDIO NEURAL SYNTHESIZER (MUTED BY DEFAULT)
         // ============================================================================
         let audioCtx = null;
-        const synthScale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66]; // C5 pentatonic-major
+        const synthScale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
         function playSynapseChime(type = 'fn', stepIdx = 0) {
             if (!state.audioEnabled) return;
@@ -583,15 +594,15 @@
                 gain.connect(audioCtx.destination);
                 osc.start(now);
                 osc.stop(now + 0.26);
-            } catch (_) {
-                // Ignore WebAudio restrictions if blocked
-            }
+            } catch (_) {}
         }
 
         function playCompletionChord() {
             if (!state.audioEnabled) return;
             [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
-                setTimeout(() => {
+                // FIX #5: ID таймеров сохраняются в state.timers, поэтому новая
+                // команда (runCommand -> clearAllTimers) гасит звучащий аккорд.
+                const tId = setTimeout(() => {
                     if (!audioCtx || !state.audioEnabled) return;
                     const now = audioCtx.currentTime;
                     const osc = audioCtx.createOscillator();
@@ -606,6 +617,7 @@
                     osc.start(now);
                     osc.stop(now + 0.58);
                 }, idx * 55);
+                state.timers.push(tId);
             });
         }
 
@@ -620,6 +632,7 @@
         const activeAxons = [];
         const shockRings = [];
         const bgMicroPulses = [];
+        const accretionSparks = [];
 
         // 4 Simultaneous Sapphire/Gold Surface Shockwaves
         const waveSlots = Array.from({ length: 4 }, () => ({
@@ -628,10 +641,6 @@
             alpha: 0.0
         }));
         let waveCursor = 0;
-
-        // 18 Macro Data Conduits & 36 Sparks
-        const conduitSparks = [];
-        let conduitSparkMesh;
 
         const state = {
             isRunning: false,
@@ -657,18 +666,36 @@
         let outerShellMesh, innerShellMesh, occlusionMesh;
         let gimbalTickRing, gimbalDashedRing, gimbalAmberRing, armillaryGroup, armillaryRing1, armillaryRing2;
         let heroCoreMesh, heroGlintSprites = [], libReticles = [];
-        let bgPointsMesh, bgLinesMesh, bgMicroPulseMesh, microDustMesh;
+        let kernelHitMesh; // FIX #2: плазменное ядро как полноценная цель raycast
+        let bgPointsMesh, bgLinesMesh, bgMicroPulseMesh, starDustMesh;
         let activePathGroup, hoverLinesMesh, cometPointsMesh;
         let glintTex, sparkTex;
 
-        // Environment Uniforms
-        let skyDomeUniforms, floorUniforms;
+        // Environment Uniforms & Meshes ("Accretion Sanctuary & Optical Vacuum")
+        let skyDomeUniforms, rimHaloUniforms, rimHaloMesh, floorUniforms;
+        let accretionGroup, accretionRibbonMats = [], accretionSparkMesh;
 
         const raycaster = new THREE.Raycaster();
         const clock = new THREE.Clock();
         const calloutSvg = document.getElementById('callout-svg');
         const calloutLayer = document.getElementById('callout-layer');
         const calloutCardEls = new Map();
+
+        // FIX #4: переиспользуемые векторы — исключают тысячи аллокаций THREE.Vector3
+        // в кадровом цикле (curve.getPoint() без целевого вектора выделял до 576
+        // временных объектов за кадр при заполненном пуле комет).
+        const _projVec = new THREE.Vector3();
+        const _cometVec = new THREE.Vector3();
+        const _camLocalVec = new THREE.Vector3();
+
+        // FIX #9: lookAt в локальной системе координат rootGroup. Прямой
+        // mesh.lookAt(camera.position) расходился с локальными осями меток,
+        // как только rootGroup смещается или поворачивается.
+        function lookAtFromRoot(mesh) {
+            _camLocalVec.copy(camera.position);
+            rootGroup.worldToLocal(_camLocalVec);
+            mesh.lookAt(_camLocalVec);
+        }
 
         // ============================================================================
         // 4. PROCEDURAL TEXTURES & HELPERS
@@ -889,7 +916,7 @@
         }
 
         // ============================================================================
-        // 6. THREE.JS SCENE, CALIBRATED BLOOM & ARCHITECTURAL OBSIDIAN VAULT
+        // 6. THREE.JS SCENE, CALIBRATED BLOOM & ACCRETION SANCTUARY ENVIRONMENT
         // ============================================================================
         function initThree() {
             const container = document.getElementById('canvas-container');
@@ -897,7 +924,7 @@
             const h = window.innerHeight;
 
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(EMBED ? 0x000000 : 0x000104);        // embedded: pure black, the window blends it away (mix-blend-mode: screen)
+            scene.background = new THREE.Color(EMBED ? 0x000000 : 0x000104);        // embedded: pure black, the window draws its background over it
 
             camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 180);
             camera.position.copy(DEFAULT_CAM_POS);
@@ -940,7 +967,7 @@
             composer.addPass(new RenderPass(scene, camera));
             bloomPass = new UnrealBloomPass(
                 new THREE.Vector2(w, h),
-                0.56,
+                0.54,
                 0.35,
                 0.82
             );
@@ -950,11 +977,12 @@
             sparkTex = createPinpointSparkTexture();
             glintTex = createOpticalGlintTexture();
 
-            // ARCHITECTURAL OBSIDIAN VAULT BACKGROUND
+            // COMPLEMENTARY BACKGROUND: "ACCRETION SANCTUARY & OPTICAL VACUUM"
             buildObsidianSkyDome();
+            buildVolumetricSapphireRimHalo();
+            buildAccretionLightVortex();
             buildMirrorObsidianFloor();
-            buildMacroDataConduits();
-            buildAtmosphericMicroDust();
+            buildParallaxStarDust();
 
             // HERO QUANTUM CORTEX SPHERE
             rootGroup = new THREE.Group();
@@ -973,9 +1001,9 @@
             window.addEventListener('resize', onResize);
         }
 
-        // --- 6A. DEEP VELVET OBSIDIAN-NAVY SKY DOME WITH SUBTLE VOLUMETRIC SHEEN ---
+        // --- 6A. DEEP OBSIDIAN-NAVY SKY DOME (#000104 -> #020918) ---
         function buildObsidianSkyDome() {
-            skyDomeUniforms = { uEnergy: { value: 0 } };
+            skyDomeUniforms = { uEnergy: { value: 0 }, uXray: { value: 0 } };
 
             const geo = new THREE.SphereGeometry(72, 40, 28);
             const mat = new THREE.ShaderMaterial({
@@ -992,15 +1020,15 @@
                 `,
                 fragmentShader: `
                     uniform float uEnergy;
+                    uniform float uXray;
                     varying vec3 vDir;
                     void main() {
                         vec3 edgeCol    = vec3(0.000, 0.004, 0.016); // #000104
                         vec3 horizonCol = vec3(0.008, 0.035, 0.094); // #020918
                         float hBand = exp(-pow(vDir.y * 2.5, 2.0));
-                        // Subtle vertical architectural volumetric sheen
-                        float vSheen = exp(-pow(vDir.x * 2.8, 2.0)) * exp(-pow(vDir.y * 1.4, 2.0));
-                        vec3 col = mix(edgeCol, horizonCol, hBand * 0.72 + vSheen * 0.25);
-                        col += vec3(0.008, 0.028, 0.072) * (hBand * 0.5 + vSheen * 0.8) * uEnergy * 0.45;
+                        vec3 col = mix(edgeCol, horizonCol, hBand * 0.78);
+                        col += vec3(0.008, 0.028, 0.072) * hBand * uEnergy * 0.45;
+                        col *= mix(1.0, 0.25, uXray);
                         gl_FragColor = vec4(col, 1.0);
                     }
                 `
@@ -1011,13 +1039,157 @@
             scene.add(dome);
         }
 
-        // --- 6B. SLEEK BRUSHED MIRROR-BLACK OBSIDIAN FLOOR (y = -4.5) ---
+        // --- 6B. VOLUMETRIC SAPPHIRE RIM-MIST HALO BILLBOARD BEHIND SPHERE ---
+        function buildVolumetricSapphireRimHalo() {
+            rimHaloUniforms = {
+                uTime: { value: 0 },
+                uEnergy: { value: 0 },
+                uXray: { value: 0 }
+            };
+
+            const geo = new THREE.PlaneGeometry(14.5, 14.5);
+            const mat = new THREE.ShaderMaterial({
+                uniforms: rimHaloUniforms,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                vertexShader: `
+                    varying vec2 vUV;
+                    void main() {
+                        vUV = uv * 2.0 - 1.0;
+                        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform float uEnergy;
+                    uniform float uXray;
+                    varying vec2 vUV;
+
+                    void main() {
+                        float r = length(vUV) * 7.25; // world units radius from sphere center
+                        // Soft ring peaked just outside sphere silhouette (r ~ 2.75 - 3.6), dark inside center
+                        float rimBand = exp(-pow((r - 2.95) / 1.45, 2.0));
+                        float outerFalloff = smoothstep(7.2, 2.5, r);
+                        float centerGuard = smoothstep(0.6, 2.55, r) * 0.85 + 0.15;
+
+                        float angle = atan(vUV.y, vUV.x);
+                        float breath = 0.90 + 0.10 * sin(uTime * 1.1 + angle * 2.0);
+
+                        vec3 deepSapphire = vec3(0.035, 0.220, 0.678); // #0938ad
+                        vec3 brightAzure  = vec3(0.161, 0.561, 0.922); // #298feb
+
+                        vec3 col = mix(deepSapphire, brightAzure, rimBand * 0.65);
+                        float intensity = rimBand * outerFalloff * centerGuard * breath * (0.24 + uEnergy * 0.14);
+                        intensity *= mix(1.0, 0.12, uXray);
+
+                        gl_FragColor = vec4(col * intensity, intensity);
+                    }
+                `
+            });
+
+            rimHaloMesh = new THREE.Mesh(geo, mat);
+            rimHaloMesh.renderOrder = -20;
+            scene.add(rimHaloMesh);
+        }
+
+        // --- 6C. INCLINED (18 DEG) ACCRETION LIGHT VORTEX (28 SPIRAL RIBBONS + 140 SPARKS) ---
+        function buildAccretionLightVortex() {
+            accretionGroup = new THREE.Group();
+            accretionGroup.rotation.set(THREE.MathUtils.degToRad(18), 0.12, THREE.MathUtils.degToRad(-7));
+            scene.add(accretionGroup);
+            accretionGroup.visible = !EMBED;          // embedded: no long light ribbons across the window
+
+            const ribbonCount = 28;
+            for (let i = 0; i < ribbonCount; i++) {
+                const frac = i / ribbonCount;
+                const rInner = 4.2 + frac * 4.4;
+                const rOuter = rInner + 3.8 + (i % 3) * 0.7;
+                const baseAngle = frac * Math.PI * 2;
+                const arcSweep = Math.PI * (0.95 + (i % 4) * 0.22);
+                const yOffset = ((i % 5) - 2) * 0.08;
+
+                const pts = [];
+                const segs = 56;
+                for (let s = 0; s <= segs; s++) {
+                    const t = s / segs;
+                    const a = baseAngle + t * arcSweep;
+                    const r = THREE.MathUtils.lerp(rOuter, rInner, Math.pow(t, 0.85));
+                    const y = yOffset * (1.0 - t * 0.5) + Math.sin(t * Math.PI) * 0.12;
+                    pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+                }
+
+                const curve = new THREE.CatmullRomCurve3(pts);
+                const geo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(64));
+
+                const isAmber = (i % 4 === 0);
+                const baseOpacity = isAmber ? 0.13 : 0.16;
+                const mat = new THREE.LineBasicMaterial({
+                    color: isAmber ? 0xe08a28 : 0x1d63d8,
+                    transparent: true,
+                    opacity: baseOpacity,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                mat.userData = { baseOpacity };
+                accretionRibbonMats.push(mat);
+
+                const line = new THREE.Line(geo, mat);
+                line.renderOrder = -15;
+                accretionGroup.add(line);
+            }
+
+            // 140 Orbiting Micro-Sparks along the Accretion Disk
+            const sPos = new Float32Array(ACCRETION_SPARK_COUNT * 3);
+            const sCol = new Float32Array(ACCRETION_SPARK_COUNT * 3);
+
+            for (let i = 0; i < ACCRETION_SPARK_COUNT; i++) {
+                const r = 4.2 + Math.random() * 9.3;
+                const angle = Math.random() * Math.PI * 2;
+                const y = (Math.random() - 0.5) * 0.36;
+                // Keplerian-inspired angular speed (inner orbits slightly faster)
+                const omega = (0.14 + Math.random() * 0.16) * (6.5 / Math.sqrt(r));
+
+                accretionSparks.push({ r, angle, y, omega });
+
+                sPos[i * 3]     = Math.cos(angle) * r;
+                sPos[i * 3 + 1] = y;
+                sPos[i * 3 + 2] = Math.sin(angle) * r;
+
+                const isAmber = Math.random() < 0.36;
+                if (isAmber) {
+                    sCol[i * 3] = 0.96; sCol[i * 3 + 1] = 0.62; sCol[i * 3 + 2] = 0.22;
+                } else {
+                    sCol[i * 3] = 0.22; sCol[i * 3 + 1] = 0.72; sCol[i * 3 + 2] = 0.98;
+                }
+            }
+
+            const sGeo = new THREE.BufferGeometry();
+            sGeo.setAttribute('position', new THREE.BufferAttribute(sPos, 3).setUsage(THREE.DynamicDrawUsage));
+            sGeo.setAttribute('color', new THREE.BufferAttribute(sCol, 3));
+
+            const sMat = new THREE.PointsMaterial({
+                size: 0.15,
+                map: sparkTex,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.76,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            accretionSparkMesh = new THREE.Points(sGeo, sMat);
+            accretionSparkMesh.renderOrder = -14;
+            accretionGroup.add(accretionSparkMesh);
+        }
+
+        // --- 6D. SLEEK MIRROR-BLACK BRUSHED OBSIDIAN FLOOR (y = -4.5) ---
         function buildMirrorObsidianFloor() {
             floorUniforms = {
                 uTime: { value: 0 },
                 uEnergy: { value: 0 },
                 uAmberFlash: { value: 0 },
-                uRipple: { value: 2.0 }
+                uRipple: { value: 2.0 },
+                uXray: { value: 0 }
             };
 
             const geo = new THREE.PlaneGeometry(78, 78);
@@ -1039,6 +1211,7 @@
                     uniform float uEnergy;
                     uniform float uAmberFlash;
                     uniform float uRipple;
+                    uniform float uXray;
                     varying vec2 vXZ;
 
                     float hash(vec2 p) {
@@ -1055,13 +1228,11 @@
                         float sapphireRefl = exp(-r * r * 0.105);
                         float amberRefl    = exp(-r * r * 0.34);
 
-                        // Subtle concentric architectural calibration rings
                         float cRing1 = exp(-pow((r - 3.6) * 24.0, 2.0)) * 0.14;
                         float cRing2 = exp(-pow((r - 6.8) * 22.0, 2.0)) * 0.09;
                         float cRing3 = exp(-pow((r - 10.6) * 20.0, 2.0)) * 0.05;
                         float archRings = cRing1 + cRing2 + cRing3;
 
-                        // Crisp expanding golden-cyan ripple wave on command completion
                         float rippleR = uRipple * 16.5;
                         float ripple = exp(-pow((r - rippleR) * 2.3, 2.0)) * smoothstep(1.3, 0.0, uRipple);
 
@@ -1076,7 +1247,8 @@
                         col += cyan     * archRings * (0.75 + uEnergy * 0.45);
                         col += mix(cyan, amber, 0.52) * ripple * 0.55;
 
-                        float alpha = clamp((0.56 + sapphireRefl * 0.35 + archRings + ripple * 0.38) * edgeFade, 0.0, 0.93);
+                        float xrayDim = mix(1.0, 0.18, uXray);
+                        float alpha = clamp((0.56 + sapphireRefl * 0.35 + archRings + ripple * 0.38) * edgeFade * xrayDim, 0.0, 0.93);
                         gl_FragColor = vec4(col, alpha);
                     }
                 `
@@ -1090,105 +1262,45 @@
             scene.add(floor);
         }
 
-        // --- 6C. 18 ULTRA-THIN SWEEPING MACRO DATA CONDUITS ---
-        function buildMacroDataConduits() {
-            const conduitCount = 18;
-            const conduitGroup = new THREE.Group();
-            conduitGroup.visible = !EMBED;
-            scene.add(conduitGroup);
-
-            const sparksPerConduit = 2;
-            const totalSparks = conduitCount * sparksPerConduit;
-            const pPos = new Float32Array(totalSparks * 3);
-            const pCol = new Float32Array(totalSparks * 3);
-
-            for (let i = 0; i < conduitCount; i++) {
-                const a0 = (i / conduitCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
-                const rOut = 19.5 + Math.random() * 7.5;
-                const y0 = (Math.random() - 0.45) * 9.5;
-
-                const p0 = new THREE.Vector3(Math.cos(a0) * rOut, y0, Math.sin(a0) * rOut);
-
-                const aMid = a0 + (i % 2 === 0 ? 0.52 : -0.52);
-                const rMid = 3.55 + Math.random() * 1.15;
-                const p1 = new THREE.Vector3(Math.cos(aMid) * rMid, (Math.random() - 0.5) * 2.2, Math.sin(aMid) * rMid);
-
-                const aEnd = aMid + (i % 2 === 0 ? 1.05 : -1.05);
-                const p2 = new THREE.Vector3(Math.cos(aEnd) * rOut, -y0 * 0.4 + (Math.random() - 0.5) * 3.0, Math.sin(aEnd) * rOut);
-
-                const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
-                const pts = curve.getPoints(44);
-                const geo = new THREE.BufferGeometry().setFromPoints(pts);
-                const mat = new THREE.LineBasicMaterial({
-                    color: 0x164e9e,
-                    transparent: true,
-                    opacity: 0.10,
-                    blending: THREE.AdditiveBlending,
-                    depthWrite: false
-                });
-                conduitGroup.add(new THREE.Line(geo, mat));
-
-                for (let k = 0; k < sparksPerConduit; k++) {
-                    const idx = i * sparksPerConduit + k;
-                    const isAmber = (idx % 3 === 0);
-                    conduitSparks.push({
-                        curve,
-                        t: Math.random(),
-                        speed: 0.036 + Math.random() * 0.04,
-                        dir: i % 2 === 0 ? 1 : -1
-                    });
-                    if (isAmber) {
-                        pCol[idx * 3] = 0.96; pCol[idx * 3 + 1] = 0.64; pCol[idx * 3 + 2] = 0.22;
-                    } else {
-                        pCol[idx * 3] = 0.22; pCol[idx * 3 + 1] = 0.74; pCol[idx * 3 + 2] = 0.97;
-                    }
-                }
-            }
-
-            const sGeo = new THREE.BufferGeometry();
-            sGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
-            sGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-
-            const sMat = new THREE.PointsMaterial({
-                size: 0.18,
-                map: sparkTex,
-                vertexColors: true,
-                transparent: true,
-                opacity: 0.74,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false
-            });
-            conduitSparkMesh = new THREE.Points(sGeo, sMat);
-            scene.add(conduitSparkMesh);
-        }
-
-        // --- 6D. 260 SHARP ATMOSPHERIC MICRO-DUST PARTICLES ---
-        function buildAtmosphericMicroDust() {
-            const count = 260;
+        // --- 6E. 320 PARALLAX STAR-DUST MOTES ---
+        function buildParallaxStarDust() {
+            const count = 320;
             const pos = new Float32Array(count * 3);
+            const col = new Float32Array(count * 3);
+
             for (let i = 0; i < count; i++) {
-                const r = 6.5 + Math.random() * 21.0;
+                const r = 7.2 + Math.random() * 24.0;
                 const th = Math.random() * Math.PI * 2;
                 const ph = Math.acos(2 * Math.random() - 1);
                 pos[i * 3]     = r * Math.sin(ph) * Math.cos(th);
-                pos[i * 3 + 1] = Math.max(FLOOR_Y + 0.6, r * Math.cos(ph));
+                pos[i * 3 + 1] = Math.max(FLOOR_Y + 0.5, r * Math.cos(ph));
                 pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+
+                const isGold = Math.random() < 0.28;
+                if (isGold) {
+                    col[i * 3] = 0.95; col[i * 3 + 1] = 0.72; col[i * 3 + 2] = 0.36;
+                } else {
+                    col[i * 3] = 0.42; col[i * 3 + 1] = 0.60; col[i * 3 + 2] = 0.85;
+                }
             }
             const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+
             const mat = new THREE.PointsMaterial({
-                color: 0x6488b8,
-                size: 0.045,
+                size: 0.055,
+                vertexColors: true,
                 transparent: true,
-                opacity: 0.26,
+                opacity: 0.34,
                 depthWrite: false
             });
-            microDustMesh = new THREE.Points(geo, mat);
-            scene.add(microDustMesh);
+            starDustMesh = new THREE.Points(geo, mat);
+            starDustMesh.renderOrder = -18;
+            scene.add(starDustMesh);
         }
 
         // ============================================================================
-        // 7. HERO SUBJECT: QUANTUM CORTEX 3D NEURAL SPHERE
+        // 7. HERO SUBJECT: PRECISION 3D NEURAL SPHERE (RADIUS 2.65)
         // ============================================================================
 
         // --- 7A. INNER DARK VOLUMETRIC OCCLUSION CORE (r = 2.34) ---
@@ -1267,9 +1379,12 @@
                     }
                 `
             });
-            const kernelSphere = new THREE.Mesh(coreGeo, coreMat);
-            kernelSphere.renderOrder = 3;
-            rootGroup.add(kernelSphere);
+            // FIX #2: раньше центральный узел jarvis_core имел в InstancedMesh
+            // масштаб 0.01 (хитбокс в доли миллиметра) и был «невидим» для клика.
+            // Теперь плазменное ядро (r = 0.42) само является целью raycast.
+            kernelHitMesh = new THREE.Mesh(coreGeo, coreMat);
+            kernelHitMesh.renderOrder = 3;
+            rootGroup.add(kernelHitMesh);
 
             // Gimbal Ring 1: Laser-etched tick marks ring (r = 0.56)
             gimbalTickRing = new THREE.Group();
@@ -1330,7 +1445,7 @@
             rootGroup.add(gimbalAmberRing);
         }
 
-        // --- 7C. DOUBLE-LAYERED QUANTUM GLASS MEMBRANE WITH HEX MICRO-LATTICE ---
+        // --- 7C. DOUBLE-LAYERED SAPPHIRE GLASS MEMBRANE WITH HEX MICRO-LATTICE ---
         function buildSapphireGlassShell() {
             outerShellUniforms = {
                 uTime: { value: 0 },
@@ -1393,7 +1508,6 @@
                         return a * 0.62 + b * 0.38;
                     }
 
-                    // Procedural hexagonal micro-lattice distance
                     float hexGrid(vec2 p) {
                         p *= 16.0;
                         vec2 r = vec2(1.0, 1.7320508);
@@ -1411,7 +1525,6 @@
                         float ndotv = clamp(dot(N, V), 0.0, 1.0);
                         float fresnel = pow(1.0 - ndotv, 3.2);
 
-                        // Spherical UV for subtle hex micro-lattice
                         vec3 dir = normalize(vLocalPos);
                         vec2 sphUV = vec2(atan(dir.z, dir.x) / 3.14159265, asin(clamp(dir.y, -1.0, 1.0)) / 1.5707963);
                         float hex = hexGrid(sphUV * vec2(2.0, 1.0));
@@ -1508,7 +1621,6 @@
                 });
                 group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), ringMat));
 
-                // Procedural degree ticks
                 const tickPts = [];
                 for (let i = 0; i < tickCount; i++) {
                     const a = (i / tickCount) * Math.PI * 2;
@@ -1524,7 +1636,6 @@
                     new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: opacity * 1.4, blending: THREE.AdditiveBlending, depthWrite: false })
                 ));
 
-                // Subtle vernier markers
                 const vernierGeo = new THREE.CircleGeometry(0.026, 12);
                 const vernierMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
                 [0, Math.PI].forEach((a) => {
@@ -1835,7 +1946,7 @@
             });
             const ring = new THREE.Mesh(geo, mat);
             ring.position.copy(pos);
-            ring.lookAt(camera.position);
+            lookAtFromRoot(ring); // FIX #9
             rootGroup.add(ring);
             shockRings.push({ mesh: ring, age: 0, maxAge: 0.65 });
         }
@@ -1903,6 +2014,10 @@
             }
         }
 
+        // FIX #1 (DOM XSS): карточка строится через createElement/textContent.
+        // Раньше node.name, node.badge и node.ms подставлялись в innerHTML без
+        // экранирования — вредоносное имя узла от внешнего MCP-инструмента
+        // выполнило бы JS в браузере. highlightPython() сам экранирует код.
         function ensureCalloutCard(node) {
             if (calloutCardEls.has(node.id)) return calloutCardEls.get(node.id);
             const el = document.createElement('div');
@@ -1912,42 +2027,130 @@
                 ? 'text-sky-400'
                 : (node.type === 'core' ? 'text-amber-100' : 'text-amber-300');
 
-            el.innerHTML = `
-                <div class="flex items-center justify-between gap-3 text-[10px] font-mono-code font-semibold leading-none">
-                    <div class="flex items-center gap-1.5">
-                        <span class="${badgeColor}">[${node.badge}]</span>
-                        <span class="text-slate-100">${node.name}</span>
-                    </div>
-                    <span class="text-[9px] text-slate-500 font-normal">${node.ms} мс</span>
-                </div>
-                <div class="text-[10px] font-mono-code text-slate-300 mt-1.5 leading-none">${highlightPython(node.code)}</div>
-            `;
+            const row = document.createElement('div');
+            row.className = 'flex items-center justify-between gap-3 text-[10px] font-mono-code font-semibold leading-none';
+
+            const left = document.createElement('div');
+            left.className = 'flex items-center gap-1.5';
+
+            const badgeEl = document.createElement('span');
+            badgeEl.className = badgeColor;
+            badgeEl.textContent = `[${node.badge}]`;
+
+            const nameEl = document.createElement('span');
+            nameEl.className = 'text-slate-100';
+            nameEl.textContent = node.name;
+
+            left.appendChild(badgeEl);
+            left.appendChild(nameEl);
+
+            const msEl = document.createElement('span');
+            msEl.className = 'text-[9px] text-slate-500 font-normal';
+            msEl.textContent = `${node.ms} мс`;
+
+            row.appendChild(left);
+            row.appendChild(msEl);
+
+            const codeEl = document.createElement('div');
+            codeEl.className = 'text-[10px] font-mono-code text-slate-300 mt-1.5 leading-none';
+            codeEl.innerHTML = highlightPython(node.code); // ввод экранируется внутри
+
+            el.appendChild(row);
+            el.appendChild(codeEl);
             el.style.opacity = '0';
             calloutLayer.appendChild(el);
             calloutCardEls.set(node.id, el);
             return el;
         }
 
+        // FIX #3: вместо calloutSvg.innerHTML = '' и пересоздания SVG-элементов
+        // на каждом кадре (60 FPS -> layout thrashing) используется постоянный
+        // пул из 4 групп (polyline + circle); обновляются только атрибуты.
+        // FIX #4: проецирование использует переиспользуемый _projVec.
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        const calloutPool = [];
+        const calloutCardSizes = new Map();
+
+        function ensureCalloutPool() {
+            for (let i = calloutPool.length; i < 4; i++) {
+                const g = document.createElementNS(SVG_NS, 'g');
+                const polyline = document.createElementNS(SVG_NS, 'polyline');
+                polyline.setAttribute('fill', 'none');
+                polyline.setAttribute('stroke-width', '1');
+                const circle = document.createElementNS(SVG_NS, 'circle');
+                circle.setAttribute('r', '2.5');
+                g.appendChild(polyline);
+                g.appendChild(circle);
+                g.style.display = 'none';
+                calloutSvg.appendChild(g);
+                calloutPool.push({ g, polyline, circle });
+            }
+        }
+
+        // FIX #3: размеры карточки измеряются один раз и кэшируются —
+        // offsetWidth/offsetHeight больше не форсируют пересчёт layout в кадре.
+        function getCardSize(node, el) {
+            if (!calloutCardSizes.has(node.id)) {
+                calloutCardSizes.set(node.id, {
+                    w: el.offsetWidth || 220,
+                    h: el.offsetHeight || 40
+                });
+            }
+            return calloutCardSizes.get(node.id);
+        }
+
         function updateArchitecturalCallouts() {
             const now = performance.now();
             state.callouts = state.callouts.filter((c) => c.expiresAt > now);
 
+            // FIX #5: неиспользуемые карточки удаляются из DOM через 1.5 с
+            // после истечения — в длительных сессиях больше не копятся узлы.
             const activeIds = new Set(state.callouts.map((c) => c.nodeId));
             calloutCardEls.forEach((el, id) => {
-                if (!activeIds.has(id)) el.style.opacity = '0';
+                if (activeIds.has(id)) {
+                    el._freeAt = 0;
+                    return;
+                }
+                el.style.opacity = '0';
+                if (!el._freeAt) el._freeAt = now;
+                if (now - el._freeAt > 1500) {
+                    el.remove();
+                    calloutCardEls.delete(id);
+                    calloutCardSizes.delete(id);
+                }
             });
 
-            calloutSvg.innerHTML = '';
-            if (state.callouts.length === 0 || state.cinemaMode) return;
+            ensureCalloutPool();
+
+            const shown = (state.callouts.length > 0 && !state.cinemaMode)
+                ? Math.min(state.callouts.length, calloutPool.length)
+                : 0;
+
+            if (shown === 0) {
+                for (let i = 0; i < calloutPool.length; i++) {
+                    calloutPool[i].g.style.display = 'none';
+                }
+                return;
+            }
 
             const w = window.innerWidth;
             const h = window.innerHeight;
-            const tempV = new THREE.Vector3();
+            const tempV = _projVec;
             const placedBoxes = [];
 
-            state.callouts.forEach((item) => {
+            // FIX #8: нижняя граница выносок считается по фактическому верху
+            // командного дока — открытая полоса ответа больше не перекрывается.
+            const dock = document.getElementById('command-dock');
+            const dockTop = dock ? (dock.getBoundingClientRect().top - 12) : (h - 160);
+            const clampY = (y, cardH) => Math.max(62, Math.min(dockTop - cardH, y));
+
+            state.callouts.slice(0, shown).forEach((item, slotIdx) => {
+                const slot = calloutPool[slotIdx];
                 const node = heroMap[item.nodeId];
-                if (!node) return;
+                if (!node) {
+                    slot.g.style.display = 'none';
+                    return;
+                }
                 const el = ensureCalloutCard(node);
 
                 tempV.copy(node.position);
@@ -1956,6 +2159,7 @@
 
                 if (tempV.z > 1.0) {
                     el.style.opacity = '0';
+                    slot.g.style.display = 'none';
                     return;
                 }
 
@@ -1969,15 +2173,16 @@
 
                 const ex = sx + elbowDx;
                 const ey = sy + elbowDy;
-                const cardW = el.offsetWidth || 220;
-                const cardH = el.offsetHeight || 40;
+                const size = getCardSize(node, el);
+                const cardW = size.w;
+                const cardH = size.h;
                 const hSeg = goRight ? 22 : -22;
 
                 let cardX = goRight ? (ex + hSeg) : (ex + hSeg - cardW);
                 let cardY = ey - cardH * 0.5;
 
                 cardX = Math.max(16, Math.min(w - cardW - 16, cardX));
-                cardY = Math.max(62, Math.min(h - 175 - cardH, cardY));
+                cardY = clampY(cardY, cardH);
 
                 for (let iter = 0; iter < 5; iter++) {
                     let collided = false;
@@ -1986,7 +2191,7 @@
                         const overlapY = cardY < box.y + box.h + 8 && cardY + cardH + 8 > box.y;
                         if (overlapX && overlapY) {
                             cardY = goUp ? (box.y - cardH - 10) : (box.y + box.h + 10);
-                            cardY = Math.max(62, Math.min(h - 175 - cardH, cardY));
+                            cardY = clampY(cardY, cardH);
                             collided = true;
                         }
                     }
@@ -2010,19 +2215,12 @@
                     ? `rgba(56, 189, 248, ${(0.58 * opacity).toFixed(2)})`
                     : `rgba(255, 179, 71, ${(0.65 * opacity).toFixed(2)})`;
 
-                const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-                polyline.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${midX.toFixed(1)},${attachY.toFixed(1)} ${attachX.toFixed(1)},${attachY.toFixed(1)}`);
-                polyline.setAttribute('fill', 'none');
-                polyline.setAttribute('stroke', strokeCol);
-                polyline.setAttribute('stroke-width', '1');
-                calloutSvg.appendChild(polyline);
-
-                const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-                dot.setAttribute('cx', sx.toFixed(1));
-                dot.setAttribute('cy', sy.toFixed(1));
-                dot.setAttribute('r', '2.5');
-                dot.setAttribute('fill', strokeCol);
-                calloutSvg.appendChild(dot);
+                slot.polyline.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${midX.toFixed(1)},${attachY.toFixed(1)} ${attachX.toFixed(1)},${attachY.toFixed(1)}`);
+                slot.polyline.setAttribute('stroke', strokeCol);
+                slot.circle.setAttribute('cx', sx.toFixed(1));
+                slot.circle.setAttribute('cy', sy.toFixed(1));
+                slot.circle.setAttribute('fill', strokeCol);
+                slot.g.style.display = '';
             });
         }
 
@@ -2369,15 +2567,36 @@
 
         function updateHoverRaycasting() {
             const tooltip = document.getElementById('hover-tooltip');
-            raycaster.setFromCamera(state.mouseNDC, camera);
-            const hits = raycaster.intersectObject(heroCoreMesh, false);
 
-            if (hits.length > 0 && hits[0].instanceId !== undefined) {
-                const idx = hits[0].instanceId;
-                if (state.hoveredIdx !== idx) {
-                    state.hoveredIdx = idx;
-                    document.body.style.cursor = 'pointer';
-                    const node = heroNodes[idx];
+            // FIX #7: в кино-режиме техническая подсказка принудительно скрыта
+            if (state.cinemaMode) {
+                if (state.hoveredIdx !== -1) {
+                    state.hoveredIdx = -1;
+                    document.body.style.cursor = 'default';
+                    hoverLinesMesh.visible = false;
+                    tooltip.classList.remove('visible');
+                }
+                return;
+            }
+
+            raycaster.setFromCamera(state.mouseNDC, camera);
+            // FIX #2: raycast и по InstancedMesh узлов, и по плазменному ядру —
+            // центральный узел jarvis_core снова наводим и кликаем.
+            const hits = raycaster.intersectObjects([heroCoreMesh, kernelHitMesh], false);
+
+            let idx = -1;
+            if (hits.length > 0) {
+                if (hits[0].object === kernelHitMesh) {
+                    idx = 0; // jarvis_core
+                } else if (hits[0].instanceId !== undefined) {
+                    idx = hits[0].instanceId;
+                }
+            }
+
+            if (idx >= 0 && state.hoveredIdx !== idx) {
+                state.hoveredIdx = idx;
+                document.body.style.cursor = 'pointer';
+                const node = heroNodes[idx];
 
                     const badge = document.getElementById('tt-badge');
                     badge.textContent = node.badge;
@@ -2396,9 +2615,12 @@
 
                     const posAttr = hoverLinesMesh.geometry.attributes.position;
                     let ptr = 0;
+                    // FIX #5: защита от выхода за границы Float32Array(600) —
+                    // узел с большим числом связей больше не ломает буфер.
                     node.neighbors.forEach((nId) => {
                         const nb = heroMap[nId];
                         if (!nb) return;
+                        if (ptr + 6 > posAttr.array.length) return;
                         posAttr.array[ptr++] = node.position.x;
                         posAttr.array[ptr++] = node.position.y;
                         posAttr.array[ptr++] = node.position.z;
@@ -2409,8 +2631,7 @@
                     hoverLinesMesh.geometry.setDrawRange(0, ptr / 3);
                     posAttr.needsUpdate = true;
                     hoverLinesMesh.visible = true;
-                }
-            } else if (state.hoveredIdx !== -1) {
+            } else if (idx < 0 && state.hoveredIdx !== -1) {
                 state.hoveredIdx = -1;
                 document.body.style.cursor = 'default';
                 hoverLinesMesh.visible = false;
@@ -2483,31 +2704,44 @@
             armillaryRing2.rotation.z -= dt * 0.045;
             armillaryGroup.rotation.y -= dt * 0.025;
 
-            // 3. Update Obsidian Vault Background Uniforms
+            // 3. Update Accretion Sanctuary & Optical Vacuum Background
             skyDomeUniforms.uEnergy.value = state.energyPulse;
+            skyDomeUniforms.uXray.value = state.xrayLerp;
+
+            rimHaloUniforms.uTime.value = elapsed;
+            rimHaloUniforms.uEnergy.value = state.energyPulse;
+            rimHaloUniforms.uXray.value = state.xrayLerp;
+            rimHaloMesh.lookAt(camera.position);
+
             floorUniforms.uTime.value = elapsed;
             floorUniforms.uEnergy.value = state.energyPulse;
             floorUniforms.uAmberFlash.value = state.floorAmberFlash;
+            floorUniforms.uXray.value = state.xrayLerp;
             if (floorUniforms.uRipple.value < 1.4) {
                 floorUniforms.uRipple.value += dt * 0.62;
             }
 
-            // 4. Animate 18 Macro Data Conduit Sparks
-            const sPos = conduitSparkMesh.geometry.attributes.position.array;
-            const boost = 1.0 + state.energyPulse * 2.2;
-            for (let i = 0; i < conduitSparks.length; i++) {
-                const sp = conduitSparks[i];
-                sp.t += dt * sp.speed * boost * sp.dir;
-                if (sp.t > 1.0) sp.t -= 1.0;
-                if (sp.t < 0.0) sp.t += 1.0;
-                const pt = sp.curve.getPoint(sp.t);
-                sPos[i * 3]     = pt.x;
-                sPos[i * 3 + 1] = pt.y;
-                sPos[i * 3 + 2] = pt.z;
+            // 4. Animate Inclined Accretion Light Vortex & 140 Orbiting Micro-Sparks
+            const vortexBoost = 1.0 + state.energyPulse * 2.2;
+            accretionGroup.rotation.y += dt * 0.042 * vortexBoost;
+            const xrayBgFade = 1.0 - state.xrayLerp * 0.85;
+            for (let i = 0; i < accretionRibbonMats.length; i++) {
+                const m = accretionRibbonMats[i];
+                m.opacity = m.userData.baseOpacity * (1.0 + state.energyPulse * 0.45) * xrayBgFade;
             }
-            conduitSparkMesh.geometry.attributes.position.needsUpdate = true;
+            accretionSparkMesh.material.opacity = 0.76 * xrayBgFade;
 
-            // 5. Animate 120 Continuous Living Micro-Impulses
+            const aPos = accretionSparkMesh.geometry.attributes.position.array;
+            for (let i = 0; i < accretionSparks.length; i++) {
+                const sp = accretionSparks[i];
+                sp.angle += dt * sp.omega * vortexBoost;
+                aPos[i * 3]     = Math.cos(sp.angle) * sp.r;
+                aPos[i * 3 + 1] = sp.y + Math.sin(sp.angle * 2.0 + elapsed) * 0.05;
+                aPos[i * 3 + 2] = Math.sin(sp.angle) * sp.r;
+            }
+            accretionSparkMesh.geometry.attributes.position.needsUpdate = true;
+
+            // 5. Animate 120 Continuous Living Micro-Impulses inside Cortex
             const mpPos = bgMicroPulseMesh.geometry.attributes.position.array;
             const mpBoost = 1.0 + state.energyPulse * 2.4;
             for (let i = 0; i < bgMicroPulses.length; i++) {
@@ -2524,8 +2758,9 @@
             }
             bgMicroPulseMesh.geometry.attributes.position.needsUpdate = true;
 
-            // 6. Subtle Parallax Drift of Atmospheric Micro-Dust
-            microDustMesh.rotation.y += dt * 0.015;
+            // 6. Subtle Parallax Drift of 320 Star-Dust Motes
+            starDustMesh.rotation.y += dt * 0.012;
+            starDustMesh.material.opacity = 0.34 * (1.0 - state.xrayLerp * 0.75);
 
             // 7. Update 36 Hero Nodes & Hex Targeting Reticles
             let activeCount = 0;
@@ -2559,7 +2794,7 @@
                 const item = libReticles[i];
                 const isHov = state.hoveredIdx === item.index;
                 const act = item.node.activation;
-                item.mesh.lookAt(camera.position);
+                lookAtFromRoot(item.mesh); // FIX #9
                 item.spin += dt * (0.42 + act * 2.4);
                 item.mesh.rotateZ(item.spin);
                 const sc = 1.0 + act * 0.58 + (isHov ? 0.28 : 0);
@@ -2615,7 +2850,7 @@
                 const hdr = c.isIdle ? 0.75 : 1.82;
                 for (let k = 0; k < COMET_TRAIL; k++) {
                     const tk = Math.max(0, c.t - k * 0.016);
-                    const pt = c.curve.getPoint(tk);
+                    const pt = c.curve.getPoint(tk, _cometVec); // FIX #4
                     const idx = (i * COMET_TRAIL + k) * 3;
                     cPos[idx]     = pt.x;
                     cPos[idx + 1] = pt.y;
@@ -2658,7 +2893,7 @@
                 } else {
                     r.mesh.scale.setScalar(1.0 + p * 3.8);
                     r.mesh.material.opacity = (1.0 - p) * 0.85;
-                    r.mesh.lookAt(camera.position);
+                    lookAtFromRoot(r.mesh); // FIX #9
                 }
             }
 
@@ -2756,22 +2991,43 @@
             });
         }
 
-        // Guaranteed immediate startup inside ES module
-        try {
-            initGraphData();
-            initThree();
-            initUI();
-            animate();
-
-            // Auto-run demo command 1.2s after launch
-            if (!EMBED) {
-                connectBackend();
-                setTimeout(() => { if (!bridge.live) runDemoCommand('Анализ продаж Q4'); }, 1200);
-            } else {
-                parent.postMessage({ jv: 'ready' }, location.origin);        // the window shows the sphere only when it is really running
-            }
-        } catch (err) {
+        function showFallback(err) {
             console.error('J.A.R.V.I.S. Init Error:', err);
+            const banner = document.getElementById('fallback-banner');
+            const msg = document.getElementById('fallback-message');
+            if (msg && err) msg.textContent = `Ошибка инициализации 3D-ядра: ${err.message || err}`;
+            if (banner) banner.classList.remove('hidden');
+        }
+
+        // FIX #6: запуск не зависит от момента исполнения модуля. Раньше в
+        // одной из редакций boot был привязан к window.onload внутри
+        // <script type="module"> (отложенное исполнение) и при уже
+        // сработавшем событии load сцена оставалась чёрным экраном.
+        function boot() {
+            try {
+                initGraphData();
+                initThree();
+                initUI();
+                animate();
+
+                // Автозапуск демо-команды; ID регистрируется в state.timers,
+                // поэтому ручная команда пользователя отменяет демо (FIX #5).
+                if (!EMBED) {
+                    connectBackend();
+                    const demoId = setTimeout(() => { if (!bridge.live) runDemoCommand('Анализ продаж Q4'); }, 1200);
+                    state.timers.push(demoId);
+                } else {
+                    parent.postMessage({ jv: 'ready' }, location.origin);        // the window shows the sphere only when it is really running
+                }
+            } catch (err) {
+                showFallback(err);
+            }
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', boot, { once: true });
+        } else {
+            boot();
         }
     </script>
 </body>

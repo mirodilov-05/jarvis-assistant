@@ -24,7 +24,7 @@ def check(name, ok):
 
 def test_the_page_has_the_embed_mode_and_the_window_bridge():
     check("embed mode is switched by ?embed=1", "has('embed')" in PAGE and "const EMBED" in PAGE)
-    check("embedded: no floor, dome, conduits, zoom", all(x in PAGE for x in ("dome.visible = !EMBED", "floor.visible = !EMBED", "conduitGroup.visible = !EMBED", "enableZoom = !EMBED")))
+    check("embedded: no floor, dome, light ribbons, zoom", all(x in PAGE for x in ("dome.visible = !EMBED", "floor.visible = !EMBED", "accretionGroup.visible = !EMBED", "enableZoom = !EMBED")))
     check("embedded: menus and buttons are hidden", "html.embed header" in PAGE and "html.embed #btn-cinema" in PAGE)
     check("it tells the window it is running", "parent.postMessage({ jv: 'ready' }" in PAGE)
     check("it takes commands, answers and the voice level from the window", "m.jv === 'say'" in PAGE and "m.jv === 'level'" in PAGE)

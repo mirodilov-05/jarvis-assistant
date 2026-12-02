@@ -115,7 +115,8 @@
   ];
   const PREFS_KEY = "jarvis.v4";
   const PREFS = Object.assign({ accent: "cyan", core: "globe", home: ["vitals", "today", "weather", "groq", "net"] }, (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}"); } catch { return {}; } })());
-  if (PREFS.coreV !== 2) { PREFS.coreV = 2; PREFS.core = "neural"; }       // the neural sphere replaces the old default core once
+  if (PREFS.coreV !== 2) { PREFS.coreV = 2; PREFS.core = "neural"; }
+  if (PREFS.homeV !== 3) { PREFS.homeV = 3; PREFS.hud = "solo"; PREFS.coreSize = "l"; PREFS.slots = null; delete PREFS.widgets; delete PREFS.layout; }   // the home is now only Jarvis; widgets are placed around him in «Персонализация»       // the neural sphere replaces the old default core once
   function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(PREFS)); } catch { /* private window */ } }
   const accent = () => ACCENTS.find((x) => x.id === PREFS.accent) || ACCENTS[0];
   function applyAccent() {
@@ -378,9 +379,7 @@
   /* ====================================================================== HOME
    * A greeting with the time, the core, and the widgets you chose — all changed live in «Персонализация». */
   const QUICK = ["Что ты умеешь?", "Какой план на сегодня?", "Узнай курс доллара", "Включи режим работы", "Что на экране?", "Покажи историю буфера"];
-  const LAYOUTS = [["left", "Ядро слева"], ["right", "Ядро справа"], ["center", "По центру"], ["focus", "Только ядро"], ["tiles", "Плитки"]];
   const SHAPES = [["auto", "По цвету"], ["rings", "Кольца"], ["dots", "Точки"], ["grid", "Сетка"], ["shield", "Щит"], ["orbits", "Орбиты"]];
-  const SIZES = [["s", "S"], ["m", "M"], ["l", "L"]];
   const LAZY = { cal: null, calAt: 0, notes: null, notesAt: 0, games: null, gamesAt: 0 };
   async function lazy(key, url, pick, ttl = 300000) {
     if (Date.now() - LAZY[key + "At"] < ttl) return;
@@ -443,46 +442,69 @@
     clock: { title: "Часы", icon: "clock", html: () => { const d = new Date(); return `<div class="clock-big">${d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</div><div class="muted" style="text-align:center">${d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" })}</div>`; } },
   };
   P.clock = "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2";
-  const DEFAULT_WIDGETS = [["vitals", "l"], ["today", "m"], ["weather", "m"], ["groq", "m"], ["quick", "m"]];
-  function widgets() {
-    if (!Array.isArray(PREFS.widgets)) PREFS.widgets = (PREFS.home || DEFAULT_WIDGETS.map(([k]) => k)).map((id) => ({ id, size: (DEFAULT_WIDGETS.find((x) => x[0] === id) || [0, "m"])[1] }));
-    return PREFS.widgets.filter((w) => HOME_CARDS[w.id]);
-  }
   function greet() {
     const h = new Date().getHours(), name = S.state?.settings?.assistant?.user_name || "";
     const part = h < 5 ? "Доброй ночи" : h < 12 ? "Доброе утро" : h < 18 ? "Добрый день" : "Добрый вечер";
     return `${part}${name ? ", " + name : ""}`;
   }
-  function heroHtml() {
-    const d = new Date(), w = S.hud?.weather, tasks = (S.state?.tasks || []).filter((t) => !t.done).length, q = S.groq?.limits;
-    return `<section class="hero"><div><div class="hero-hi">${esc(greet())}</div><div class="hero-time">${d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}<span>${esc(d.toLocaleDateString("ru-RU", { weekday: "long", day: "numeric", month: "long" }))}</span></div></div>
-      <div class="hero-chips">${w && w.temp != null ? `<span class="hchip">${(JV.WX || {})[w.icon] || ""} ${num(w.temp)}° ${esc(w.city || "")}</span>` : ""}<span class="hchip">${svg("check")} ${tasks} ${plural(tasks, "дело", "дела", "дел")}</span>
-        ${S.game ? `<span class="hchip a">${svg("game")} игра</span>` : ""}${q && q["remaining-requests"] ? `<span class="hchip">${svg("bolt")} Groq ${num(q["remaining-requests"])}</span>` : ""}
-        <button class="btn pri" id="studioBtn">${svg("star")}Персонализация</button></div></section>`;
+  /* ---------- the home screen: only Jarvis (the sphere) in the middle; widgets are panels around it, placed in «Персонализация» ---------- */
+  const HUD_PRESETS = [
+    ["solo", "Только Джарвис", { l: 0, r: 0, b: 0 }],
+    ["corners", "По углам", { l: 2, r: 2, b: 0 }],
+    ["hud", "HUD по бокам", { l: 3, r: 3, b: 0 }],
+    ["ring", "Кольцо", { l: 3, r: 3, b: 2 }],
+    ["dock", "Панель снизу", { l: 0, r: 0, b: 4 }],
+    ["left", "Слева", { l: 3, r: 0, b: 0 }],
+    ["right", "Справа", { l: 0, r: 3, b: 0 }],
+  ];
+  const SLOT_NAMES = { l: "Слева", r: "Справа", b: "Снизу" };
+  const SLOT_DEFAULTS = { l: ["vitals", "today", "weather"], r: ["groq", "net", "quick"], b: ["clock", "weather", "vitals", "media"] };
+  const PANELS = [["glass", "Стекло"], ["hud", "HUD-рамка"], ["flat", "Плотные"]];
+  const BGS = [["hud", "HUD-сетка"], ["aurora", "Сияние"], ["clean", "Чистый"]];
+  const CORE_SIZES = [["s", "S"], ["m", "M"], ["l", "L"], ["xl", "XL"]];
+  const presetOf = () => HUD_PRESETS.find((p) => p[0] === PREFS.hud) || HUD_PRESETS[0];
+  /** The widget in every slot of the chosen preset; empty slots get a sensible default once, and the user's own choice (even «пусто» = "") is kept. */
+  function slotsOf() {
+    const n = presetOf()[2], S2 = (PREFS.slots = PREFS.slots || {});
+    const out = {};
+    for (const side of ["l", "r", "b"]) {
+      const arr = (S2[side] = Array.isArray(S2[side]) ? S2[side] : []);
+      for (let i = 0; i < n[side]; i++) if (arr[i] === undefined) arr[i] = SLOT_DEFAULTS[side][i] || "";
+      out[side] = arr.slice(0, n[side]).map((id) => (HOME_CARDS[id] ? id : ""));
+    }
+    return out;
+  }
+  function panelHtml(id) {
+    const c = HOME_CARDS[id];
+    return c ? `<section class="hp"><div class="hp-h">${svg(c.icon)}<span>${esc(c.title)}</span></div><div class="hp-b" data-hc="${id}">${c.html()}</div></section>` : "";
   }
   function paintWidgets() {
-    const g = $("#wgrid"); if (!g) return;
-    g.innerHTML = widgets().map((w) => { const c = HOME_CARDS[w.id]; return card(c.title, c.icon, `<div data-hc="${w.id}">${c.html()}</div>`, "", `w sz-${w.size}`); }).join("") || empty("Виджетов нет", "Добавьте их в «Персонализации»");
+    const sl = slotsOf();
+    for (const side of ["l", "r", "b"]) { const box = $(`#hz-${side}`); if (box) box.innerHTML = sl[side].map(panelHtml).join(""); }
   }
   function lastExchange() {
     const me = [...S.log].reverse().find((m) => m.who === "me"), jv = [...S.log].reverse().find((m) => m.who === "jv");
     return { me, jv };
   }
   function renderHome(el) {
-    const { me, jv } = lastExchange(), L = PREFS.layout || "left";
-    el.innerHTML = `${heroHtml()}<div class="home lay-${L} core-${PREFS.coreSize || "m"}">
-      <section class="card core-card" ${L === "tiles" ? 'style="display:none"' : ""}>
-        <div class="core-wrap ${PREFS.core === "neural" ? "neural" : ""}" id="coreWrap"></div>
-        <div class="core-state" id="coreState">${esc(stateText())}</div>
-        <div class="heard" id="heard">${me ? "Вы: " + esc(me.text) : "Скажите «Джарвис» или напишите ниже"}</div>
-        <div class="said" id="said">${jv ? esc(jv.text) + (jv.secs != null ? `<span class="secs">${secsTxt(jv.secs)}</span>` : "") : ""}</div>
-        <form class="ask" id="askForm"><input id="askIn" type="text" placeholder="Напишите Джарвису…" aria-label="Команда" autocomplete="off"><button class="btn pri" type="submit">${svg("send")}</button></form>
-        <div class="quick">${QUICK.map((q) => `<button class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>
-      </section>
-      <div class="wgrid" id="wgrid" ${L === "focus" ? 'style="display:none"' : ""}></div>
+    const { me, jv } = lastExchange(), n = presetOf()[2];
+    el.innerHTML = `<div class="hz pre-${presetOf()[0]} ${n.b ? "hasb" : ""} pn-${PREFS.panel || "glass"} bg-${PREFS.bgfx || "hud"} cs-${PREFS.coreSize || "l"} ${PREFS.bar === false ? "nobar" : ""}">
+      <div class="hz-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="hz-core"><div class="core-wrap ${PREFS.core === "neural" ? "neural" : ""}" id="coreWrap"></div></div>
+      <div class="hz-ui">
+        <div class="hz-side l" id="hz-l"></div><div class="hz-side r" id="hz-r"></div>
+        <div class="hz-b n${n.b}" id="hz-b"></div>
+        <div class="hz-bar">
+          <div class="core-state" id="coreState">${esc(stateText())}</div>
+          <div class="heard" id="heard">${me ? "Вы: " + esc(me.text) : ""}</div>
+          <div class="said" id="said">${jv ? esc(jv.text) + (jv.secs != null ? `<span class="secs">${secsTxt(jv.secs)}</span>` : "") : ""}</div>
+          <form class="ask" id="askForm"><input id="askIn" type="text" placeholder="Напишите Джарвису…" aria-label="Команда" autocomplete="off"><button class="btn pri" type="submit" aria-label="Отправить">${svg("send")}</button></form>
+        </div>
+      </div>
+      <button class="btn icon ghost hz-tune" id="studioBtn" title="Персонализация: виджеты, фон, ядро" aria-label="Персонализация">${svg("star")}</button>
     </div>`;
     paintWidgets();
-    if (L !== "tiles") $("#coreWrap").appendChild(coreCanvas());
+    $("#coreWrap").appendChild(coreCanvas());
     $("#askForm").onsubmit = (e) => { e.preventDefault(); const v = $("#askIn").value; $("#askIn").value = ""; sendText(v); };
     $("#studioBtn").onclick = openStudio;
     el.onclick = async (e) => {
@@ -493,11 +515,10 @@
       const d = e.target.closest("[data-done]"); if (d) { d.classList.add("on"); await api(`/api/tasks/${d.dataset.done}`, "PATCH", { done: true }).catch((er) => toast(er.message)); pollSlow(); }
     };
   }
-  tab({ id: "home", title: "Главная", sub: "Ядро, состояние и главное на сегодня", icon: "home", render: renderHome,
+  tab({ id: "home", title: "Главная", sub: "Джарвис: что он слышит, использует и отвечает", icon: "home", render: renderHome,
     onHud() {
       remember();
-      widgets().forEach((w) => { const b = $(`[data-hc="${w.id}"]`); if (b && !["quick", "media"].includes(w.id)) b.innerHTML = HOME_CARDS[w.id].html(); });
-      const h = $(".hero"); if (h && !document.activeElement?.closest(".hero")) { const x = document.createElement("div"); x.innerHTML = heroHtml(); h.replaceWith(x.firstElementChild); $("#studioBtn").onclick = openStudio; }
+      $$("[data-hc]").forEach((b) => { const id = b.dataset.hc; if (HOME_CARDS[id] && !["quick", "media"].includes(id)) b.innerHTML = HOME_CARDS[id].html(); });
     },
     onMsg() {
       const { me, jv } = lastExchange(), h = $("#heard"), s = $("#said");
@@ -507,20 +528,25 @@
     onData() { this.onHud(); },
   });
 
-  /* ---------- «Персонализация»: layout, the core, the widgets, the background — all live ---------- */
+  /* ---------- «Персонализация»: the layout of the widgets around Jarvis, the core, the panels, the background — all live ---------- */
+  const miniHud = (n) => `<i class="mh"><b class="c"></b>${["l", "r"].map((s) => `<span class="${s}">${"<s></s>".repeat(n[s])}</span>`).join("")}<em>${"<s></s>".repeat(n.b)}</em></i>`;
   function studioHtml() {
-    const list = widgets(), on = new Set(list.map((w) => w.id)), shape = PREFS.shape || "auto";
+    const sl = slotsOf(), shape = PREFS.shape || "auto", cur = presetOf()[0];
+    const pick = (side, i) => `<label class="slot-row"><span>${SLOT_NAMES[side]} ${sl[side].length > 1 ? i + 1 : ""}</span><select data-slot="${side}:${i}" aria-label="${SLOT_NAMES[side]} ${i + 1}"><option value="">— пусто —</option>${Object.entries(HOME_CARDS).map(([k, c]) => `<option value="${k}" ${sl[side][i] === k ? "selected" : ""}>${esc(c.title)}</option>`).join("")}</select></label>`;
+    const slotRows = ["l", "r", "b"].map((s) => sl[s].map((_, i) => pick(s, i)).join("")).join("");
     return `<div class="studio-h"><b>Персонализация</b><button class="btn icon ghost" id="stClose" aria-label="Закрыть">${svg("x")}</button></div>
-      <div class="st-sec"><div class="section-t">Раскладка</div><div class="lay-pick">${LAYOUTS.map(([k, n]) => `<button class="lay-opt ${(PREFS.layout || "left") === k ? "on" : ""}" data-lay="${k}"><i class="mini mini-${k}"><b></b><s></s><s></s></i>${esc(n)}</button>`).join("")}</div></div>
+      <div class="st-sec"><div class="section-t">Где стоят виджеты вокруг Джарвиса</div><div class="lay-pick">${HUD_PRESETS.map(([k, n, c]) => `<button class="lay-opt ${cur === k ? "on" : ""}" data-hud="${k}">${miniHud(c)}${esc(n)}</button>`).join("")}</div></div>
+      <div class="st-sec"><div class="section-t">Что в каждом месте</div>${slotRows || `<p class="note">Сейчас на главной только Джарвис. Выберите расстановку выше, и здесь появятся места для виджетов.</p>`}</div>
       <div class="st-sec"><div class="section-t">Ядро</div>
         ${set("Вид", "", seg([["neural", "Нейро-сфера"], ["globe", "Глобус"], ["sphere", "Шар"]], PREFS.core || "neural", "data-core"))}
-        ${set("Фигура вокруг", "", `<select id="stShape" aria-label="Фигура">${SHAPES.map(([k, n]) => `<option value="${k}" ${shape === k ? "selected" : ""}>${n}</option>`).join("")}</select>`)}
-        ${set("Размер", "", seg(SIZES, PREFS.coreSize || "m", "data-csize"))}
+        ${set("Размер", "", seg(CORE_SIZES, PREFS.coreSize || "l", "data-csize"))}
+        ${PREFS.core === "neural" ? "" : set("Фигура вокруг", "", `<select id="stShape" aria-label="Фигура">${SHAPES.map(([k, n]) => `<option value="${k}" ${shape === k ? "selected" : ""}>${n}</option>`).join("")}</select>`)}
         <div class="swatches" style="margin-top:6px">${ACCENTS.map((a) => `<button class="swatch" data-acc="${a.id}" style="background:${a.a}" aria-pressed="${PREFS.accent === a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}"></button>`).join("")}</div></div>
-      <div class="st-sec"><div class="section-t">Виджеты на главной</div>
-        <div class="rows">${list.map((w, i) => `<div class="row"><span class="grow">${svg(HOME_CARDS[w.id].icon)} ${esc(HOME_CARDS[w.id].title)}</span>${seg(SIZES, w.size, `data-ws="${w.id}" data-wsz`)}<button class="btn sm icon ghost" data-up="${i}" aria-label="Выше" ${i ? "" : "disabled"}>${svg("up")}</button><button class="btn sm icon ghost" data-down="${i}" aria-label="Ниже" ${i < list.length - 1 ? "" : "disabled"}>${svg("down")}</button><button class="btn sm icon ghost" data-wdel="${w.id}" aria-label="Убрать">${svg("x")}</button></div>`).join("")}</div>
-        <div class="section-t" style="margin-top:14px">Добавить</div><div class="chips">${Object.entries(HOME_CARDS).filter(([k]) => !on.has(k)).map(([k, c]) => `<button class="chip" data-wadd="${k}">${svg("plus")}${esc(c.title)}</button>`).join("") || `<span class="faint small">Добавлены все</span>`}</div></div>
-      <div class="st-sec"><div class="section-t">Фон</div>${set("Эффект", "", seg([["", "Нет"], ["snow", "Снег"], ["stars", "Звёзды"]], S.plus?.fx || "", "data-fx"))}
+      <div class="st-sec"><div class="section-t">Вид панелей и фон</div>
+        ${set("Панели", "", seg(PANELS, PREFS.panel || "glass", "data-panel"))}
+        ${set("Фон", "", seg(BGS, PREFS.bgfx || "hud", "data-bgfx"))}
+        ${set("Строка ввода внизу", "", seg([["1", "Есть"], ["0", "Нет"]], PREFS.bar === false ? "0" : "1", "data-bar"))}
+        ${set("Эффект", "", seg([["", "Нет"], ["snow", "Снег"], ["stars", "Звёзды"]], S.plus?.fx || "", "data-fx"))}
         <p class="note">Картинка или видео на фон, прозрачность окна — в Настройках → «Внешний вид».</p></div>
       <div class="st-sec"><button class="btn ghost" id="stReset">${svg("refresh")}Вернуть как было</button></div>`;
   }
@@ -529,31 +555,32 @@
     if (!d) { d = document.createElement("aside"); d.id = "studio"; d.className = "studio"; d.setAttribute("aria-label", "Персонализация"); document.body.appendChild(d); d.addEventListener("click", studioClick); d.addEventListener("change", studioChange); }
     d.innerHTML = studioHtml(); d.hidden = false; requestAnimationFrame(() => d.classList.add("on"));
   }
-  function applyStudio() {
+  function applyStudio(core = true) {
     savePrefs(); applyAccent();
-    if (current === "home") renderHome($("#view"));
-    const d = $("#studio"); if (d && !d.hidden) d.innerHTML = studioHtml();
+    if (current === "home") { if (core) renderHome($("#view")); else paintWidgets(); }
+    const d = $("#studio"); if (d && !d.hidden) { const y = d.scrollTop; d.innerHTML = studioHtml(); d.scrollTop = y; }
   }
   async function studioClick(e) {
     const t = (sel) => e.target.closest(sel);
     if (t("#stClose")) { const d = $("#studio"); d.classList.remove("on"); setTimeout(() => { d.hidden = true; }, 200); return; }
-    const W = widgets();
     let b;
-    if ((b = t("[data-lay]"))) PREFS.layout = b.dataset.lay;
+    if ((b = t("[data-hud]"))) PREFS.hud = b.dataset.hud;
     else if ((b = t("[data-core]"))) PREFS.core = b.dataset.core;
     else if ((b = t("[data-csize]"))) PREFS.coreSize = b.dataset.csize;
+    else if ((b = t("[data-panel]"))) PREFS.panel = b.dataset.panel;
+    else if ((b = t("[data-bgfx]"))) PREFS.bgfx = b.dataset.bgfx;
+    else if ((b = t("[data-bar]"))) PREFS.bar = b.dataset.bar === "1";
     else if ((b = t("[data-acc]"))) { PREFS.accent = b.dataset.acc; setting("ui", "accent", accent().a).catch(() => {}); }
-    else if ((b = t("[data-wsz]"))) { const w = W.find((x) => x.id === b.dataset.ws); if (w) w.size = b.dataset.wsz; }
-    else if ((b = t("[data-up]"))) { const i = +b.dataset.up; [W[i - 1], W[i]] = [W[i], W[i - 1]]; PREFS.widgets = W; }
-    else if ((b = t("[data-down]"))) { const i = +b.dataset.down; [W[i + 1], W[i]] = [W[i], W[i + 1]]; PREFS.widgets = W; }
-    else if ((b = t("[data-wdel]"))) PREFS.widgets = W.filter((x) => x.id !== b.dataset.wdel);
-    else if ((b = t("[data-wadd]"))) PREFS.widgets = [...W, { id: b.dataset.wadd, size: "m" }];
     else if ((b = t("[data-fx]"))) { const r = await api("/api/ui/look", "POST", { fx: b.dataset.fx }).catch(() => null); if (r) { S.plus = { ...(S.plus || {}), ...r }; applyFx(r.fx); } }
-    else if (t("#stReset")) { if (!(await ask({ title: "Вернуть вид как было?", yes: "Вернуть" }))) return; Object.assign(PREFS, { layout: "left", core: "globe", shape: "auto", coreSize: "m", accent: "cyan" }); PREFS.widgets = DEFAULT_WIDGETS.map(([id, size]) => ({ id, size })); }
+    else if (t("#stReset")) { if (!(await ask({ title: "Вернуть вид как было?", yes: "Вернуть" }))) return; Object.assign(PREFS, { hud: "solo", slots: null, core: "neural", shape: "auto", coreSize: "l", panel: "glass", bgfx: "hud", bar: true, accent: "cyan" }); }
     else return;
     applyStudio();
   }
-  function studioChange(e) { if (e.target.id === "stShape") { PREFS.shape = e.target.value; applyStudio(); } }
+  function studioChange(e) {
+    if (e.target.id === "stShape") { PREFS.shape = e.target.value; applyStudio(); return; }
+    const s = e.target.dataset && e.target.dataset.slot;
+    if (s) { const [side, i] = s.split(":"); (PREFS.slots[side] = PREFS.slots[side] || [])[+i] = e.target.value; applyStudio(false); }
+  }
 
   /* ---------- the neural sphere: web/jarvis_neural_core.html inside the window (an iframe), fed with what Jarvis really does ---------- */
   const NEURAL = { frame: null, ready: false, timer: 0, levelAt: 0 };

@@ -47,13 +47,13 @@ def test_the_talk_explains_itself_in_three_languages():
 
 
 def test_the_home_screen_can_be_personalised():
-    check("five layouts", all(f'["{k}",' in JS for k in ("left", "right", "center", "focus", "tiles")))
+    check("seven layouts around the sphere", all(f'["{k}",' in JS for k in ("solo", "corners", "hud", "ring", "dock", "left", "right")))
     check("the shape around the core apart from the colour", 'PREFS.shape && PREFS.shape !== "auto" ? PREFS.shape : a.shape' in JS)
-    check("three core sizes", '.home.core-s .core-wrap' in (ROOT / "web" / "jv.css").read_text(encoding="utf-8"))
-    check("widgets: add, remove, reorder, size", all(x in JS for x in ("data-wadd", "data-wdel", "data-up", "data-down", "data-wsz")))
+    check("four core sizes", '.hz.cs-s' in (ROOT / "web" / "jv.css").read_text(encoding="utf-8"))
+    check("widgets: any widget in any place around Jarvis, or none", all(x in JS for x in ('data-slot="', "slotsOf", "— пусто —")))
     cards = re.findall(r"^    (\w+): \{ title: ", JS, re.M)
     check(f"at least 12 widgets ({len(cards)})", len(cards) >= 12)
-    check("a greeting with the time on the home screen", "function heroHtml()" in JS and "Доброе утро" in JS)
+    check("the home shows only Jarvis, no greeting hero", "heroHtml" not in JS)
 
 
 def test_chats_open_in_any_messenger():

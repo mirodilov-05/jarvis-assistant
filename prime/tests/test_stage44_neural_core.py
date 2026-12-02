@@ -64,7 +64,16 @@ def test_the_window_shows_it_inside_itself():
     check("what Jarvis says and the voice level go to the sphere", 'neuralPost({ jv: "say"' in JS and "neuralLevel(ev.v)" in JS)
     check("the core can be switched in the studio", '["neural", "Нейро-сфера"]' in JS)
     check("no separate web button or endpoint is used", "btnNeural" not in JS and "/api/neural/open" not in JS)
-    check("the frame blends with the card", ".neural-frame" in CSS and "mask-image" in CSS)
+    check("the sphere's frame never shows as a square: pure black page, background drawn over it", "new THREE.Color(EMBED ? 0x000000" in PAGE and ".hz-bg { z-index: 2; mix-blend-mode: screen; }" in CSS)
+
+
+def test_the_home_is_only_jarvis_with_widgets_around_him():
+    check("no hero, no card grid: the home is the stage", "heroHtml" not in JS and "wgrid" not in JS and 'class="hz ' in JS)
+    check("seven layouts of widgets around the sphere", all(f'["{k}"' in JS for k in ("solo", "corners", "hud", "ring", "dock", "left", "right")))
+    check("the default is only Jarvis", 'PREFS.hud = "solo"' in JS)
+    check("every place has its own widget picker", 'data-slot="' in JS and "studioChange" in JS and "PREFS.slots" in JS)
+    check("panel looks and backgrounds can be chosen", all(x in JS for x in ("data-panel", "data-bgfx", "data-bar", "data-csize")) and "pn-hud" in CSS and "bg-aurora" in CSS)
+    check("the sphere carries Jarvis's real names", all(x in PAGE for x in ("Groq · LLM", "Выбрать навык", "Озвучить", "Поиск по памяти")))
 
 
 if __name__ == "__main__":

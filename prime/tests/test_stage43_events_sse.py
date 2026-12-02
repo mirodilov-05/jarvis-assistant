@@ -38,8 +38,7 @@ async def _start_server(port):
     from prime.core.orchestrator import Orchestrator, Registry, Tool
     from prime.core.security_guard import Guard, Level
 
-    db = TMP / "sse_stage43.db"
-    db.unlink(missing_ok=True)
+    db = TMP / f"sse_stage43_{port}.db"     # one file per test: on Windows the previous test may still hold its database open
     bus = EventBus()
     mem = Memory(db)
     reg = Registry()

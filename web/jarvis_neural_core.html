@@ -1,0 +1,2689 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>J.A.R.V.I.S. // NEURAL CORE</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background-color: #000104;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            color: #e2e8f0;
+            user-select: none;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .font-mono-code {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 1;
+        }
+
+        /* Subtle optical cinema vignette */
+        .cinema-vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 3;
+            background: radial-gradient(circle at 50% 46%, rgba(0, 1, 4, 0) 46%, rgba(0, 1, 4, 0.44) 84%, rgba(0, 1, 4, 0.86) 100%);
+        }
+
+        /* Architectural 45-deg SVG Leader Lines Layer */
+        #callout-svg {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 9;
+        }
+
+        /* Floating 3D Callout Cards Layer */
+        #callout-layer {
+            position: fixed;
+            inset: 0;
+            width: 100vw;
+            height: 100vh;
+            pointer-events: none;
+            z-index: 10;
+            overflow: hidden;
+        }
+
+        .cad-card {
+            position: absolute;
+            background: rgba(5, 9, 18, 0.80);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-left: 2px solid #ffb347;
+            border-radius: 7px;
+            padding: 6px 10px;
+            white-space: nowrap;
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+            transition: opacity 0.3s ease;
+            pointer-events: none;
+        }
+
+        .cad-card.type-lib {
+            border-left-color: #38bdf8;
+        }
+
+        .cad-card.type-core {
+            border-left-color: #fff3d6;
+        }
+
+        /* Hover Inspector Tooltip */
+        #hover-tooltip {
+            position: fixed;
+            z-index: 25;
+            pointer-events: none;
+            opacity: 0;
+            transform: translate(16px, -50%) scale(0.96);
+            transition: opacity 0.15s ease, transform 0.15s ease;
+            background: rgba(5, 9, 18, 0.90);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.84), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+            border-radius: 10px;
+            padding: 9px 12px;
+            max-width: 330px;
+        }
+
+        #hover-tooltip.visible {
+            opacity: 1;
+            transform: translate(16px, -50%) scale(1);
+        }
+
+        /* VisionOS Dark-Glass Surface */
+        .dark-glass {
+            background: rgba(6, 10, 20, 0.74);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 16px 44px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+
+        .preset-chip {
+            background: rgba(6, 10, 20, 0.70);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.2s ease;
+        }
+
+        .preset-chip:hover {
+            background: rgba(14, 24, 46, 0.86);
+            border-color: rgba(255, 179, 71, 0.48);
+            color: #fff3d6;
+        }
+
+        .submit-btn {
+            background: rgba(255, 179, 71, 0.15);
+            border: 1px solid rgba(255, 179, 71, 0.38);
+            color: #ffe4b5;
+            transition: all 0.2s ease;
+        }
+
+        .submit-btn:hover {
+            background: rgba(255, 179, 71, 0.28);
+            border-color: rgba(255, 205, 120, 0.72);
+            color: #ffffff;
+        }
+
+        .icon-btn {
+            background: rgba(6, 10, 20, 0.74);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            transition: all 0.2s ease;
+        }
+
+        .icon-btn:hover {
+            border-color: rgba(56, 189, 248, 0.48);
+            color: #f8fafc;
+        }
+
+        .icon-btn.active {
+            border-color: rgba(255, 179, 71, 0.62);
+            color: #ffb347;
+            background: rgba(255, 179, 71, 0.12);
+        }
+
+        /* Python syntax highlighting */
+        .syn-kw  { color: #7dd3fc; }
+        .syn-fn  { color: #ffd080; }
+        .syn-str { color: #86efac; }
+        .syn-num { color: #fda4af; }
+        .syn-cm  { color: #64748b; }
+
+        /* Cinema Mode transitions */
+        .ui-element {
+            transition: opacity 0.35s ease, transform 0.35s ease;
+        }
+
+        body.cinema-mode .ui-element {
+            opacity: 0 !important;
+            pointer-events: none !important;
+        }
+
+        body.cinema-mode #callout-svg,
+        body.cinema-mode #callout-layer {
+            opacity: 0 !important;
+        }
+    </style>
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+    <!-- WebGL Viewport -->
+    <div id="canvas-container"></div>
+    <div class="cinema-vignette"></div>
+
+    <!-- 45-Degree Architectural SVG Leader Lines & Cards -->
+    <svg id="callout-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+    <div id="callout-layer"></div>
+
+    <!-- Top-Left Minimal Wordmark & Live Status -->
+    <header class="ui-element fixed top-5 left-6 z-20 flex items-center gap-3 pointer-events-none">
+        <div class="flex items-center gap-2.5">
+            <span id="top-status-dot" class="w-1.5 h-1.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] transition-all duration-300"></span>
+            <span class="font-mono-code text-[11px] tracking-[0.22em] text-slate-200/95 font-medium">J.A.R.V.I.S. // NEURAL CORE</span>
+        </div>
+        <span class="text-slate-600 text-[10px]">|</span>
+        <span id="top-status-text" class="font-mono-code text-[10px] tracking-[0.16em] text-sky-400/90">ОЖИДАНИЕ</span>
+        <span class="text-slate-600 text-[10px]">|</span>
+        <span id="live-badge" title="ДЕМО: сфера играет сценарии. LIVE: сфера показывает настоящую работу ядра Джарвиса" class="font-mono-code text-[10px] tracking-[0.16em] text-slate-500">ДЕМО</span>
+    </header>
+
+    <!-- Top-Right Live Glass Telemetry Pill + WebAudio Synth Toggle -->
+    <div class="ui-element fixed top-4 right-5 z-20 flex items-center gap-2">
+        <div class="dark-glass rounded-full px-3.5 py-1.5 hidden sm:flex items-center gap-3 font-mono-code text-[10px] tracking-[0.1em] text-slate-300">
+            <span>УЗЛЫ: <strong class="text-slate-100 font-medium">886</strong></span>
+            <span class="text-slate-600">|</span>
+            <span>АКТИВНЫХ: <strong id="tel-active" class="text-amber-300 font-medium">1</strong></span>
+            <span class="text-slate-600">|</span>
+            <span>ЗАДЕРЖКА: <strong id="tel-latency" class="text-sky-300 font-medium">12 мс</strong></span>
+        </div>
+
+        <button id="btn-audio" type="button" title="Звук синапсов (WebAudio)" class="icon-btn w-8 h-8 rounded-full flex items-center justify-center text-slate-400 cursor-pointer">
+            <svg id="audio-off" class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+            </svg>
+            <svg id="audio-on" class="w-3.5 h-3.5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+            </svg>
+        </button>
+    </div>
+
+    <!-- Hover Inspector Tooltip -->
+    <div id="hover-tooltip">
+        <div class="flex items-center justify-between gap-3 mb-1.5">
+            <div class="flex items-center gap-1.5">
+                <span id="tt-badge" class="text-[9px] font-mono-code font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300">FN</span>
+                <span id="tt-name" class="text-xs font-mono-code font-medium text-white">pandas.calc_growth()</span>
+            </div>
+            <span id="tt-status" class="text-[9px] font-mono-code text-sky-400">ГОТОВ</span>
+        </div>
+        <div id="tt-code" class="text-[11px] font-mono-code text-slate-200 leading-snug bg-black/45 px-2 py-1.5 rounded border border-white/5"></div>
+        <div class="mt-1.5 flex items-center justify-between text-[10px] text-slate-400">
+            <span id="tt-module">Модуль: pandas</span>
+            <span class="text-amber-300/85">Клик — каскад импульсов</span>
+        </div>
+    </div>
+
+    <!-- Bottom-Center Slim Dark-Glass Command Dock -->
+    <div id="command-dock" class="ui-element fixed bottom-5 left-1/2 -translate-x-1/2 z-20 w-[92vw] max-w-2xl flex flex-col items-center gap-2">
+
+        <!-- Compact Response Strip -->
+        <div id="response-strip" class="w-full dark-glass rounded-xl px-3.5 py-2.5 opacity-0 pointer-events-none translate-y-2 transition-all duration-300">
+            <div class="flex items-start gap-2.5">
+                <span class="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#ffb347] shrink-0"></span>
+                <div class="flex-1 min-w-0">
+                    <p id="response-text" class="text-xs text-slate-200 leading-relaxed"></p>
+                    <div id="response-badges" class="mt-2 flex flex-wrap items-center gap-1.5"></div>
+                </div>
+                <button id="response-close" type="button" class="text-slate-500 hover:text-slate-200 p-1 cursor-pointer transition-colors" title="Закрыть">
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 4 Preset Chips -->
+        <div class="flex flex-wrap justify-center gap-1.5">
+            <button type="button" class="quick-chip preset-chip px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 cursor-pointer" data-cmd="Анализ продаж Q4">
+                Анализ продаж Q4
+            </button>
+            <button type="button" class="quick-chip preset-chip px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 cursor-pointer" data-cmd="Поиск в сети">
+                Поиск в сети
+            </button>
+            <button type="button" class="quick-chip preset-chip px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 cursor-pointer" data-cmd="Прогноз трендов">
+                Прогноз трендов
+            </button>
+            <button type="button" class="quick-chip preset-chip px-3 py-1 rounded-full text-[11px] font-medium text-slate-300 cursor-pointer" data-cmd="Диагностика">
+                Диагностика
+            </button>
+        </div>
+
+        <!-- Input Bar -->
+        <form id="cmd-form" class="w-full dark-glass rounded-xl p-1.5 pl-3.5 flex items-center gap-2">
+            <span id="dock-led" class="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 transition-all duration-300"></span>
+            <input
+                id="cmd-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Введите команду для J.A.R.V.I.S...."
+                class="flex-1 bg-transparent border-none outline-none text-[13px] text-slate-100 placeholder-slate-500"
+            />
+            <button
+                type="submit"
+                class="submit-btn px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer shrink-0"
+            >
+                Запустить
+            </button>
+        </form>
+    </div>
+
+    <!-- Bottom-Right 4 Minimal Icon Controls: X-RAY, Pause, Reset, Cinema -->
+    <div class="fixed bottom-5 right-5 z-30 flex items-center gap-2">
+        <button id="btn-xray" type="button" title="Режим X-RAY (фокус на активных путях)" class="ui-element icon-btn h-9 px-2.5 rounded-lg flex items-center justify-center font-mono-code text-[10px] tracking-[0.12em] text-slate-400 cursor-pointer">
+            X-RAY
+        </button>
+
+        <button id="btn-pause" type="button" title="Пауза / продолжить вращение" class="ui-element icon-btn w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 cursor-pointer">
+            <svg id="icon-pause" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10 6v12M14 6v12" />
+            </svg>
+            <svg id="icon-play" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 5v14l11-7z" />
+            </svg>
+        </button>
+
+        <button id="btn-reset" type="button" title="Сброс камеры" class="ui-element icon-btn w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 cursor-pointer">
+            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M4 9a8 8 0 0114.9-2M20 15a8 8 0 01-14.9 2" />
+            </svg>
+        </button>
+
+        <button id="btn-cinema" type="button" title="Кино-режим / скрыть UI" class="icon-btn w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 cursor-pointer">
+            <svg id="eye-open" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                <circle cx="12" cy="12" r="3" />
+            </svg>
+            <svg id="eye-closed" class="w-4 h-4 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
+            </svg>
+        </button>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+        import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+        import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+        import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+        /**
+         * ============================================================================
+         * J.A.R.V.I.S. // NEURAL CORE — QUANTUM CORTEX EDITION
+         * Territory Studio / VisionOS / Stark Industries Cinema-Grade 3D Architecture
+         * Calibrated ACESFilmic (0.92) + Strict High-Threshold Bloom (0.82)
+         * ============================================================================
+         */
+
+        const SPHERE_RADIUS = 2.65;
+        const FLOOR_Y = -4.5;
+        const BG_INNER_COUNT = 720;
+        const BG_OUTER_COUNT = 130; // Total 850 background neurons + 36 hero = 886 nodes
+        const BG_MICRO_PULSE_COUNT = 120;
+        const MAX_COMETS = 48;
+        const COMET_TRAIL = 12;
+        const CURVE_SEGS = 32;
+        const DEFAULT_CAM_POS = new THREE.Vector3(0, 0.72, 9.6);
+        const DEFAULT_TARGET = new THREE.Vector3(0, -0.1, 0);
+
+        // 1. AI ARCHITECTURE: 1 Core + 9 Libraries + 26 Functions = 36 Interactive Nodes
+        const LIBRARIES = [
+            { id: 'lib_openai',     name: 'openai',     code: 'client = OpenAI(model="gpt-4o")',           ms: 14 },
+            { id: 'lib_langchain',  name: 'langchain',  code: 'agent = create_tool_agent(llm, tools)',      ms: 11 },
+            { id: 'lib_sqlalchemy', name: 'sqlalchemy', code: 'engine = create_engine(DB_URI)',             ms: 9  },
+            { id: 'lib_pandas',     name: 'pandas',     code: 'import pandas as pd',                        ms: 6  },
+            { id: 'lib_requests',   name: 'requests',   code: 'session = requests.Session()',               ms: 8  },
+            { id: 'lib_numpy',      name: 'numpy',      code: 'import numpy as np',                         ms: 5  },
+            { id: 'lib_matplotlib', name: 'matplotlib', code: 'import matplotlib.pyplot as plt',            ms: 12 },
+            { id: 'lib_ossys',      name: 'os_sys',     code: 'import psutil, os, platform',                ms: 4  },
+            { id: 'lib_vectordb',   name: 'vector_db',  code: 'index = VectorStore("jarvis_kb")',           ms: 10 }
+        ];
+
+        const FUNCTIONS = [
+            { id: 'fn_parse_intent',     lib: 'lib_openai',     name: 'parse_intent()',     code: 'intent = llm.parse_intent(query)',                  ms: 28 },
+            { id: 'fn_plan_steps',       lib: 'lib_openai',     name: 'plan_steps()',       code: 'dag = llm.plan_steps(intent.slots)',                ms: 34 },
+            { id: 'fn_synthesize_reply', lib: 'lib_openai',     name: 'synthesize_reply()', code: 'reply = llm.synthesize_reply(ctx)',                 ms: 42 },
+
+            { id: 'fn_route_tools',      lib: 'lib_langchain',  name: 'route_tools()',      code: 'chain = router.select_tools(intent)',               ms: 16 },
+            { id: 'fn_memory_load',      lib: 'lib_langchain',  name: 'memory_load()',      code: 'hist = memory.load_memory_variables()',             ms: 13 },
+            { id: 'fn_summarize_docs',   lib: 'lib_langchain',  name: 'summarize_docs()',   code: 'summary = chain.invoke({"docs": docs})',            ms: 39 },
+
+            { id: 'fn_connect_pool',     lib: 'lib_sqlalchemy', name: 'connect_pool()',     code: 'conn = engine.connect(pool_size=8)',                ms: 12 },
+            { id: 'fn_read_sql',         lib: 'lib_sqlalchemy', name: 'read_sql()',         code: 'df = pd.read_sql(SQL_Q4, conn)',                    ms: 24 },
+            { id: 'fn_fetch_rows',       lib: 'lib_sqlalchemy', name: 'fetch_rows()',       code: 'rows = cur.fetchall()  # 14,280 rows',              ms: 19 },
+
+            { id: 'fn_clean_df',         lib: 'lib_pandas',     name: 'clean_df()',         code: 'df = df.dropna(subset=["revenue"])',                ms: 11 },
+            { id: 'fn_calc_growth',      lib: 'lib_pandas',     name: 'calc_growth()',      code: 'growth = df.groupby("region")["rev"].pct_change()', ms: 17 },
+            { id: 'fn_pivot_metrics',    lib: 'lib_pandas',     name: 'pivot_metrics()',    code: 'tbl = df.pivot_table(index="month")',               ms: 15 },
+
+            { id: 'fn_fetch_api',        lib: 'lib_requests',   name: 'fetch_api()',        code: 'payload = session.get(API_URL, timeout=4).json()',  ms: 46 },
+            { id: 'fn_search_web',       lib: 'lib_requests',   name: 'search_web()',       code: 'pages = session.get(SEARCH_API, params=q)',         ms: 52 },
+            { id: 'fn_parse_html',       lib: 'lib_requests',   name: 'parse_html()',       code: 'text = extract_clean_text(pages.text)',             ms: 21 },
+
+            { id: 'fn_scale_matrix',     lib: 'lib_numpy',      name: 'scale_matrix()',     code: 'X = (arr - arr.mean()) / arr.std()',                ms: 7  },
+            { id: 'fn_run_forecast',     lib: 'lib_numpy',      name: 'run_forecast()',     code: 'y_pred = np.polyval(coeffs, horizon)',              ms: 18 },
+            { id: 'fn_calc_confidence',  lib: 'lib_numpy',      name: 'calc_confidence()',  code: 'ci = np.percentile(samples, [5, 95])',              ms: 9  },
+
+            { id: 'fn_plot_chart',       lib: 'lib_matplotlib', name: 'plot_chart()',       code: 'ax.plot(dates, y_pred, color="#ffb347")',           ms: 29 },
+            { id: 'fn_export_svg',       lib: 'lib_matplotlib', name: 'export_svg()',       code: 'fig.savefig("trend.svg", transparent=True)',        ms: 16 },
+
+            { id: 'fn_check_cpu',        lib: 'lib_ossys',      name: 'check_cpu()',        code: 'cpu = psutil.cpu_percent(interval=0.2)',            ms: 8  },
+            { id: 'fn_scan_memory',      lib: 'lib_ossys',      name: 'scan_memory()',      code: 'ram = psutil.virtual_memory().percent',             ms: 6  },
+            { id: 'fn_health_report',    lib: 'lib_ossys',      name: 'health_report()',    code: 'status = {"ok": True, "latency_ms": 12}',           ms: 5  },
+
+            { id: 'fn_embed_query',      lib: 'lib_vectordb',   name: 'embed_query()',      code: 'vec = embedder.encode(query, dim=1536)',            ms: 22 },
+            { id: 'fn_semantic_search',  lib: 'lib_vectordb',   name: 'semantic_search()',  code: 'hits = index.search(vec, top_k=6)',                 ms: 14 },
+            { id: 'fn_retrieve_context', lib: 'lib_vectordb',   name: 'retrieve_context()', code: 'ctx = "\\n".join(h.text for h in hits)',            ms: 10 }
+        ];
+
+        const PRESETS = {
+            'Анализ продаж Q4': {
+                chain: [
+                    'lib_openai', 'fn_parse_intent',
+                    'lib_sqlalchemy', 'fn_read_sql',
+                    'lib_pandas', 'fn_clean_df',
+                    'lib_pandas', 'fn_calc_growth',
+                    'lib_matplotlib', 'fn_plot_chart',
+                    'lib_openai', 'fn_synthesize_reply'
+                ],
+                reply: 'Анализ Q4 завершён: обработано 14 280 транзакций на $4.82M (+14.6% к Q3). Лидер роста — EU-North (+23%), график тренда сформирован.'
+            },
+            'Поиск в сети': {
+                chain: [
+                    'lib_openai', 'fn_plan_steps',
+                    'lib_requests', 'fn_search_web',
+                    'lib_requests', 'fn_parse_html',
+                    'lib_vectordb', 'fn_embed_query',
+                    'lib_langchain', 'fn_summarize_docs',
+                    'lib_openai', 'fn_synthesize_reply'
+                ],
+                reply: 'Проанализировано 18 актуальных веб-источников, ключевые факты проиндексированы в векторной памяти и сведены в аналитический отчёт.'
+            },
+            'Прогноз трендов': {
+                chain: [
+                    'lib_sqlalchemy', 'fn_fetch_rows',
+                    'lib_pandas', 'fn_pivot_metrics',
+                    'lib_numpy', 'fn_scale_matrix',
+                    'lib_numpy', 'fn_run_forecast',
+                    'lib_numpy', 'fn_calc_confidence',
+                    'lib_matplotlib', 'fn_export_svg'
+                ],
+                reply: 'Прогнозная модель рассчитана (доверительный интервал 95%). Прогнозируемый рост выручки в следующем квартале: +13.7% ($5.48M).'
+            },
+            'Диагностика': {
+                chain: [
+                    'lib_langchain', 'fn_route_tools',
+                    'lib_ossys', 'fn_check_cpu',
+                    'lib_ossys', 'fn_scan_memory',
+                    'lib_ossys', 'fn_health_report',
+                    'lib_openai', 'fn_synthesize_reply'
+                ],
+                reply: 'Диагностика завершена: все подсистемы J.A.R.V.I.S. работают штатно. CPU 18%, RAM 42%, задержка ядра 12 мс, аномалий не выявлено.'
+            }
+        };
+
+        function resolveCommand(cmd) {
+            const clean = cmd.trim();
+            if (PRESETS[clean]) return PRESETS[clean];
+
+            const lower = clean.toLowerCase();
+            const chain = ['lib_openai', 'fn_parse_intent'];
+
+            if (lower.match(/поиск|парс|сайт|сеть|интернет|новост|api|http|web|search/)) {
+                chain.push('lib_requests', 'fn_fetch_api', 'lib_langchain', 'fn_summarize_docs');
+            }
+            if (lower.match(/систем|диагност|cpu|памят|сервер|статус|health|ram/)) {
+                chain.push('lib_ossys', 'fn_check_cpu', 'lib_ossys', 'fn_health_report');
+            }
+            if (lower.match(/sql|баз|данн|продаж|отчет|отчёт|таблиц|data|sales/)) {
+                chain.push('lib_sqlalchemy', 'fn_read_sql', 'lib_pandas', 'fn_calc_growth');
+            }
+            if (lower.match(/ml|прогноз|модел|тренд|график|числ|forecast|chart/)) {
+                chain.push('lib_numpy', 'fn_run_forecast', 'lib_matplotlib', 'fn_plot_chart');
+            }
+            if (chain.length <= 2) {
+                chain.push('lib_vectordb', 'fn_semantic_search', 'lib_vectordb', 'fn_retrieve_context');
+            }
+            chain.push('lib_openai', 'fn_synthesize_reply');
+
+            return {
+                chain,
+                reply: `Команда «${clean}» выполнена: задействовано ${chain.length} узлов графа, ответ синтезирован ядром J.A.R.V.I.S.`
+            };
+        }
+
+        function highlightPython(code) {
+            const escaped = code
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            return escaped
+                .replace(/(#.*)$/g, '<span class="syn-cm">$1</span>')
+                .replace(/(".*?"|'.*?')/g, '<span class="syn-str">$1</span>')
+                .replace(/\b(import|from|as|True|False|None|for|in)\b/g, '<span class="syn-kw">$1</span>')
+                .replace(/\b([a-zA-Z_]\w*)(?=\()/g, '<span class="syn-fn">$1</span>')
+                .replace(/\b(\d+(\.\d+)?)\b/g, '<span class="syn-num">$1</span>');
+        }
+
+        // ============================================================================
+        // 2. OPTIONAL WEBAUDIO NEURAL SYNTHESIZER (MUTED BY DEFAULT)
+        // ============================================================================
+        let audioCtx = null;
+        const synthScale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66]; // C5 pentatonic-major
+
+        function playSynapseChime(type = 'fn', stepIdx = 0) {
+            if (!state.audioEnabled) return;
+            try {
+                if (!audioCtx) {
+                    const AC = window.AudioContext || window.webkitAudioContext;
+                    audioCtx = new AC();
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                const baseFreq = type === 'core'
+                    ? 392.0
+                    : (type === 'lib' ? synthScale[stepIdx % 4] : synthScale[(stepIdx % 5) + 2]);
+
+                osc.type = type === 'core' ? 'sine' : 'triangle';
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.015, now + 0.14);
+
+                gain.gain.setValueAtTime(0.0001, now);
+                gain.gain.linearRampToValueAtTime(0.032, now + 0.015);
+                gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + 0.26);
+            } catch (_) {
+                // Ignore WebAudio restrictions if blocked
+            }
+        }
+
+        function playCompletionChord() {
+            if (!state.audioEnabled) return;
+            [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+                setTimeout(() => {
+                    if (!audioCtx || !state.audioEnabled) return;
+                    const now = audioCtx.currentTime;
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.0001, now);
+                    gain.gain.linearRampToValueAtTime(0.025, now + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.58);
+                }, idx * 55);
+            });
+        }
+
+        // ============================================================================
+        // 3. GRAPH DATA & RUNTIME STATE
+        // ============================================================================
+        const heroNodes = [];
+        const heroMap = {};
+        const bgPositions = [];
+        const bgEdges = [];
+        const activeComets = [];
+        const activeAxons = [];
+        const shockRings = [];
+        const bgMicroPulses = [];
+
+        // 4 Simultaneous Sapphire/Gold Surface Shockwaves
+        const waveSlots = Array.from({ length: 4 }, () => ({
+            origin: new THREE.Vector3(0, SPHERE_RADIUS, 0),
+            radius: 10.0,
+            alpha: 0.0
+        }));
+        let waveCursor = 0;
+
+        // 18 Macro Data Conduits & 36 Sparks
+        const conduitSparks = [];
+        let conduitSparkMesh;
+
+        const state = {
+            isRunning: false,
+            isPaused: false,
+            xrayMode: false,
+            xrayLerp: 0.0,
+            cinemaMode: false,
+            audioEnabled: false,
+            energyPulse: 0.0,
+            floorAmberFlash: 0.0,
+            callouts: [],
+            timers: [],
+            hoveredIdx: -1,
+            mouseNDC: new THREE.Vector2(-99, -99),
+            mousePx: { x: 0, y: 0 },
+            pointerDown: { x: 0, y: 0 },
+            autoRotateResumeTimer: null,
+            camTween: null
+        };
+
+        let scene, camera, renderer, controls, composer, bloomPass;
+        let rootGroup, outerShellUniforms, innerGlassUniforms, bgPointsUniforms, kernelUniforms;
+        let outerShellMesh, innerShellMesh, occlusionMesh;
+        let gimbalTickRing, gimbalDashedRing, gimbalAmberRing, armillaryGroup, armillaryRing1, armillaryRing2;
+        let heroCoreMesh, heroGlintSprites = [], libReticles = [];
+        let bgPointsMesh, bgLinesMesh, bgMicroPulseMesh, microDustMesh;
+        let activePathGroup, hoverLinesMesh, cometPointsMesh;
+        let glintTex, sparkTex;
+
+        // Environment Uniforms
+        let skyDomeUniforms, floorUniforms;
+
+        const raycaster = new THREE.Raycaster();
+        const clock = new THREE.Clock();
+        const calloutSvg = document.getElementById('callout-svg');
+        const calloutLayer = document.getElementById('callout-layer');
+        const calloutCardEls = new Map();
+
+        // ============================================================================
+        // 4. PROCEDURAL TEXTURES & HELPERS
+        // ============================================================================
+        function createPinpointSparkTexture() {
+            const size = 64;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const c = size / 2;
+
+            const grad = ctx.createRadialGradient(c, c, 0, c, c, c);
+            grad.addColorStop(0.0,  'rgba(255, 255, 250, 1.0)');
+            grad.addColorStop(0.22, 'rgba(255, 210, 130, 0.88)');
+            grad.addColorStop(0.55, 'rgba(255, 140, 35, 0.26)');
+            grad.addColorStop(1.0,  'rgba(255, 100, 10, 0.0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, size, size);
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        function createOpticalGlintTexture() {
+            const size = 256;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            const c = size / 2;
+
+            const coreGrad = ctx.createRadialGradient(c, c, 0, c, c, c * 0.28);
+            coreGrad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+            coreGrad.addColorStop(0.35, 'rgba(255, 215, 140, 0.68)');
+            coreGrad.addColorStop(1.0, 'rgba(255, 150, 40, 0.0)');
+            ctx.fillStyle = coreGrad;
+            ctx.fillRect(0, 0, size, size);
+
+            ctx.save();
+            ctx.translate(c, c);
+            for (let i = 0; i < 2; i++) {
+                ctx.rotate(Math.PI / 2);
+                const len = i === 0 ? c * 0.96 : c * 0.64;
+                const g = ctx.createLinearGradient(-len, 0, len, 0);
+                g.addColorStop(0.0, 'rgba(255, 179, 71, 0.0)');
+                g.addColorStop(0.5, 'rgba(255, 250, 236, 0.98)');
+                g.addColorStop(1.0, 'rgba(255, 179, 71, 0.0)');
+                ctx.fillStyle = g;
+                ctx.fillRect(-len, -1.1, len * 2, 2.2);
+            }
+            ctx.restore();
+
+            const tex = new THREE.CanvasTexture(canvas);
+            tex.needsUpdate = true;
+            return tex;
+        }
+
+        function fibonacciSphere(i, total, radius) {
+            const phi = Math.acos(1 - 2 * (i + 0.5) / total);
+            const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+            return new THREE.Vector3(
+                radius * Math.sin(phi) * Math.cos(theta),
+                radius * Math.cos(phi),
+                radius * Math.sin(phi) * Math.sin(theta)
+            );
+        }
+
+        function buildArcCurve(pA, pB) {
+            const mid = new THREE.Vector3().addVectors(pA, pB).multiplyScalar(0.5);
+            const dist = pA.distanceTo(pB);
+            if (mid.lengthSq() > 0.001) {
+                mid.normalize().multiplyScalar(mid.length() + dist * 0.16);
+            } else {
+                mid.set(0, 0.4, 0);
+            }
+            return new THREE.QuadraticBezierCurve3(pA.clone(), mid, pB.clone());
+        }
+
+        // ============================================================================
+        // 5. BUILD PRECISION NEURAL GRAPH (36 HERO + 850 BACKGROUND + ~1,800 FILAMENTS)
+        // ============================================================================
+        function initGraphData() {
+            let idx = 0;
+
+            const core = {
+                index: idx++,
+                id: 'jarvis_core',
+                type: 'core',
+                badge: 'CORE',
+                name: 'jarvis.core',
+                libName: 'kernel',
+                code: 'jarvis_kernel.respond(user_query)',
+                ms: 4,
+                position: new THREE.Vector3(0, 0, 0),
+                activation: 0.45,
+                baseScale: 1.0,
+                neighbors: []
+            };
+            heroNodes.push(core);
+            heroMap[core.id] = core;
+
+            LIBRARIES.forEach((lib, i) => {
+                const pos = fibonacciSphere(i, LIBRARIES.length, 1.44);
+                const node = {
+                    index: idx++,
+                    id: lib.id,
+                    type: 'lib',
+                    badge: 'LIB',
+                    name: lib.name,
+                    libName: lib.name,
+                    code: lib.code,
+                    ms: lib.ms,
+                    position: pos,
+                    activation: 0.12,
+                    baseScale: 1.12,
+                    neighbors: ['jarvis_core']
+                };
+                heroNodes.push(node);
+                heroMap[node.id] = node;
+                core.neighbors.push(node.id);
+            });
+
+            const libCounts = {};
+            FUNCTIONS.forEach((fn) => {
+                const parent = heroMap[fn.lib];
+                const k = libCounts[fn.lib] || 0;
+                libCounts[fn.lib] = k + 1;
+
+                const dir = parent.position.clone().normalize();
+                const t1 = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+                if (t1.lengthSq() < 0.01) t1.set(1, 0, 0);
+                const t2 = new THREE.Vector3().crossVectors(dir, t1).normalize();
+
+                const angle = (k / 3.1) * Math.PI * 2 + 0.5;
+                const rShell = 2.22 + (k % 2) * 0.24;
+                const pos = dir.clone().multiplyScalar(rShell)
+                    .addScaledVector(t1, Math.cos(angle) * 0.58)
+                    .addScaledVector(t2, Math.sin(angle) * 0.58)
+                    .normalize().multiplyScalar(rShell);
+
+                const node = {
+                    index: idx++,
+                    id: fn.id,
+                    type: 'fn',
+                    badge: 'FN',
+                    name: `${parent.name}.${fn.name}`,
+                    libName: parent.name,
+                    code: fn.code,
+                    ms: fn.ms,
+                    position: pos,
+                    activation: 0.10,
+                    baseScale: 0.82,
+                    neighbors: [parent.id]
+                };
+                heroNodes.push(node);
+                heroMap[node.id] = node;
+                parent.neighbors.push(node.id);
+            });
+
+            // 720 Inner Cortical Neurons organically clustered around the 9 library sectors
+            const libDirs = LIBRARIES.map((lib) => heroMap[lib.id].position.clone().normalize());
+            for (let i = 0; i < BG_INNER_COUNT; i++) {
+                let dir;
+                if (Math.random() < 0.70) {
+                    const lobeDir = libDirs[i % libDirs.length];
+                    const jitter = new THREE.Vector3(
+                        (Math.random() - 0.5) * 1.02,
+                        (Math.random() - 0.5) * 1.02,
+                        (Math.random() - 0.5) * 1.02
+                    );
+                    dir = lobeDir.clone().add(jitter).normalize();
+                } else {
+                    const u = Math.random();
+                    const v = Math.random();
+                    const theta = u * Math.PI * 2;
+                    const phi = Math.acos(2 * v - 1);
+                    dir = new THREE.Vector3(
+                        Math.sin(phi) * Math.cos(theta),
+                        Math.cos(phi),
+                        Math.sin(phi) * Math.sin(theta)
+                    );
+                }
+                const r = (Math.random() < 0.74)
+                    ? (1.66 + Math.random() * 0.92)
+                    : (0.72 + Math.random() * 0.94);
+                bgPositions.push(dir.multiplyScalar(r));
+            }
+
+            // 130 Sparse Outer Halo Synapses (radius 2.75 to 3.20)
+            for (let i = 0; i < BG_OUTER_COUNT; i++) {
+                const u = Math.random();
+                const v = Math.random();
+                const theta = u * Math.PI * 2;
+                const phi = Math.acos(2 * v - 1);
+                const r = 2.75 + Math.random() * 0.45;
+                bgPositions.push(new THREE.Vector3(
+                    r * Math.sin(phi) * Math.cos(theta),
+                    r * Math.cos(phi),
+                    r * Math.sin(phi) * Math.sin(theta)
+                ));
+            }
+
+            // ~1,800 Ultra-Thin Architectural Neural Filaments
+            const totalBg = bgPositions.length;
+            const maxEdges = 1800;
+            for (let i = 0; i < totalBg && bgEdges.length < maxEdges; i++) {
+                let links = 0;
+                for (let j = i + 1; j < totalBg && links < 3 && bgEdges.length < maxEdges; j++) {
+                    const d = bgPositions[i].distanceTo(bgPositions[j]);
+                    if (d > 0.16 && d < 0.66) {
+                        bgEdges.push([bgPositions[i], bgPositions[j]]);
+                        links++;
+                    }
+                }
+            }
+        }
+
+        // ============================================================================
+        // 6. THREE.JS SCENE, CALIBRATED BLOOM & ARCHITECTURAL OBSIDIAN VAULT
+        // ============================================================================
+        function initThree() {
+            const container = document.getElementById('canvas-container');
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x000104);
+
+            camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 180);
+            camera.position.copy(DEFAULT_CAM_POS);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 0.92;
+            container.appendChild(renderer.domElement);
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.enablePan = false;
+            controls.target.copy(DEFAULT_TARGET);
+            controls.minDistance = 4.6;
+            controls.maxDistance = 16.0;
+            controls.minPolarAngle = 0.35;
+            controls.maxPolarAngle = Math.PI * 0.56;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 0.34;
+
+            controls.addEventListener('start', () => {
+                state.camTween = null;
+                controls.autoRotate = false;
+                if (state.autoRotateResumeTimer) clearTimeout(state.autoRotateResumeTimer);
+            });
+            controls.addEventListener('end', () => {
+                if (state.isPaused) return;
+                if (state.autoRotateResumeTimer) clearTimeout(state.autoRotateResumeTimer);
+                state.autoRotateResumeTimer = setTimeout(() => {
+                    if (!state.isPaused) controls.autoRotate = true;
+                }, 3500);
+            });
+
+            // Strict High-Threshold UnrealBloomPass + OutputPass
+            composer = new EffectComposer(renderer);
+            composer.addPass(new RenderPass(scene, camera));
+            bloomPass = new UnrealBloomPass(
+                new THREE.Vector2(w, h),
+                0.56,
+                0.35,
+                0.82
+            );
+            composer.addPass(bloomPass);
+            composer.addPass(new OutputPass());
+
+            sparkTex = createPinpointSparkTexture();
+            glintTex = createOpticalGlintTexture();
+
+            // ARCHITECTURAL OBSIDIAN VAULT BACKGROUND
+            buildObsidianSkyDome();
+            buildMirrorObsidianFloor();
+            buildMacroDataConduits();
+            buildAtmosphericMicroDust();
+
+            // HERO QUANTUM CORTEX SPHERE
+            rootGroup = new THREE.Group();
+            scene.add(rootGroup);
+
+            buildInnerOcclusionSphere();
+            buildQuantumKernelCore();
+            buildSapphireGlassShell();
+            buildOrbitalTelemetryArmillary();
+            buildBackgroundNeuronsAndFilaments();
+            buildBgMicroPulses();
+            buildHeroNodes();
+            buildDynamicLayers();
+
+            setupPointerEvents(container);
+            window.addEventListener('resize', onResize);
+        }
+
+        // --- 6A. DEEP VELVET OBSIDIAN-NAVY SKY DOME WITH SUBTLE VOLUMETRIC SHEEN ---
+        function buildObsidianSkyDome() {
+            skyDomeUniforms = { uEnergy: { value: 0 } };
+
+            const geo = new THREE.SphereGeometry(72, 40, 28);
+            const mat = new THREE.ShaderMaterial({
+                uniforms: skyDomeUniforms,
+                side: THREE.BackSide,
+                depthWrite: false,
+                vertexShader: `
+                    varying vec3 vDir;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vDir = normalize(wp.xyz);
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uEnergy;
+                    varying vec3 vDir;
+                    void main() {
+                        vec3 edgeCol    = vec3(0.000, 0.004, 0.016); // #000104
+                        vec3 horizonCol = vec3(0.008, 0.035, 0.094); // #020918
+                        float hBand = exp(-pow(vDir.y * 2.5, 2.0));
+                        // Subtle vertical architectural volumetric sheen
+                        float vSheen = exp(-pow(vDir.x * 2.8, 2.0)) * exp(-pow(vDir.y * 1.4, 2.0));
+                        vec3 col = mix(edgeCol, horizonCol, hBand * 0.72 + vSheen * 0.25);
+                        col += vec3(0.008, 0.028, 0.072) * (hBand * 0.5 + vSheen * 0.8) * uEnergy * 0.45;
+                        gl_FragColor = vec4(col, 1.0);
+                    }
+                `
+            });
+            const dome = new THREE.Mesh(geo, mat);
+            dome.renderOrder = -30;
+            scene.add(dome);
+        }
+
+        // --- 6B. SLEEK BRUSHED MIRROR-BLACK OBSIDIAN FLOOR (y = -4.5) ---
+        function buildMirrorObsidianFloor() {
+            floorUniforms = {
+                uTime: { value: 0 },
+                uEnergy: { value: 0 },
+                uAmberFlash: { value: 0 },
+                uRipple: { value: 2.0 }
+            };
+
+            const geo = new THREE.PlaneGeometry(78, 78);
+            const mat = new THREE.ShaderMaterial({
+                uniforms: floorUniforms,
+                transparent: true,
+                depthWrite: false,
+                side: THREE.DoubleSide,
+                vertexShader: `
+                    varying vec2 vXZ;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vXZ = wp.xz;
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform float uEnergy;
+                    uniform float uAmberFlash;
+                    uniform float uRipple;
+                    varying vec2 vXZ;
+
+                    float hash(vec2 p) {
+                        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+                    }
+
+                    void main() {
+                        float r = length(vXZ);
+                        float edgeFade = smoothstep(29.0, 3.8, r);
+
+                        float grain = (hash(floor(vXZ * 20.0)) - 0.5) * 0.032;
+                        float brushed = 0.94 + 0.06 * sin(r * 6.5 - uTime * 0.32) + grain;
+
+                        float sapphireRefl = exp(-r * r * 0.105);
+                        float amberRefl    = exp(-r * r * 0.34);
+
+                        // Subtle concentric architectural calibration rings
+                        float cRing1 = exp(-pow((r - 3.6) * 24.0, 2.0)) * 0.14;
+                        float cRing2 = exp(-pow((r - 6.8) * 22.0, 2.0)) * 0.09;
+                        float cRing3 = exp(-pow((r - 10.6) * 20.0, 2.0)) * 0.05;
+                        float archRings = cRing1 + cRing2 + cRing3;
+
+                        // Crisp expanding golden-cyan ripple wave on command completion
+                        float rippleR = uRipple * 16.5;
+                        float ripple = exp(-pow((r - rippleR) * 2.3, 2.0)) * smoothstep(1.3, 0.0, uRipple);
+
+                        vec3 obsidian = vec3(0.003, 0.006, 0.015);
+                        vec3 sapphire = vec3(0.05, 0.30, 0.76);
+                        vec3 cyan     = vec3(0.22, 0.74, 0.97);
+                        vec3 amber    = vec3(0.95, 0.56, 0.15);
+
+                        vec3 col = obsidian;
+                        col += sapphire * sapphireRefl * 0.24 * brushed * (1.0 + uEnergy * 0.22);
+                        col += amber    * amberRefl * (0.07 + uAmberFlash * 0.36 + uEnergy * 0.12) * brushed;
+                        col += cyan     * archRings * (0.75 + uEnergy * 0.45);
+                        col += mix(cyan, amber, 0.52) * ripple * 0.55;
+
+                        float alpha = clamp((0.56 + sapphireRefl * 0.35 + archRings + ripple * 0.38) * edgeFade, 0.0, 0.93);
+                        gl_FragColor = vec4(col, alpha);
+                    }
+                `
+            });
+
+            const floor = new THREE.Mesh(geo, mat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = FLOOR_Y;
+            floor.renderOrder = -12;
+            scene.add(floor);
+        }
+
+        // --- 6C. 18 ULTRA-THIN SWEEPING MACRO DATA CONDUITS ---
+        function buildMacroDataConduits() {
+            const conduitCount = 18;
+            const conduitGroup = new THREE.Group();
+            scene.add(conduitGroup);
+
+            const sparksPerConduit = 2;
+            const totalSparks = conduitCount * sparksPerConduit;
+            const pPos = new Float32Array(totalSparks * 3);
+            const pCol = new Float32Array(totalSparks * 3);
+
+            for (let i = 0; i < conduitCount; i++) {
+                const a0 = (i / conduitCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.16;
+                const rOut = 19.5 + Math.random() * 7.5;
+                const y0 = (Math.random() - 0.45) * 9.5;
+
+                const p0 = new THREE.Vector3(Math.cos(a0) * rOut, y0, Math.sin(a0) * rOut);
+
+                const aMid = a0 + (i % 2 === 0 ? 0.52 : -0.52);
+                const rMid = 3.55 + Math.random() * 1.15;
+                const p1 = new THREE.Vector3(Math.cos(aMid) * rMid, (Math.random() - 0.5) * 2.2, Math.sin(aMid) * rMid);
+
+                const aEnd = aMid + (i % 2 === 0 ? 1.05 : -1.05);
+                const p2 = new THREE.Vector3(Math.cos(aEnd) * rOut, -y0 * 0.4 + (Math.random() - 0.5) * 3.0, Math.sin(aEnd) * rOut);
+
+                const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+                const pts = curve.getPoints(44);
+                const geo = new THREE.BufferGeometry().setFromPoints(pts);
+                const mat = new THREE.LineBasicMaterial({
+                    color: 0x164e9e,
+                    transparent: true,
+                    opacity: 0.10,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                conduitGroup.add(new THREE.Line(geo, mat));
+
+                for (let k = 0; k < sparksPerConduit; k++) {
+                    const idx = i * sparksPerConduit + k;
+                    const isAmber = (idx % 3 === 0);
+                    conduitSparks.push({
+                        curve,
+                        t: Math.random(),
+                        speed: 0.036 + Math.random() * 0.04,
+                        dir: i % 2 === 0 ? 1 : -1
+                    });
+                    if (isAmber) {
+                        pCol[idx * 3] = 0.96; pCol[idx * 3 + 1] = 0.64; pCol[idx * 3 + 2] = 0.22;
+                    } else {
+                        pCol[idx * 3] = 0.22; pCol[idx * 3 + 1] = 0.74; pCol[idx * 3 + 2] = 0.97;
+                    }
+                }
+            }
+
+            const sGeo = new THREE.BufferGeometry();
+            sGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+            sGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+
+            const sMat = new THREE.PointsMaterial({
+                size: 0.18,
+                map: sparkTex,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.74,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            conduitSparkMesh = new THREE.Points(sGeo, sMat);
+            scene.add(conduitSparkMesh);
+        }
+
+        // --- 6D. 260 SHARP ATMOSPHERIC MICRO-DUST PARTICLES ---
+        function buildAtmosphericMicroDust() {
+            const count = 260;
+            const pos = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                const r = 6.5 + Math.random() * 21.0;
+                const th = Math.random() * Math.PI * 2;
+                const ph = Math.acos(2 * Math.random() - 1);
+                pos[i * 3]     = r * Math.sin(ph) * Math.cos(th);
+                pos[i * 3 + 1] = Math.max(FLOOR_Y + 0.6, r * Math.cos(ph));
+                pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({
+                color: 0x6488b8,
+                size: 0.045,
+                transparent: true,
+                opacity: 0.26,
+                depthWrite: false
+            });
+            microDustMesh = new THREE.Points(geo, mat);
+            scene.add(microDustMesh);
+        }
+
+        // ============================================================================
+        // 7. HERO SUBJECT: QUANTUM CORTEX 3D NEURAL SPHERE
+        // ============================================================================
+
+        // --- 7A. INNER DARK VOLUMETRIC OCCLUSION CORE (r = 2.34) ---
+        function buildInnerOcclusionSphere() {
+            const geo = new THREE.SphereGeometry(2.34, 48, 48);
+            const mat = new THREE.MeshBasicMaterial({
+                color: 0x02050d,
+                transparent: true,
+                opacity: 0.68,
+                blending: THREE.NormalBlending,
+                depthWrite: false
+            });
+            occlusionMesh = new THREE.Mesh(geo, mat);
+            occlusionMesh.renderOrder = 0;
+            rootGroup.add(occlusionMesh);
+        }
+
+        // --- 7B. MULTI-STAGE QUANTUM CORE (r = 0.42) + 3 NESTED GYRO GIMBAL RINGS ---
+        function buildQuantumKernelCore() {
+            kernelUniforms = {
+                uTime: { value: 0 },
+                uEnergy: { value: 0 }
+            };
+
+            const coreGeo = new THREE.SphereGeometry(0.42, 64, 64);
+            const coreMat = new THREE.ShaderMaterial({
+                uniforms: kernelUniforms,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                vertexShader: `
+                    varying vec3 vNormal;
+                    varying vec3 vViewDir;
+                    varying vec3 vPos;
+                    void main() {
+                        vPos = position;
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vNormal = normalize(mat3(modelMatrix) * normal);
+                        vViewDir = normalize(cameraPosition - wp.xyz);
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform float uEnergy;
+                    varying vec3 vNormal;
+                    varying vec3 vViewDir;
+                    varying vec3 vPos;
+
+                    float swirl(vec3 p) {
+                        return sin(p.x * 8.5 + uTime * 1.45) * cos(p.y * 8.5 - uTime * 1.15) * sin(p.z * 8.5 + uTime * 0.95);
+                    }
+
+                    void main() {
+                        vec3 N = normalize(vNormal);
+                        vec3 V = normalize(vViewDir);
+                        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+                        float fresnel = pow(1.0 - ndotv, 2.3);
+
+                        float n1 = swirl(vPos * 1.15);
+                        float n2 = swirl(vPos * 2.35 + vec3(1.4, -1.2, 0.8)) * 0.5;
+                        float plasma = clamp(0.5 + (n1 + n2) * 0.58, 0.0, 1.0);
+
+                        vec3 deepSapphire = vec3(0.04, 0.30, 0.92);
+                        vec3 electricCyan = vec3(0.20, 0.72, 1.00);
+                        vec3 moltenGold   = vec3(1.25, 0.78, 0.25);
+                        vec3 hotCore      = vec3(1.45, 1.32, 1.08);
+
+                        float pulse = 0.84 + 0.16 * sin(uTime * 2.4) + uEnergy * 0.44;
+                        vec3 col = mix(deepSapphire, electricCyan, smoothstep(0.25, 0.65, plasma));
+                        col = mix(col, moltenGold, smoothstep(0.55, 0.90, plasma + uEnergy * 0.24));
+                        col = mix(col, hotCore, fresnel * 0.48 + uEnergy * 0.24);
+                        col *= pulse;
+
+                        gl_FragColor = vec4(col, 0.88);
+                    }
+                `
+            });
+            const kernelSphere = new THREE.Mesh(coreGeo, coreMat);
+            kernelSphere.renderOrder = 3;
+            rootGroup.add(kernelSphere);
+
+            // Gimbal Ring 1: Laser-etched tick marks ring (r = 0.56)
+            gimbalTickRing = new THREE.Group();
+            const r1 = 0.56;
+            const ring1Circle = new THREE.LineLoop(
+                new THREE.BufferGeometry().setFromPoints(
+                    Array.from({ length: 72 }, (_, i) => {
+                        const a = (i / 72) * Math.PI * 2;
+                        return new THREE.Vector3(Math.cos(a) * r1, Math.sin(a) * r1, 0);
+                    })
+                ),
+                new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            gimbalTickRing.add(ring1Circle);
+
+            const tickPts = [];
+            for (let i = 0; i < 36; i++) {
+                const a = (i / 36) * Math.PI * 2;
+                const len = i % 3 === 0 ? 0.042 : 0.022;
+                tickPts.push(
+                    new THREE.Vector3(Math.cos(a) * r1, Math.sin(a) * r1, 0),
+                    new THREE.Vector3(Math.cos(a) * (r1 + len), Math.sin(a) * (r1 + len), 0)
+                );
+            }
+            gimbalTickRing.add(new THREE.LineSegments(
+                new THREE.BufferGeometry().setFromPoints(tickPts),
+                new THREE.LineBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+            ));
+            gimbalTickRing.rotation.set(Math.PI * 0.34, Math.PI * 0.12, 0);
+            rootGroup.add(gimbalTickRing);
+
+            // Gimbal Ring 2: Dashed cyan orbital arc (r = 0.68)
+            gimbalDashedRing = new THREE.Group();
+            const r2 = 0.68;
+            const dashPts = [];
+            const dashCount = 24;
+            for (let i = 0; i < dashCount; i++) {
+                const a0 = (i / dashCount) * Math.PI * 2;
+                const a1 = a0 + (Math.PI * 2 / dashCount) * 0.52;
+                dashPts.push(
+                    new THREE.Vector3(Math.cos(a0) * r2, Math.sin(a0) * r2, 0),
+                    new THREE.Vector3(Math.cos(a1) * r2, Math.sin(a1) * r2, 0)
+                );
+            }
+            gimbalDashedRing.add(new THREE.LineSegments(
+                new THREE.BufferGeometry().setFromPoints(dashPts),
+                new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.48, blending: THREE.AdditiveBlending, depthWrite: false })
+            ));
+            gimbalDashedRing.rotation.set(-Math.PI * 0.28, Math.PI * 0.44, 0.2);
+            rootGroup.add(gimbalDashedRing);
+
+            // Gimbal Ring 3: Amber micro-ring (r = 0.78)
+            gimbalAmberRing = new THREE.Mesh(
+                new THREE.TorusGeometry(0.78, 0.0045, 10, 84),
+                new THREE.MeshBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false })
+            );
+            gimbalAmberRing.rotation.set(Math.PI * 0.18, -Math.PI * 0.38, Math.PI * 0.25);
+            rootGroup.add(gimbalAmberRing);
+        }
+
+        // --- 7C. DOUBLE-LAYERED QUANTUM GLASS MEMBRANE WITH HEX MICRO-LATTICE ---
+        function buildSapphireGlassShell() {
+            outerShellUniforms = {
+                uTime: { value: 0 },
+                uXray: { value: 0 },
+                uWaveOrigins: { value: waveSlots.map((w) => w.origin) },
+                uWaveRadii: { value: [10.0, 10.0, 10.0, 10.0] },
+                uWaveAlphas: { value: [0.0, 0.0, 0.0, 0.0] }
+            };
+
+            const geo = new THREE.SphereGeometry(SPHERE_RADIUS, 112, 112);
+            const mat = new THREE.ShaderMaterial({
+                uniforms: outerShellUniforms,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.FrontSide,
+                vertexShader: `
+                    uniform vec3 uWaveOrigins[4];
+                    uniform float uWaveRadii[4];
+                    uniform float uWaveAlphas[4];
+
+                    varying vec3 vNormal;
+                    varying vec3 vViewDir;
+                    varying vec3 vLocalPos;
+
+                    void main() {
+                        vLocalPos = position;
+
+                        float disp = 0.0;
+                        for (int i = 0; i < 4; i++) {
+                            if (uWaveAlphas[i] > 0.005) {
+                                float d = distance(position, uWaveOrigins[i]);
+                                disp += exp(-pow((d - uWaveRadii[i]) * 4.5, 2.0)) * uWaveAlphas[i] * 0.045;
+                            }
+                        }
+                        vec3 displacedPos = position + normal * disp;
+
+                        vec4 wp = modelMatrix * vec4(displacedPos, 1.0);
+                        vNormal = normalize(mat3(modelMatrix) * normal);
+                        vViewDir = normalize(cameraPosition - wp.xyz);
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uTime;
+                    uniform float uXray;
+                    uniform vec3 uWaveOrigins[4];
+                    uniform float uWaveRadii[4];
+                    uniform float uWaveAlphas[4];
+
+                    varying vec3 vNormal;
+                    varying vec3 vViewDir;
+                    varying vec3 vLocalPos;
+
+                    float corticalField(vec3 p, float t) {
+                        vec3 q = p * 2.1;
+                        float a = sin(q.x + sin(q.y * 1.3 + t * 0.28)) * cos(q.z + cos(q.x * 1.1 - t * 0.22));
+                        vec3 q2 = p * 4.2 + vec3(a * 0.85, -a * 0.65, a * 0.55);
+                        float b = sin(q2.y - t * 0.32) * cos(q2.x + q2.z * 0.8 + t * 0.25);
+                        return a * 0.62 + b * 0.38;
+                    }
+
+                    // Procedural hexagonal micro-lattice distance
+                    float hexGrid(vec2 p) {
+                        p *= 16.0;
+                        vec2 r = vec2(1.0, 1.7320508);
+                        vec2 h = r * 0.5;
+                        vec2 a = mod(p, r) - h;
+                        vec2 b = mod(p - h, r) - h;
+                        vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+                        float edge = max(abs(gv.x), dot(abs(gv), normalize(r)));
+                        return smoothstep(0.45, 0.495, edge);
+                    }
+
+                    void main() {
+                        vec3 N = normalize(vNormal);
+                        vec3 V = normalize(vViewDir);
+                        float ndotv = clamp(dot(N, V), 0.0, 1.0);
+                        float fresnel = pow(1.0 - ndotv, 3.2);
+
+                        // Spherical UV for subtle hex micro-lattice
+                        vec3 dir = normalize(vLocalPos);
+                        vec2 sphUV = vec2(atan(dir.z, dir.x) / 3.14159265, asin(clamp(dir.y, -1.0, 1.0)) / 1.5707963);
+                        float hex = hexGrid(sphUV * vec2(2.0, 1.0));
+
+                        float f = corticalField(vLocalPos, uTime);
+                        float veins = pow(clamp(1.0 - abs(f), 0.0, 1.0), 6.0);
+                        float fineVeins = pow(clamp(1.0 - abs(corticalField(vLocalPos * 1.65, -uTime * 0.6)), 0.0, 1.0), 9.0);
+
+                        float shock = 0.0;
+                        for (int i = 0; i < 4; i++) {
+                            if (uWaveAlphas[i] > 0.005) {
+                                float d = distance(vLocalPos, uWaveOrigins[i]);
+                                shock += exp(-pow((d - uWaveRadii[i]) * 5.2, 2.0)) * uWaveAlphas[i];
+                            }
+                        }
+
+                        vec3 obsidianBlue = vec3(0.012, 0.055, 0.17);
+                        vec3 sapphireRim  = vec3(0.047, 0.337, 0.910);
+                        vec3 electricCyan = vec3(0.220, 0.741, 0.973);
+                        vec3 goldTint     = vec3(1.000, 0.760, 0.380);
+
+                        float hexReveal = hex * (pow(fresnel, 1.4) * 0.42 + shock * 0.85);
+                        float veinMask = (veins * 0.68 + fineVeins * 0.42) * (0.24 + fresnel * 0.95);
+
+                        vec3 col = mix(obsidianBlue, sapphireRim, fresnel * 0.72 + veinMask * 0.40);
+                        col = mix(col, electricCyan, pow(fresnel, 1.65) * 0.65 + hexReveal * 0.65);
+                        col += mix(electricCyan, goldTint, 0.48) * shock * (0.95 + hex * 0.45);
+
+                        float xrayDim = mix(1.0, 0.18, uXray);
+                        float alpha = clamp((0.016 + fresnel * 0.45 + veinMask * 0.13 + hexReveal * 0.22 + shock * 0.46) * xrayDim, 0.0, 0.84);
+                        gl_FragColor = vec4(col, alpha);
+                    }
+                `
+            });
+
+            outerShellMesh = new THREE.Mesh(geo, mat);
+            outerShellMesh.renderOrder = 4;
+            rootGroup.add(outerShellMesh);
+
+            // Inner BackSide refractive sapphire shell (r = 2.58)
+            innerGlassUniforms = { uXray: { value: 0 } };
+            const innerGeo = new THREE.SphereGeometry(2.58, 64, 64);
+            const innerMat = new THREE.ShaderMaterial({
+                uniforms: innerGlassUniforms,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                side: THREE.BackSide,
+                vertexShader: `
+                    varying vec3 vNormal;
+                    varying vec3 vViewDir;
+                    void main() {
+                        vec4 wp = modelMatrix * vec4(position, 1.0);
+                        vNormal = normalize(mat3(modelMatrix) * -normal);
+                        vViewDir = normalize(cameraPosition - wp.xyz);
+                        gl_Position = projectionMatrix * viewMatrix * wp;
+                    }
+                `,
+                fragmentShader: `
+                    uniform float uXray;
+                    varying vec3 vNormal;
+                    varying vec3 vViewDir;
+                    void main() {
+                        float ndotv = clamp(dot(normalize(vNormal), normalize(vViewDir)), 0.0, 1.0);
+                        float fresnel = pow(1.0 - ndotv, 2.8);
+                        vec3 deepCobalt = vec3(0.04, 0.26, 0.80);
+                        gl_FragColor = vec4(deepCobalt, fresnel * 0.16 * mix(1.0, 0.2, uXray));
+                    }
+                `
+            });
+            innerShellMesh = new THREE.Mesh(innerGeo, innerMat);
+            innerShellMesh.renderOrder = 1;
+            rootGroup.add(innerShellMesh);
+        }
+
+        // --- 7D. PRECISION ORBITAL TELEMETRY ARMILLARY (r = 3.12 & 3.38) ---
+        function buildOrbitalTelemetryArmillary() {
+            armillaryGroup = new THREE.Group();
+            rootGroup.add(armillaryGroup);
+
+            function makeCalibratedRing(radius, colorHex, opacity, tickCount) {
+                const group = new THREE.Group();
+                const pts = [];
+                for (let i = 0; i <= 128; i++) {
+                    const a = (i / 128) * Math.PI * 2;
+                    pts.push(new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0));
+                }
+                const ringMat = new THREE.LineBasicMaterial({
+                    color: colorHex,
+                    transparent: true,
+                    opacity,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), ringMat));
+
+                // Procedural degree ticks
+                const tickPts = [];
+                for (let i = 0; i < tickCount; i++) {
+                    const a = (i / tickCount) * Math.PI * 2;
+                    const isMajor = i % 6 === 0;
+                    const len = isMajor ? 0.095 : 0.042;
+                    tickPts.push(
+                        new THREE.Vector3(Math.cos(a) * radius, Math.sin(a) * radius, 0),
+                        new THREE.Vector3(Math.cos(a) * (radius + len), Math.sin(a) * (radius + len), 0)
+                    );
+                }
+                group.add(new THREE.LineSegments(
+                    new THREE.BufferGeometry().setFromPoints(tickPts),
+                    new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: opacity * 1.4, blending: THREE.AdditiveBlending, depthWrite: false })
+                ));
+
+                // Subtle vernier markers
+                const vernierGeo = new THREE.CircleGeometry(0.026, 12);
+                const vernierMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+                [0, Math.PI].forEach((a) => {
+                    const m = new THREE.Mesh(vernierGeo, vernierMat);
+                    m.position.set(Math.cos(a) * (radius + 0.14), Math.sin(a) * (radius + 0.14), 0);
+                    group.add(m);
+                });
+
+                return group;
+            }
+
+            armillaryRing1 = makeCalibratedRing(3.12, 0x38bdf8, 0.14, 72);
+            armillaryRing1.rotation.set(Math.PI * 0.38, 0.24, 0.12);
+            armillaryGroup.add(armillaryRing1);
+
+            armillaryRing2 = makeCalibratedRing(3.38, 0xffb347, 0.12, 60);
+            armillaryRing2.rotation.set(-Math.PI * 0.30, 0.92, -0.26);
+            armillaryGroup.add(armillaryRing2);
+        }
+
+        // --- 7E. 850 CRISP PINPOINT NEURONS + ~1,800 GRADIENT FILAMENTS ---
+        function buildBackgroundNeuronsAndFilaments() {
+            const count = bgPositions.length;
+            const posArr = new Float32Array(count * 3);
+            const colArr = new Float32Array(count * 3);
+            const sizeArr = new Float32Array(count);
+            const alphaArr = new Float32Array(count);
+            const phaseArr = new Float32Array(count);
+
+            for (let i = 0; i < count; i++) {
+                posArr[i * 3]     = bgPositions[i].x;
+                posArr[i * 3 + 1] = bgPositions[i].y;
+                posArr[i * 3 + 2] = bgPositions[i].z;
+
+                const isAmber = Math.random() < 0.62;
+                if (isAmber) {
+                    colArr[i * 3]     = 0.86;
+                    colArr[i * 3 + 1] = 0.48;
+                    colArr[i * 3 + 2] = 0.14;
+                } else {
+                    colArr[i * 3]     = 0.22;
+                    colArr[i * 3 + 1] = 0.66;
+                    colArr[i * 3 + 2] = 0.88;
+                }
+
+                const isOuter = i >= BG_INNER_COUNT;
+                sizeArr[i] = isOuter ? (4.4 + Math.random() * 2.8) : (4.0 + Math.random() * 3.4);
+                alphaArr[i] = 0.45 + Math.random() * 0.30;
+                phaseArr[i] = Math.random() * Math.PI * 2;
+            }
+
+            const pGeo = new THREE.BufferGeometry();
+            pGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+            pGeo.setAttribute('aColor', new THREE.BufferAttribute(colArr, 3));
+            pGeo.setAttribute('aSize', new THREE.BufferAttribute(sizeArr, 1));
+            pGeo.setAttribute('aAlpha', new THREE.BufferAttribute(alphaArr, 1));
+            pGeo.setAttribute('aPhase', new THREE.BufferAttribute(phaseArr, 1));
+
+            bgPointsUniforms = {
+                uTime: { value: 0 },
+                uXray: { value: 0 },
+                uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+            };
+
+            const pMat = new THREE.ShaderMaterial({
+                uniforms: bgPointsUniforms,
+                transparent: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                vertexShader: `
+                    attribute vec3 aColor;
+                    attribute float aSize;
+                    attribute float aAlpha;
+                    attribute float aPhase;
+                    varying vec3 vColor;
+                    varying float vAlpha;
+                    uniform float uTime;
+                    uniform float uXray;
+                    uniform float uPixelRatio;
+
+                    void main() {
+                        vColor = aColor;
+                        float breath = 0.82 + 0.18 * sin(uTime * 1.15 + aPhase);
+                        vAlpha = aAlpha * breath * mix(1.0, 0.22, uXray);
+                        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+                        gl_PointSize = aSize * uPixelRatio * (6.2 / max(1.5, -mv.z));
+                        gl_Position = projectionMatrix * mv;
+                    }
+                `,
+                fragmentShader: `
+                    varying vec3 vColor;
+                    varying float vAlpha;
+                    void main() {
+                        float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+                        if (d > 1.0) discard;
+                        float core = smoothstep(0.55, 0.0, d);
+                        float rim  = exp(-d * d * 5.0) * 0.45;
+                        gl_FragColor = vec4(vColor, (core * 0.85 + rim) * vAlpha);
+                    }
+                `
+            });
+
+            bgPointsMesh = new THREE.Points(pGeo, pMat);
+            bgPointsMesh.renderOrder = 2;
+            rootGroup.add(bgPointsMesh);
+
+            // ~1,800 Ultra-Thin Neural Filaments with sapphire-to-gold vertex gradient
+            const eArr = new Float32Array(bgEdges.length * 6);
+            const eCol = new Float32Array(bgEdges.length * 6);
+            const colSapphire = new THREE.Color(0x2d6bc4);
+            const colAmber = new THREE.Color(0xd9822b);
+            const cA = new THREE.Color();
+            const cB = new THREE.Color();
+
+            for (let i = 0; i < bgEdges.length; i++) {
+                const [a, b] = bgEdges[i];
+                eArr[i * 6]     = a.x; eArr[i * 6 + 1] = a.y; eArr[i * 6 + 2] = a.z;
+                eArr[i * 6 + 3] = b.x; eArr[i * 6 + 4] = b.y; eArr[i * 6 + 5] = b.z;
+
+                const tA = Math.min(1, Math.max(0, (a.length() - 0.7) / 2.3));
+                const tB = Math.min(1, Math.max(0, (b.length() - 0.7) / 2.3));
+                cA.copy(colSapphire).lerp(colAmber, tA * 0.55);
+                cB.copy(colSapphire).lerp(colAmber, tB * 0.55);
+
+                eCol[i * 6]     = cA.r; eCol[i * 6 + 1] = cA.g; eCol[i * 6 + 2] = cA.b;
+                eCol[i * 6 + 3] = cB.r; eCol[i * 6 + 4] = cB.g; eCol[i * 6 + 5] = cB.b;
+            }
+            const lGeo = new THREE.BufferGeometry();
+            lGeo.setAttribute('position', new THREE.BufferAttribute(eArr, 3));
+            lGeo.setAttribute('color', new THREE.BufferAttribute(eCol, 3));
+            const lMat = new THREE.LineBasicMaterial({
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.13,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            bgLinesMesh = new THREE.LineSegments(lGeo, lMat);
+            bgLinesMesh.renderOrder = 1;
+            rootGroup.add(bgLinesMesh);
+        }
+
+        // --- 7F. 120 CONTINUOUS LIVING MICRO-IMPULSES ---
+        function buildBgMicroPulses() {
+            const pPos = new Float32Array(BG_MICRO_PULSE_COUNT * 3);
+            const pCol = new Float32Array(BG_MICRO_PULSE_COUNT * 3);
+
+            for (let i = 0; i < BG_MICRO_PULSE_COUNT; i++) {
+                const edgeIdx = Math.floor(Math.random() * bgEdges.length);
+                const isAmber = Math.random() < 0.55;
+                bgMicroPulses.push({
+                    edgeIdx,
+                    t: Math.random(),
+                    speed: 0.48 + Math.random() * 0.75,
+                    dir: Math.random() < 0.5 ? 1 : -1
+                });
+
+                if (isAmber) {
+                    pCol[i * 3] = 1.05; pCol[i * 3 + 1] = 0.68; pCol[i * 3 + 2] = 0.25;
+                } else {
+                    pCol[i * 3] = 0.28; pCol[i * 3 + 1] = 0.80; pCol[i * 3 + 2] = 1.05;
+                }
+            }
+
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+            geo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+
+            const mat = new THREE.PointsMaterial({
+                size: 0.11,
+                map: sparkTex,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.88,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            bgMicroPulseMesh = new THREE.Points(geo, mat);
+            bgMicroPulseMesh.renderOrder = 2;
+            rootGroup.add(bgMicroPulseMesh);
+        }
+
+        // --- 7G. 36 INTERACTIVE HERO NODES + MINIATURE HEX TARGETING RETICLES ---
+        function buildHeroNodes() {
+            const geo = new THREE.IcosahedronGeometry(0.062, 2);
+            const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+            heroCoreMesh = new THREE.InstancedMesh(geo, mat, heroNodes.length);
+            heroCoreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+            const dummy = new THREE.Object3D();
+            const color = new THREE.Color();
+            const hexReticleGeo = new THREE.RingGeometry(0.118, 0.136, 6);
+
+            heroNodes.forEach((n, i) => {
+                dummy.position.copy(n.position);
+                const s = n.type === 'core' ? 0.01 : n.baseScale;
+                dummy.scale.setScalar(s);
+                dummy.updateMatrix();
+                heroCoreMesh.setMatrixAt(i, dummy.matrix);
+
+                color.setHex(n.type === 'lib' ? 0x38bdf8 : 0xff9d3b);
+                heroCoreMesh.setColorAt(i, color);
+
+                const glintMat = new THREE.SpriteMaterial({
+                    map: glintTex,
+                    color: n.type === 'lib' ? 0xbae6fd : 0xffdf9e,
+                    transparent: true,
+                    opacity: 0.08,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                const glint = new THREE.Sprite(glintMat);
+                glint.position.copy(n.position);
+                const baseScale = n.type === 'core' ? 1.45 : 0.76;
+                glint.scale.setScalar(baseScale);
+                glint.userData = { baseScale };
+                rootGroup.add(glint);
+                heroGlintSprites.push(glint);
+
+                if (n.type === 'lib') {
+                    const rMat = new THREE.MeshBasicMaterial({
+                        color: 0x38bdf8,
+                        transparent: true,
+                        opacity: 0.34,
+                        side: THREE.DoubleSide,
+                        blending: THREE.AdditiveBlending,
+                        depthWrite: false
+                    });
+                    const reticle = new THREE.Mesh(hexReticleGeo, rMat);
+                    reticle.position.copy(n.position);
+                    reticle.renderOrder = 4;
+                    rootGroup.add(reticle);
+                    libReticles.push({ mesh: reticle, node: n, index: i, spin: Math.random() * Math.PI * 2 });
+                }
+            });
+
+            heroCoreMesh.instanceMatrix.needsUpdate = true;
+            if (heroCoreMesh.instanceColor) heroCoreMesh.instanceColor.needsUpdate = true;
+            heroCoreMesh.renderOrder = 3;
+            rootGroup.add(heroCoreMesh);
+        }
+
+        // --- 7H. DYNAMIC AXONS, HOVER CONNECTIONS & MOLTEN-GOLD PLASMA COMETS ---
+        function buildDynamicLayers() {
+            activePathGroup = new THREE.Group();
+            activePathGroup.renderOrder = 3;
+            rootGroup.add(activePathGroup);
+
+            const hGeo = new THREE.BufferGeometry();
+            hGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(600), 3));
+            const hMat = new THREE.LineBasicMaterial({
+                color: 0xffd080,
+                transparent: true,
+                opacity: 0.78,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            hoverLinesMesh = new THREE.LineSegments(hGeo, hMat);
+            hoverLinesMesh.visible = false;
+            rootGroup.add(hoverLinesMesh);
+
+            const totalPts = MAX_COMETS * COMET_TRAIL;
+            const cPos = new Float32Array(totalPts * 3);
+            const cCol = new Float32Array(totalPts * 3);
+            const cGeo = new THREE.BufferGeometry();
+            cGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3).setUsage(THREE.DynamicDrawUsage));
+            cGeo.setAttribute('color', new THREE.BufferAttribute(cCol, 3).setUsage(THREE.DynamicDrawUsage));
+
+            const cMat = new THREE.PointsMaterial({
+                size: 0.25,
+                map: sparkTex,
+                vertexColors: true,
+                transparent: true,
+                opacity: 1.0,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            cometPointsMesh = new THREE.Points(cGeo, cMat);
+            cometPointsMesh.renderOrder = 5;
+            rootGroup.add(cometPointsMesh);
+        }
+
+        // ============================================================================
+        // 8. EFFECTS, ARCHITECTURAL 45° SVG CALLOUTS & COMMAND PIPELINE
+        // ============================================================================
+        function triggerSurfaceShockwave(nodePos) {
+            const slot = waveSlots[waveCursor];
+            waveCursor = (waveCursor + 1) % 4;
+            const surf = nodePos.lengthSq() > 0.01
+                ? nodePos.clone().normalize().multiplyScalar(SPHERE_RADIUS)
+                : new THREE.Vector3(0, SPHERE_RADIUS, 0);
+            slot.origin.copy(surf);
+            slot.radius = 0.0;
+            slot.alpha = 1.0;
+
+            state.floorAmberFlash = Math.min(1.0, state.floorAmberFlash + 0.52);
+        }
+
+        function spawnShockRing(pos, isCore = false) {
+            const geo = new THREE.RingGeometry(0.06, 0.095, 32);
+            const mat = new THREE.MeshBasicMaterial({
+                color: isCore ? 0xfff3d6 : 0xffb347,
+                transparent: true,
+                opacity: 0.88,
+                side: THREE.DoubleSide,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            const ring = new THREE.Mesh(geo, mat);
+            ring.position.copy(pos);
+            ring.lookAt(camera.position);
+            rootGroup.add(ring);
+            shockRings.push({ mesh: ring, age: 0, maxAge: 0.65 });
+        }
+
+        function spawnComet(nodeA, nodeB, speed = 1.75, onArrive = null, isIdle = false) {
+            if (activeComets.length >= MAX_COMETS) {
+                const dropped = activeComets.shift();
+                if (dropped && dropped.axonLine) {
+                    activePathGroup.remove(dropped.axonLine);
+                    dropped.axonLine.geometry.dispose();
+                    dropped.axonLine.material.dispose();
+                }
+            }
+            const curve = buildArcCurve(nodeA.position, nodeB.position);
+
+            let axonLine = null;
+            if (!isIdle) {
+                const pts = curve.getPoints(CURVE_SEGS);
+                const geo = new THREE.BufferGeometry().setFromPoints(pts);
+                geo.setDrawRange(0, 0);
+                const mat = new THREE.LineBasicMaterial({
+                    color: 0xffc46b,
+                    transparent: true,
+                    opacity: 0.88,
+                    blending: THREE.AdditiveBlending,
+                    depthWrite: false
+                });
+                axonLine = new THREE.Line(geo, mat);
+                activePathGroup.add(axonLine);
+            }
+
+            activeComets.push({ curve, t: 0, speed, onArrive, isIdle, axonLine });
+        }
+
+        function clearActiveAxons() {
+            while (activeAxons.length > 0) {
+                const a = activeAxons.pop();
+                activePathGroup.remove(a.line);
+                a.line.geometry.dispose();
+                a.line.material.dispose();
+            }
+            activeComets.forEach((c) => {
+                if (c.axonLine) {
+                    activePathGroup.remove(c.axonLine);
+                    c.axonLine.geometry.dispose();
+                    c.axonLine.material.dispose();
+                    c.axonLine = null;
+                }
+            });
+        }
+
+        function clearAllTimers() {
+            state.timers.forEach((id) => clearTimeout(id));
+            state.timers = [];
+        }
+
+        function registerCallout(nodeId, durationMs = 5200) {
+            const now = performance.now();
+            const existing = state.callouts.find((c) => c.nodeId === nodeId);
+            if (existing) {
+                existing.expiresAt = now + durationMs;
+            } else {
+                state.callouts.push({ nodeId, expiresAt: now + durationMs });
+                if (state.callouts.length > 4) state.callouts.shift();
+            }
+        }
+
+        function ensureCalloutCard(node) {
+            if (calloutCardEls.has(node.id)) return calloutCardEls.get(node.id);
+            const el = document.createElement('div');
+            el.className = `cad-card type-${node.type}`;
+
+            const badgeColor = node.type === 'lib'
+                ? 'text-sky-400'
+                : (node.type === 'core' ? 'text-amber-100' : 'text-amber-300');
+
+            el.innerHTML = `
+                <div class="flex items-center justify-between gap-3 text-[10px] font-mono-code font-semibold leading-none">
+                    <div class="flex items-center gap-1.5">
+                        <span class="${badgeColor}">[${node.badge}]</span>
+                        <span class="text-slate-100">${node.name}</span>
+                    </div>
+                    <span class="text-[9px] text-slate-500 font-normal">${node.ms} мс</span>
+                </div>
+                <div class="text-[10px] font-mono-code text-slate-300 mt-1.5 leading-none">${highlightPython(node.code)}</div>
+            `;
+            el.style.opacity = '0';
+            calloutLayer.appendChild(el);
+            calloutCardEls.set(node.id, el);
+            return el;
+        }
+
+        function updateArchitecturalCallouts() {
+            const now = performance.now();
+            state.callouts = state.callouts.filter((c) => c.expiresAt > now);
+
+            const activeIds = new Set(state.callouts.map((c) => c.nodeId));
+            calloutCardEls.forEach((el, id) => {
+                if (!activeIds.has(id)) el.style.opacity = '0';
+            });
+
+            calloutSvg.innerHTML = '';
+            if (state.callouts.length === 0 || state.cinemaMode) return;
+
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            const tempV = new THREE.Vector3();
+            const placedBoxes = [];
+
+            state.callouts.forEach((item) => {
+                const node = heroMap[item.nodeId];
+                if (!node) return;
+                const el = ensureCalloutCard(node);
+
+                tempV.copy(node.position);
+                rootGroup.localToWorld(tempV);
+                tempV.project(camera);
+
+                if (tempV.z > 1.0) {
+                    el.style.opacity = '0';
+                    return;
+                }
+
+                const sx = (tempV.x * 0.5 + 0.5) * w;
+                const sy = (-tempV.y * 0.5 + 0.5) * h;
+
+                const goRight = sx >= w * 0.48;
+                const goUp = sy < h * 0.52;
+                const elbowDx = goRight ? 34 : -34;
+                const elbowDy = goUp ? -34 : 34;
+
+                const ex = sx + elbowDx;
+                const ey = sy + elbowDy;
+                const cardW = el.offsetWidth || 220;
+                const cardH = el.offsetHeight || 40;
+                const hSeg = goRight ? 22 : -22;
+
+                let cardX = goRight ? (ex + hSeg) : (ex + hSeg - cardW);
+                let cardY = ey - cardH * 0.5;
+
+                cardX = Math.max(16, Math.min(w - cardW - 16, cardX));
+                cardY = Math.max(62, Math.min(h - 175 - cardH, cardY));
+
+                for (let iter = 0; iter < 5; iter++) {
+                    let collided = false;
+                    for (const box of placedBoxes) {
+                        const overlapX = cardX < box.x + box.w + 8 && cardX + cardW + 8 > box.x;
+                        const overlapY = cardY < box.y + box.h + 8 && cardY + cardH + 8 > box.y;
+                        if (overlapX && overlapY) {
+                            cardY = goUp ? (box.y - cardH - 10) : (box.y + box.h + 10);
+                            cardY = Math.max(62, Math.min(h - 175 - cardH, cardY));
+                            collided = true;
+                        }
+                    }
+                    if (!collided) break;
+                }
+
+                placedBoxes.push({ x: cardX, y: cardY, w: cardW, h: cardH });
+
+                const attachX = goRight ? cardX : (cardX + cardW);
+                const attachY = cardY + cardH * 0.5;
+                const midX = goRight ? Math.max(sx + 18, attachX - 20) : Math.min(sx - 18, attachX + 20);
+
+                const rem = item.expiresAt - now;
+                const opacity = rem < 700 ? Math.max(0, rem / 700) : 1.0;
+
+                el.style.left = `${cardX}px`;
+                el.style.top = `${cardY}px`;
+                el.style.opacity = opacity.toFixed(2);
+
+                const strokeCol = node.type === 'lib'
+                    ? `rgba(56, 189, 248, ${(0.58 * opacity).toFixed(2)})`
+                    : `rgba(255, 179, 71, ${(0.65 * opacity).toFixed(2)})`;
+
+                const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                polyline.setAttribute('points', `${sx.toFixed(1)},${sy.toFixed(1)} ${midX.toFixed(1)},${attachY.toFixed(1)} ${attachX.toFixed(1)},${attachY.toFixed(1)}`);
+                polyline.setAttribute('fill', 'none');
+                polyline.setAttribute('stroke', strokeCol);
+                polyline.setAttribute('stroke-width', '1');
+                calloutSvg.appendChild(polyline);
+
+                const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+                dot.setAttribute('cx', sx.toFixed(1));
+                dot.setAttribute('cy', sy.toFixed(1));
+                dot.setAttribute('r', '2.5');
+                dot.setAttribute('fill', strokeCol);
+                calloutSvg.appendChild(dot);
+            });
+        }
+
+        function focusNode(node) {
+            const worldPos = node.position.clone();
+            rootGroup.localToWorld(worldPos);
+            const dir = worldPos.lengthSq() > 0.05
+                ? worldPos.clone().normalize()
+                : new THREE.Vector3(0, 0.2, 1).normalize();
+            const destPos = dir.multiplyScalar(7.6).add(new THREE.Vector3(0, 0.35, 0));
+
+            state.camTween = {
+                startPos: camera.position.clone(),
+                endPos: destPos,
+                t: 0
+            };
+
+            node.activation = 1.0;
+            spawnShockRing(node.position, node.type === 'core');
+            triggerSurfaceShockwave(node.position);
+            registerCallout(node.id, 6000);
+            playSynapseChime(node.type, node.index);
+        }
+
+        function showResponseStrip(reply, chain) {
+            const strip = document.getElementById('response-strip');
+            const textEl = document.getElementById('response-text');
+            const badgesEl = document.getElementById('response-badges');
+
+            textEl.textContent = reply;
+            badgesEl.innerHTML = '';
+
+            const uniqueIds = [];
+            chain.forEach((id) => { if (!uniqueIds.includes(id)) uniqueIds.push(id); });
+
+            uniqueIds.slice(0, 7).forEach((id, i) => {
+                const node = heroMap[id];
+                if (!node) return;
+                if (i > 0) {
+                    const sep = document.createElement('span');
+                    sep.className = 'text-[10px] text-slate-600';
+                    sep.textContent = '→';
+                    badgesEl.appendChild(sep);
+                }
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                const cls = node.type === 'lib'
+                    ? 'border-sky-400/30 text-sky-300 hover:bg-sky-400/15'
+                    : 'border-amber-400/30 text-amber-200 hover:bg-amber-400/15';
+                btn.className = `px-2 py-0.5 rounded border text-[10px] font-mono-code transition-colors cursor-pointer ${cls}`;
+                btn.textContent = node.name;
+                btn.addEventListener('click', () => focusNode(node));
+                badgesEl.appendChild(btn);
+            });
+
+            strip.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-2');
+        }
+
+        function hideResponseStrip() {
+            document.getElementById('response-strip').classList.add('opacity-0', 'pointer-events-none', 'translate-y-2');
+        }
+
+        function setRunningStatus(running) {
+            state.isRunning = running;
+            const topDot = document.getElementById('top-status-dot');
+            const topText = document.getElementById('top-status-text');
+            const dockLed = document.getElementById('dock-led');
+
+            if (running) {
+                topDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#ffb347] transition-all duration-300';
+                topText.className = 'font-mono-code text-[10px] tracking-[0.16em] text-amber-300';
+                topText.textContent = 'ВЫПОЛНЕНИЕ';
+                dockLed.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 shadow-[0_0_8px_#ffb347] shrink-0 transition-all duration-300';
+            } else {
+                topDot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8] transition-all duration-300';
+                topText.className = 'font-mono-code text-[10px] tracking-[0.16em] text-sky-400/90';
+                topText.textContent = 'ОЖИДАНИЕ';
+                dockLed.className = 'w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 transition-all duration-300';
+            }
+        }
+
+        function runDemoCommand(cmdText) {
+            if (!cmdText.trim()) return;
+            clearAllTimers();
+            clearActiveAxons();
+            hideResponseStrip();
+
+            const pipeline = resolveCommand(cmdText);
+            const fullPath = ['jarvis_core', ...pipeline.chain, 'jarvis_core'];
+
+            setRunningStatus(true);
+            state.callouts = [];
+            registerCallout('jarvis_core', 4500);
+
+            const coreNode = heroMap['jarvis_core'];
+            coreNode.activation = 1.0;
+            spawnShockRing(coreNode.position, true);
+            playSynapseChime('core', 0);
+
+            let step = 0;
+
+            function fireNext() {
+                if (step >= fullPath.length - 1) {
+                    setRunningStatus(false);
+                    if (floorUniforms) floorUniforms.uRipple.value = 0.0;
+                    playCompletionChord();
+                    showResponseStrip(pipeline.reply, pipeline.chain);
+                    return;
+                }
+
+                const fromNode = heroMap[fullPath[step]];
+                const toNode = heroMap[fullPath[step + 1]];
+                const currentStep = step;
+                step++;
+
+                if (!fromNode || !toNode) {
+                    fireNext();
+                    return;
+                }
+
+                spawnComet(fromNode, toNode, 1.9, () => {
+                    toNode.activation = 1.0;
+                    registerCallout(toNode.id, 4800);
+                    spawnShockRing(toNode.position, toNode.type === 'core');
+                    triggerSurfaceShockwave(toNode.position);
+                    playSynapseChime(toNode.type, currentStep);
+
+                    const telLat = document.getElementById('tel-latency');
+                    if (telLat) telLat.textContent = `${toNode.ms} мс`;
+
+                    const tId = setTimeout(fireNext, 240);
+                    state.timers.push(tId);
+                }, false);
+            }
+
+            const startId = setTimeout(fireNext, 160);
+            state.timers.push(startId);
+        }
+
+        // ============================================================================
+        // 8b. LIVE BRIDGE: the sphere is driven by the real events of Jarvis's cognitive graph
+        //     (prime/interfaces/events_server.py: GET /events is Server-Sent Events, POST /api/command runs the graph).
+        //     Without a backend (or opened as a file) the page stays in DEMO and plays its scenarios.
+        // ============================================================================
+        const bridge = { live: false, seq: 0, active: false, queue: [], chain: [], reply: null, replyIn: false,
+                         pumping: false, last: 'jarvis_core', n: 0, verdict: '' };
+
+        function setLiveBadge(live) {
+            const el = document.getElementById('live-badge');
+            if (!el) return;
+            el.textContent = live ? 'LIVE • PRIME OS' : 'ДЕМО';
+            el.className = 'font-mono-code text-[10px] tracking-[0.16em] ' + (live ? 'text-emerald-400' : 'text-slate-500');
+        }
+
+        function liveEffects(node, ms) {
+            node.activation = 1.0;
+            registerCallout(node.id, 4800);
+            spawnShockRing(node.position, node.type === 'core');
+            triggerSurfaceShockwave(node.position);
+            playSynapseChime(node.type, bridge.n++);
+            const telLat = document.getElementById('tel-latency');
+            if (telLat && ms != null) telLat.textContent = `${ms} мс`;
+        }
+
+        // the steps come in bursts: they are played one by one, so the rhythm of the sphere is kept
+        function pumpLive() {
+            if (!bridge.active || bridge.pumping) return;
+            const next = bridge.queue.shift();
+            if (!next) { finishLive(); return; }
+            const fromNode = heroMap[bridge.last] || heroMap['jarvis_core'];
+            const toNode = heroMap[next.node];
+            const seq = bridge.seq;
+            bridge.pumping = true;
+            const done = () => {
+                bridge.pumping = false;
+                if (seq !== bridge.seq) return;                       // a newer command replaced this one
+                state.timers.push(setTimeout(pumpLive, 200));
+            };
+            if (!fromNode || !toNode) { done(); return; }
+            spawnComet(fromNode, toNode, 1.9, () => {
+                if (seq === bridge.seq) { liveEffects(toNode, next.ms); bridge.last = toNode.id; }
+                done();
+            }, false);
+        }
+
+        function finishLive() {
+            if (!bridge.active || !bridge.replyIn || bridge.queue.length || bridge.pumping) return;
+            bridge.active = false;
+            setRunningStatus(false);
+            if (floorUniforms) floorUniforms.uRipple.value = 0.0;
+            playCompletionChord();
+            showResponseStrip(bridge.reply, bridge.chain.length ? bridge.chain : ['jarvis_core']);
+        }
+
+        function connectBackend() {
+            if (!/^https?:$/.test(location.protocol) || !window.EventSource) return;   // opened as a file: demo only
+            const es = new EventSource('/events');                                      // it reconnects itself every 3 s
+            es.onopen = () => { bridge.live = true; setLiveBadge(true); };
+            es.onerror = () => { bridge.live = false; setLiveBadge(false); };
+            const mine = (d) => d.seq == null || d.seq === bridge.seq;                  // answers to replaced commands are dropped
+            const read = (e) => { try { return JSON.parse(e.data); } catch { return {}; } };
+            es.addEventListener('cog.step', (e) => {
+                const d = read(e);
+                if (!bridge.active || !mine(d)) return;
+                bridge.queue.push(d); bridge.chain.push(d.node);
+                pumpLive();
+            });
+            es.addEventListener('cog.eval', (e) => { const d = read(e); if (mine(d)) bridge.verdict = d.verdict || ''; });
+            es.addEventListener('cog.reply', (e) => {
+                const d = read(e);
+                if (!bridge.active || !mine(d)) return;
+                bridge.reply = d.text || ''; bridge.replyIn = true;
+                pumpLive(); finishLive();
+            });
+        }
+
+        function runCommand(cmdText) {
+            if (!cmdText.trim()) return;
+            if (!bridge.live) { runDemoCommand(cmdText); return; }
+            clearAllTimers();
+            clearActiveAxons();
+            hideResponseStrip();
+            bridge.seq += 1;
+            Object.assign(bridge, { active: true, queue: [], chain: [], reply: null, replyIn: false, pumping: false, last: 'jarvis_core', n: 0, verdict: '' });
+            const seq = bridge.seq;
+            setRunningStatus(true);
+            state.callouts = [];
+            registerCallout('jarvis_core', 4500);
+            const coreNode = heroMap['jarvis_core'];
+            coreNode.activation = 1.0;
+            spawnShockRing(coreNode.position, true);
+            playSynapseChime('core', 0);
+            fetch('/api/command', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ text: cmdText.trim(), seq }) })
+                .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); })
+                .catch(() => {                                                           // the backend is gone: back to the demo
+                    if (seq !== bridge.seq) return;
+                    bridge.live = false; bridge.active = false; setLiveBadge(false);
+                    runDemoCommand(cmdText);
+                });
+            state.timers.push(setTimeout(() => {                                         // no answer in 25 s: say so, do not hang
+                if (seq !== bridge.seq || !bridge.active) return;
+                bridge.active = false; setRunningStatus(false);
+                showResponseStrip('Ядро не ответило за 25 секунд. Проверьте, что Prime запущен.', ['jarvis_core']);
+            }, 25000));
+        }
+
+        window.__jarvis = { bridge, get live() { return bridge.live; }, get seq() { return bridge.seq; } };
+
+        // ============================================================================
+        // 9. POINTER INTERACTION (HOVER INSPECTOR + CLICK SYNAPTIC CASCADE)
+        // ============================================================================
+        function setupPointerEvents(container) {
+            const tooltip = document.getElementById('hover-tooltip');
+
+            container.addEventListener('pointermove', (e) => {
+                const rect = container.getBoundingClientRect();
+                state.mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+                state.mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+                state.mousePx.x = e.clientX;
+                state.mousePx.y = e.clientY;
+
+                if (state.hoveredIdx >= 0) {
+                    tooltip.style.left = `${Math.min(window.innerWidth - 340, e.clientX)}px`;
+                    tooltip.style.top = `${Math.max(70, Math.min(window.innerHeight - 130, e.clientY))}px`;
+                }
+            });
+
+            container.addEventListener('pointerdown', (e) => {
+                state.pointerDown.x = e.clientX;
+                state.pointerDown.y = e.clientY;
+            });
+
+            container.addEventListener('pointerup', (e) => {
+                const dx = e.clientX - state.pointerDown.x;
+                const dy = e.clientY - state.pointerDown.y;
+                if (Math.hypot(dx, dy) > 6) return;
+
+                if (state.hoveredIdx >= 0) {
+                    const node = heroNodes[state.hoveredIdx];
+                    node.activation = 1.0;
+                    spawnShockRing(node.position, node.type === 'core');
+                    triggerSurfaceShockwave(node.position);
+                    registerCallout(node.id, 4800);
+                    playSynapseChime(node.type, node.index);
+
+                    node.neighbors.forEach((nId, idx) => {
+                        const target = heroMap[nId];
+                        if (target) {
+                            spawnComet(node, target, 1.75, () => {
+                                target.activation = 1.0;
+                                spawnShockRing(target.position, target.type === 'core');
+                                triggerSurfaceShockwave(target.position);
+                                playSynapseChime(target.type, idx);
+                            }, false);
+                        }
+                    });
+                }
+            });
+        }
+
+        function updateHoverRaycasting() {
+            const tooltip = document.getElementById('hover-tooltip');
+            raycaster.setFromCamera(state.mouseNDC, camera);
+            const hits = raycaster.intersectObject(heroCoreMesh, false);
+
+            if (hits.length > 0 && hits[0].instanceId !== undefined) {
+                const idx = hits[0].instanceId;
+                if (state.hoveredIdx !== idx) {
+                    state.hoveredIdx = idx;
+                    document.body.style.cursor = 'pointer';
+                    const node = heroNodes[idx];
+
+                    const badge = document.getElementById('tt-badge');
+                    badge.textContent = node.badge;
+                    badge.className = node.type === 'lib'
+                        ? 'text-[9px] font-mono-code font-semibold px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-300'
+                        : 'text-[9px] font-mono-code font-semibold px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300';
+
+                    document.getElementById('tt-name').textContent = node.name;
+                    document.getElementById('tt-status').textContent = node.activation > 0.45 ? 'АКТИВЕН' : 'ГОТОВ';
+                    document.getElementById('tt-code').innerHTML = highlightPython(node.code);
+                    document.getElementById('tt-module').textContent = `Модуль: ${node.libName}`;
+
+                    tooltip.style.left = `${Math.min(window.innerWidth - 340, state.mousePx.x)}px`;
+                    tooltip.style.top = `${Math.max(70, Math.min(window.innerHeight - 130, state.mousePx.y))}px`;
+                    tooltip.classList.add('visible');
+
+                    const posAttr = hoverLinesMesh.geometry.attributes.position;
+                    let ptr = 0;
+                    node.neighbors.forEach((nId) => {
+                        const nb = heroMap[nId];
+                        if (!nb) return;
+                        posAttr.array[ptr++] = node.position.x;
+                        posAttr.array[ptr++] = node.position.y;
+                        posAttr.array[ptr++] = node.position.z;
+                        posAttr.array[ptr++] = nb.position.x;
+                        posAttr.array[ptr++] = nb.position.y;
+                        posAttr.array[ptr++] = nb.position.z;
+                    });
+                    hoverLinesMesh.geometry.setDrawRange(0, ptr / 3);
+                    posAttr.needsUpdate = true;
+                    hoverLinesMesh.visible = true;
+                }
+            } else if (state.hoveredIdx !== -1) {
+                state.hoveredIdx = -1;
+                document.body.style.cursor = 'default';
+                hoverLinesMesh.visible = false;
+                tooltip.classList.remove('visible');
+            }
+        }
+
+        // ============================================================================
+        // 10. ANIMATION LOOP
+        // ============================================================================
+        let idlePulseTimer = 0;
+        let telemetryTimer = 0;
+        const tempColor = new THREE.Color();
+        const heroDummy = new THREE.Object3D();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const elapsed = clock.getElapsedTime();
+
+            if (state.camTween) {
+                state.camTween.t = Math.min(1, state.camTween.t + dt * 2.0);
+                const ease = 1 - Math.pow(1 - state.camTween.t, 3);
+                camera.position.lerpVectors(state.camTween.startPos, state.camTween.endPos, ease);
+                if (state.camTween.t >= 1) state.camTween = null;
+            }
+
+            controls.update();
+
+            const targetEnergy = state.isRunning ? 1.0 : 0.0;
+            state.energyPulse += (targetEnergy - state.energyPulse) * 0.05;
+            state.floorAmberFlash = Math.max(0, state.floorAmberFlash - dt * 1.15);
+
+            // Smooth X-RAY transition
+            const targetXray = state.xrayMode ? 1.0 : 0.0;
+            state.xrayLerp += (targetXray - state.xrayLerp) * 0.08;
+            outerShellUniforms.uXray.value = state.xrayLerp;
+            innerGlassUniforms.uXray.value = state.xrayLerp;
+            bgPointsUniforms.uXray.value = state.xrayLerp;
+            bgLinesMesh.material.opacity = 0.13 * (1.0 - state.xrayLerp * 0.80);
+            occlusionMesh.material.opacity = 0.68 * (1.0 - state.xrayLerp * 0.45);
+
+            // 1. Update Multi-Stage Quantum Core & 3 Nested Gyro Gimbal Rings
+            kernelUniforms.uTime.value = elapsed;
+            kernelUniforms.uEnergy.value = state.energyPulse;
+            const gyroSpeed = 1.0 + state.energyPulse * 3.5;
+            gimbalTickRing.rotation.z += dt * 0.45 * gyroSpeed;
+            gimbalTickRing.rotation.x += dt * 0.14 * gyroSpeed;
+            gimbalDashedRing.rotation.z -= dt * 0.58 * gyroSpeed;
+            gimbalDashedRing.rotation.y += dt * 0.22 * gyroSpeed;
+            gimbalAmberRing.rotation.x -= dt * 0.34 * gyroSpeed;
+            gimbalAmberRing.rotation.z += dt * 0.38 * gyroSpeed;
+
+            // 2. Update Double-Layered Glass Membrane, Armillary & 4 Surface Shockwaves
+            const wRad = outerShellUniforms.uWaveRadii.value;
+            const wAlp = outerShellUniforms.uWaveAlphas.value;
+            for (let i = 0; i < 4; i++) {
+                const w = waveSlots[i];
+                if (w.alpha > 0.002) {
+                    w.radius += dt * 4.3;
+                    w.alpha = Math.max(0, w.alpha - dt * 1.25);
+                }
+                wRad[i] = w.radius;
+                wAlp[i] = w.alpha;
+            }
+            outerShellUniforms.uTime.value = elapsed;
+            bgPointsUniforms.uTime.value = elapsed;
+
+            armillaryRing1.rotation.z += dt * 0.06;
+            armillaryRing2.rotation.z -= dt * 0.045;
+            armillaryGroup.rotation.y -= dt * 0.025;
+
+            // 3. Update Obsidian Vault Background Uniforms
+            skyDomeUniforms.uEnergy.value = state.energyPulse;
+            floorUniforms.uTime.value = elapsed;
+            floorUniforms.uEnergy.value = state.energyPulse;
+            floorUniforms.uAmberFlash.value = state.floorAmberFlash;
+            if (floorUniforms.uRipple.value < 1.4) {
+                floorUniforms.uRipple.value += dt * 0.62;
+            }
+
+            // 4. Animate 18 Macro Data Conduit Sparks
+            const sPos = conduitSparkMesh.geometry.attributes.position.array;
+            const boost = 1.0 + state.energyPulse * 2.2;
+            for (let i = 0; i < conduitSparks.length; i++) {
+                const sp = conduitSparks[i];
+                sp.t += dt * sp.speed * boost * sp.dir;
+                if (sp.t > 1.0) sp.t -= 1.0;
+                if (sp.t < 0.0) sp.t += 1.0;
+                const pt = sp.curve.getPoint(sp.t);
+                sPos[i * 3]     = pt.x;
+                sPos[i * 3 + 1] = pt.y;
+                sPos[i * 3 + 2] = pt.z;
+            }
+            conduitSparkMesh.geometry.attributes.position.needsUpdate = true;
+
+            // 5. Animate 120 Continuous Living Micro-Impulses
+            const mpPos = bgMicroPulseMesh.geometry.attributes.position.array;
+            const mpBoost = 1.0 + state.energyPulse * 2.4;
+            for (let i = 0; i < bgMicroPulses.length; i++) {
+                const mp = bgMicroPulses[i];
+                mp.t += dt * mp.speed * mpBoost * mp.dir;
+                if (mp.t >= 1.0 || mp.t <= 0.0) {
+                    mp.edgeIdx = Math.floor(Math.random() * bgEdges.length);
+                    mp.t = mp.dir > 0 ? 0.0 : 1.0;
+                }
+                const [a, b] = bgEdges[mp.edgeIdx];
+                mpPos[i * 3]     = a.x + (b.x - a.x) * mp.t;
+                mpPos[i * 3 + 1] = a.y + (b.y - a.y) * mp.t;
+                mpPos[i * 3 + 2] = a.z + (b.z - a.z) * mp.t;
+            }
+            bgMicroPulseMesh.geometry.attributes.position.needsUpdate = true;
+
+            // 6. Subtle Parallax Drift of Atmospheric Micro-Dust
+            microDustMesh.rotation.y += dt * 0.015;
+
+            // 7. Update 36 Hero Nodes & Hex Targeting Reticles
+            let activeCount = 0;
+            heroNodes.forEach((n, i) => {
+                const rest = n.type === 'core' ? 0.35 : 0.10;
+                n.activation += (rest - n.activation) * dt * 1.8;
+                if (n.activation > 0.25) activeCount++;
+
+                const hot = Math.pow(n.activation, 1.38);
+                if (n.type === 'lib') {
+                    tempColor.setRGB(0.22 + hot * 1.25, 0.65 + hot * 0.95, 0.90 + hot * 0.55);
+                } else {
+                    tempColor.setRGB(0.80 + hot * 1.45, 0.50 + hot * 1.15, 0.16 + hot * 0.95);
+                }
+                heroCoreMesh.setColorAt(i, tempColor);
+
+                heroDummy.position.copy(n.position);
+                const pulseScale = n.type === 'core' ? 0.01 : n.baseScale * (1.0 + hot * 0.58);
+                heroDummy.scale.setScalar(pulseScale);
+                heroDummy.updateMatrix();
+                heroCoreMesh.setMatrixAt(i, heroDummy.matrix);
+
+                const glint = heroGlintSprites[i];
+                glint.scale.setScalar(glint.userData.baseScale * (0.45 + hot * 1.38));
+                glint.material.opacity = Math.min(0.96, hot * 0.96);
+            });
+            heroCoreMesh.instanceMatrix.needsUpdate = true;
+            if (heroCoreMesh.instanceColor) heroCoreMesh.instanceColor.needsUpdate = true;
+
+            for (let i = 0; i < libReticles.length; i++) {
+                const item = libReticles[i];
+                const isHov = state.hoveredIdx === item.index;
+                const act = item.node.activation;
+                item.mesh.lookAt(camera.position);
+                item.spin += dt * (0.42 + act * 2.4);
+                item.mesh.rotateZ(item.spin);
+                const sc = 1.0 + act * 0.58 + (isHov ? 0.28 : 0);
+                item.mesh.scale.setScalar(sc);
+                item.mesh.material.opacity = Math.min(0.95, 0.28 + act * 0.68 + (isHov ? 0.35 : 0));
+            }
+
+            // Update Telemetry Pill ~6x/sec
+            telemetryTimer += dt;
+            if (telemetryTimer > 0.16) {
+                telemetryTimer = 0;
+                const telActive = document.getElementById('tel-active');
+                if (telActive) telActive.textContent = String(Math.max(1, activeCount));
+            }
+
+            // 8. Calm Idle Micro-Pulses
+            idlePulseTimer += dt;
+            if (idlePulseTimer > 0.72) {
+                idlePulseTimer = 0;
+                const a = heroNodes[Math.floor(Math.random() * heroNodes.length)];
+                if (a.neighbors.length > 0) {
+                    const nbId = a.neighbors[Math.floor(Math.random() * a.neighbors.length)];
+                    const b = heroMap[nbId];
+                    if (b) spawnComet(a, b, 1.05, null, true);
+                }
+            }
+
+            // 9. Update Molten-Gold Plasma Comets & Progressive Axons
+            const cPos = cometPointsMesh.geometry.attributes.position.array;
+            const cCol = cometPointsMesh.geometry.attributes.color.array;
+            cPos.fill(9999);
+
+            for (let i = activeComets.length - 1; i >= 0; i--) {
+                const c = activeComets[i];
+                c.t += dt * c.speed;
+
+                if (c.axonLine) {
+                    const drawCount = Math.min(CURVE_SEGS + 1, Math.max(2, Math.floor(c.t * (CURVE_SEGS + 1))));
+                    c.axonLine.geometry.setDrawRange(0, drawCount);
+                }
+
+                if (c.t >= 1.0) {
+                    if (c.axonLine) {
+                        c.axonLine.geometry.setDrawRange(0, CURVE_SEGS + 1);
+                        activeAxons.push({ line: c.axonLine, age: 0, maxAge: 6.5 });
+                        c.axonLine = null;
+                    }
+                    if (c.onArrive) c.onArrive();
+                    activeComets.splice(i, 1);
+                    continue;
+                }
+
+                const hdr = c.isIdle ? 0.75 : 1.82;
+                for (let k = 0; k < COMET_TRAIL; k++) {
+                    const tk = Math.max(0, c.t - k * 0.016);
+                    const pt = c.curve.getPoint(tk);
+                    const idx = (i * COMET_TRAIL + k) * 3;
+                    cPos[idx]     = pt.x;
+                    cPos[idx + 1] = pt.y;
+                    cPos[idx + 2] = pt.z;
+
+                    const fade = Math.pow(1.0 - k / COMET_TRAIL, 1.7);
+                    cCol[idx]     = 1.0 * fade * hdr;
+                    cCol[idx + 1] = (0.64 + 0.32 * fade) * fade * hdr;
+                    cCol[idx + 2] = (0.20 + 0.65 * fade * fade) * fade * hdr;
+                }
+            }
+            cometPointsMesh.geometry.attributes.position.needsUpdate = true;
+            cometPointsMesh.geometry.attributes.color.needsUpdate = true;
+
+            // 10. Smoothly Decay Active Illuminated Axons
+            for (let i = activeAxons.length - 1; i >= 0; i--) {
+                const a = activeAxons[i];
+                a.age += dt;
+                if (a.age >= a.maxAge) {
+                    activePathGroup.remove(a.line);
+                    a.line.geometry.dispose();
+                    a.line.material.dispose();
+                    activeAxons.splice(i, 1);
+                } else {
+                    const p = a.age / a.maxAge;
+                    a.line.material.opacity = (1.0 - p * p) * 0.85;
+                }
+            }
+
+            // 11. Update Expanding 3D Shockwave Rings
+            for (let i = shockRings.length - 1; i >= 0; i--) {
+                const r = shockRings[i];
+                r.age += dt;
+                const p = r.age / r.maxAge;
+                if (p >= 1.0) {
+                    rootGroup.remove(r.mesh);
+                    r.mesh.geometry.dispose();
+                    r.mesh.material.dispose();
+                    shockRings.splice(i, 1);
+                } else {
+                    r.mesh.scale.setScalar(1.0 + p * 3.8);
+                    r.mesh.material.opacity = (1.0 - p) * 0.85;
+                    r.mesh.lookAt(camera.position);
+                }
+            }
+
+            // 12. Hover Inspector & 45° Architectural SVG Callouts
+            updateHoverRaycasting();
+            updateArchitecturalCallouts();
+
+            composer.render();
+        }
+
+        function onResize() {
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+            composer.setSize(w, h);
+            if (bgPointsUniforms) {
+                bgPointsUniforms.uPixelRatio.value = Math.min(window.devicePixelRatio, 2);
+            }
+        }
+
+        // ============================================================================
+        // 11. UI BINDINGS & IMMEDIATE GUARANTEED BOOTSTRAP
+        // ============================================================================
+        function initUI() {
+            const form = document.getElementById('cmd-form');
+            const input = document.getElementById('cmd-input');
+
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const val = input.value.trim();
+                if (!val) return;
+                runCommand(val);
+                input.value = '';
+            });
+
+            document.querySelectorAll('.quick-chip').forEach((btn) => {
+                btn.addEventListener('click', () => runCommand(btn.getAttribute('data-cmd')));
+            });
+
+            document.getElementById('response-close').addEventListener('click', hideResponseStrip);
+
+            // WebAudio Synth Toggle
+            const audioBtn = document.getElementById('btn-audio');
+            const audioOff = document.getElementById('audio-off');
+            const audioOn = document.getElementById('audio-on');
+            audioBtn.addEventListener('click', () => {
+                state.audioEnabled = !state.audioEnabled;
+                audioBtn.classList.toggle('active', state.audioEnabled);
+                audioOff.classList.toggle('hidden', state.audioEnabled);
+                audioOn.classList.toggle('hidden', !state.audioEnabled);
+                if (state.audioEnabled) playSynapseChime('core', 0);
+            });
+
+            // X-RAY Mode Toggle
+            const xrayBtn = document.getElementById('btn-xray');
+            xrayBtn.addEventListener('click', () => {
+                state.xrayMode = !state.xrayMode;
+                xrayBtn.classList.toggle('active', state.xrayMode);
+            });
+
+            // Pause / Resume Rotation
+            const pauseBtn = document.getElementById('btn-pause');
+            const iconPause = document.getElementById('icon-pause');
+            const iconPlay = document.getElementById('icon-play');
+            pauseBtn.addEventListener('click', () => {
+                state.isPaused = !state.isPaused;
+                controls.autoRotate = !state.isPaused;
+                pauseBtn.classList.toggle('active', state.isPaused);
+                iconPause.classList.toggle('hidden', state.isPaused);
+                iconPlay.classList.toggle('hidden', !state.isPaused);
+            });
+
+            // Reset Camera
+            document.getElementById('btn-reset').addEventListener('click', () => {
+                state.camTween = {
+                    startPos: camera.position.clone(),
+                    endPos: DEFAULT_CAM_POS.clone(),
+                    t: 0
+                };
+                controls.target.copy(DEFAULT_TARGET);
+            });
+
+            // Cinema Mode (Hide UI)
+            const cinemaBtn = document.getElementById('btn-cinema');
+            const eyeOpen = document.getElementById('eye-open');
+            const eyeClosed = document.getElementById('eye-closed');
+            cinemaBtn.addEventListener('click', () => {
+                state.cinemaMode = !state.cinemaMode;
+                document.body.classList.toggle('cinema-mode', state.cinemaMode);
+                cinemaBtn.classList.toggle('active', state.cinemaMode);
+                eyeOpen.classList.toggle('hidden', state.cinemaMode);
+                eyeClosed.classList.toggle('hidden', !state.cinemaMode);
+            });
+        }
+
+        // Guaranteed immediate startup inside ES module
+        try {
+            initGraphData();
+            initThree();
+            initUI();
+            animate();
+
+            // Auto-run demo command 1.2s after launch
+            connectBackend();
+            setTimeout(() => { if (!bridge.live) runDemoCommand('Анализ продаж Q4'); }, 1200);
+        } catch (err) {
+            console.error('J.A.R.V.I.S. Init Error:', err);
+        }
+    </script>
+</body>
+</html>

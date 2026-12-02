@@ -26,6 +26,11 @@
             -webkit-font-smoothing: antialiased;
         }
 
+        /* embedded in the Jarvis window: only the sphere */
+        html.embed, html.embed body { background-color: #0d121a; }
+        html.embed .ui-element, html.embed #command-dock, html.embed #response-strip, html.embed header, html.embed .cinema-vignette,
+        html.embed #hover-tooltip, html.embed #btn-cinema, html.embed #btn-xray, html.embed #btn-pause, html.embed #btn-reset, html.embed #btn-audio { display: none !important; }
+
         .font-mono-code {
             font-family: 'JetBrains Mono', monospace;
         }
@@ -192,6 +197,7 @@
         }
     </style>
 
+    <script>if (new URLSearchParams(location.search).has('embed')) document.documentElement.classList.add('embed');</script>
     <script type="importmap">
     {
         "imports": {
@@ -353,6 +359,9 @@
         import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
         import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
+        // ?embed=1: this page is the core inside the Jarvis window (an iframe), not a page of its own
+        const EMBED = new URLSearchParams(location.search).has('embed');
+
         /**
          * ============================================================================
          * J.A.R.V.I.S. // NEURAL CORE — QUANTUM CORTEX EDITION
@@ -369,7 +378,7 @@
         const MAX_COMETS = 48;
         const COMET_TRAIL = 12;
         const CURVE_SEGS = 32;
-        const DEFAULT_CAM_POS = new THREE.Vector3(0, 0.72, 9.6);
+        const DEFAULT_CAM_POS = EMBED ? new THREE.Vector3(0, 0.45, 11.8) : new THREE.Vector3(0, 0.72, 9.6);   // embedded: further away, a smaller sphere
         const DEFAULT_TARGET = new THREE.Vector3(0, -0.1, 0);
 
         // 1. AI ARCHITECTURE: 1 Core + 9 Libraries + 26 Functions = 36 Interactive Nodes
@@ -859,7 +868,7 @@
             const h = window.innerHeight;
 
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(0x000104);
+            scene.background = new THREE.Color(EMBED ? 0x0d121a : 0x000104);        // embedded: the colour of the window's card
 
             camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 180);
             camera.position.copy(DEFAULT_CAM_POS);
@@ -875,6 +884,7 @@
             controls.enableDamping = true;
             controls.dampingFactor = 0.05;
             controls.enablePan = false;
+            controls.enableZoom = !EMBED;          // embedded: scrolling the window must not zoom the sphere
             controls.target.copy(DEFAULT_TARGET);
             controls.minDistance = 4.6;
             controls.maxDistance = 16.0;
@@ -968,6 +978,7 @@
             });
             const dome = new THREE.Mesh(geo, mat);
             dome.renderOrder = -30;
+            dome.visible = !EMBED;
             scene.add(dome);
         }
 
@@ -1046,6 +1057,7 @@
             floor.rotation.x = -Math.PI / 2;
             floor.position.y = FLOOR_Y;
             floor.renderOrder = -12;
+            floor.visible = !EMBED;
             scene.add(floor);
         }
 
@@ -1053,6 +1065,7 @@
         function buildMacroDataConduits() {
             const conduitCount = 18;
             const conduitGroup = new THREE.Group();
+            conduitGroup.visible = !EMBED;
             scene.add(conduitGroup);
 
             const sparksPerConduit = 2;
@@ -2228,6 +2241,48 @@
             }, 25000));
         }
 
+        // ============================================================================
+        // 8c. EMBEDDED CORE: the Jarvis window sends what he really does; the sphere shows it.
+        //     {jv:'say', phase:'user'|'reply', text}  a command was heard / answered
+        //     {jv:'level', v}                         the voice level 0..1 (the core glows with it)
+        // ============================================================================
+        function embedCommand(text) {
+            clearAllTimers();
+            clearActiveAxons();
+            bridge.seq += 1;
+            const t = (text || '').toLowerCase();
+            const steps = [['fn_parse_intent', 12], ['fn_route_tools', 18]];
+            if (/погод|курс|интернет|найд|новост|узнай|поиск|ютуб|youtube/.test(t)) steps.push(['fn_fetch_api', 140]);
+            else if (/систем|памят|нагруз|процесс|диск|батаре|громк/.test(t)) steps.push(['fn_check_cpu', 30]);
+            else if (/запомн|заметк|дел|напомни|цел|календар/.test(t)) steps.push(['fn_memory_load', 20]);
+            else steps.push(['fn_semantic_search', 25]);
+            Object.assign(bridge, { active: true, queue: steps.map(([node, ms]) => ({ node, ms })), chain: [], reply: null, replyIn: false,
+                                    pumping: false, last: 'jarvis_core', n: 0 });
+            setRunningStatus(true);
+            const coreNode = heroMap['jarvis_core'];
+            if (coreNode) { coreNode.activation = 1.0; spawnShockRing(coreNode.position, true); }
+            pumpLive();
+        }
+
+        function embedReply(text) {
+            if (!bridge.active) embedCommand('');                  // an answer with no command heard (a reminder, a message)
+            bridge.queue.push({ node: 'fn_synthesize_reply', ms: 40 });
+            bridge.reply = text || ''; bridge.replyIn = true;
+            pumpLive(); finishLive();
+        }
+
+        if (EMBED) {
+            window.addEventListener('message', (e) => {
+                if (e.origin !== location.origin || e.source !== parent) return;
+                const m = e.data || {};
+                if (m.jv === 'say') (m.phase === 'user' ? embedCommand : embedReply)(String(m.text || ''));
+                else if (m.jv === 'level') {
+                    const c = heroMap['jarvis_core'];
+                    if (c && !bridge.active) c.activation = Math.max(c.activation, Math.min(0.9, Number(m.v) || 0));
+                }
+            });
+        }
+
         window.__jarvis = { bridge, get live() { return bridge.live; }, get seq() { return bridge.seq; } };
 
         // ============================================================================
@@ -2679,8 +2734,12 @@
             animate();
 
             // Auto-run demo command 1.2s after launch
-            connectBackend();
-            setTimeout(() => { if (!bridge.live) runDemoCommand('Анализ продаж Q4'); }, 1200);
+            if (!EMBED) {
+                connectBackend();
+                setTimeout(() => { if (!bridge.live) runDemoCommand('Анализ продаж Q4'); }, 1200);
+            } else {
+                parent.postMessage({ jv: 'ready' }, location.origin);        // the window shows the sphere only when it is really running
+            }
         } catch (err) {
             console.error('J.A.R.V.I.S. Init Error:', err);
         }

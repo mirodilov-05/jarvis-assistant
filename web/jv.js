@@ -115,6 +115,7 @@
   ];
   const PREFS_KEY = "jarvis.v4";
   const PREFS = Object.assign({ accent: "cyan", core: "globe", home: ["vitals", "today", "weather", "groq", "net"] }, (() => { try { return JSON.parse(localStorage.getItem(PREFS_KEY) || "{}"); } catch { return {}; } })());
+  if (PREFS.coreV !== 2) { PREFS.coreV = 2; PREFS.core = "neural"; }       // the neural sphere replaces the old default core once
   function savePrefs() { try { localStorage.setItem(PREFS_KEY, JSON.stringify(PREFS)); } catch { /* private window */ } }
   const accent = () => ACCENTS.find((x) => x.id === PREFS.accent) || ACCENTS[0];
   function applyAccent() {
@@ -154,7 +155,8 @@
     ws.onmessage = (e) => {
       let ev; try { ev = JSON.parse(e.data); } catch { return; }
       switch (ev.type) {
-        case "level": S.level = ev.v; if (window.JarvisCore) JarvisCore.set({ level: Math.min(1, ev.v / 1400) }); if (ev.s && ev.s !== S.status) setStatus(ev.s); break;
+        case "core": PREFS.core = ev.v === "globe" || ev.v === "sphere" ? ev.v : "neural"; savePrefs(); applyAccent(); go("home"); break;
+        case "level": S.level = ev.v; neuralLevel(ev.v); if (window.JarvisCore) JarvisCore.set({ level: Math.min(1, ev.v / 1400) }); if (ev.s && ev.s !== S.status) setStatus(ev.s); break;
         case "status": setStatus(ev.state); break;
         case "message": addMsg(ev.role === "user" ? "me" : "jv", ev.text, { source: ev.source, secs: ev.secs }); break;
         case "heard": if (!ev.ok) { const h = $("#heard"); if (h) h.textContent = "Не разобрал: " + ev.text; } break;
@@ -196,7 +198,6 @@
           <div class="rail-foot">
             <button class="btn ghost sm" id="btnK" title="Поиск по разделам и командам (Ctrl+K)">${svg("search")}<span>Найти… <span class="faint mono">Ctrl K</span></span></button>
             <button class="btn ghost sm" id="btnShow">${svg("monitor")}<span>Презентация</span></button>
-            <button class="btn ghost sm" id="btnNeural" title="3D-сфера: живая работа когнитивного графа">${svg("brain")}<span>Нейро-ядро 3D</span></button>
           </div>
         </nav>
         <div class="main">
@@ -220,7 +221,6 @@
     $("#btnMic").onclick = () => api("/api/listen", "POST").catch((e) => toast(e.message));
     $("#btnStop").onclick = () => api("/api/stop", "POST").catch(() => {});
     $("#btnShow").onclick = () => window.JVStage && JVStage.open();
-    $("#btnNeural").onclick = (e) => busy(e.currentTarget, async () => { const r = await api("/api/neural/open", "POST", {}); toast(r.reply || "Открываю"); });
     $("#btnK").onclick = openK;
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openK(); }
@@ -259,7 +259,7 @@
   function kItems(q) {
     const base = [...TABS.map((t) => ({ t: t.title, i: t.icon, go: () => go(t.id) })),
       { t: "Презентация о Джарвисе", i: "monitor", go: () => JVStage && JVStage.open() },
-      { t: "Нейро-ядро 3D (сфера)", i: "brain", go: () => api("/api/neural/open", "POST", {}).then((r) => toast(r.reply || "Открываю")).catch((e) => toast(e.message)) },
+      { t: "Нейро-сфера на главной", i: "brain", go: () => { PREFS.core = "neural"; savePrefs(); go("home"); } },
       { t: "Что на экране (Groq)", i: "eye", go: () => go("groq") },
       { t: "Знакомство заново", i: "user", go: () => JVSetup && JVSetup.open() }];
     const n = q.toLowerCase().trim();
@@ -290,6 +290,7 @@
     const last = S.log.slice(-4).find((m) => m.who === who && m.text === text && Date.now() - m.at < 8000);
     if (last) { if (meta.secs != null) last.secs = meta.secs; return; }
     S.log.push({ who, text, at: Date.now(), secs: meta.secs, source: meta.source || "" });
+    neuralPost({ jv: "say", phase: who === "me" ? "user" : "reply", text });
     if (S.log.length > 300) S.log.splice(0, S.log.length - 300);
     const t = TABS.find((x) => x.id === current);
     if (t && t.onMsg) t.onMsg($("#view"));
@@ -471,7 +472,7 @@
     const { me, jv } = lastExchange(), L = PREFS.layout || "left";
     el.innerHTML = `${heroHtml()}<div class="home lay-${L} core-${PREFS.coreSize || "m"}">
       <section class="card core-card" ${L === "tiles" ? 'style="display:none"' : ""}>
-        <div class="core-wrap" id="coreWrap"></div>
+        <div class="core-wrap ${PREFS.core === "neural" ? "neural" : ""}" id="coreWrap"></div>
         <div class="core-state" id="coreState">${esc(stateText())}</div>
         <div class="heard" id="heard">${me ? "Вы: " + esc(me.text) : "Скажите «Джарвис» или напишите ниже"}</div>
         <div class="said" id="said">${jv ? esc(jv.text) + (jv.secs != null ? `<span class="secs">${secsTxt(jv.secs)}</span>` : "") : ""}</div>
@@ -512,7 +513,7 @@
     return `<div class="studio-h"><b>Персонализация</b><button class="btn icon ghost" id="stClose" aria-label="Закрыть">${svg("x")}</button></div>
       <div class="st-sec"><div class="section-t">Раскладка</div><div class="lay-pick">${LAYOUTS.map(([k, n]) => `<button class="lay-opt ${(PREFS.layout || "left") === k ? "on" : ""}" data-lay="${k}"><i class="mini mini-${k}"><b></b><s></s><s></s></i>${esc(n)}</button>`).join("")}</div></div>
       <div class="st-sec"><div class="section-t">Ядро</div>
-        ${set("Вид", "", seg([["globe", "Глобус"], ["sphere", "Сфера"]], PREFS.core || "globe", "data-core"))}
+        ${set("Вид", "", seg([["neural", "Нейро-сфера"], ["globe", "Глобус"], ["sphere", "Шар"]], PREFS.core || "neural", "data-core"))}
         ${set("Фигура вокруг", "", `<select id="stShape" aria-label="Фигура">${SHAPES.map(([k, n]) => `<option value="${k}" ${shape === k ? "selected" : ""}>${n}</option>`).join("")}</select>`)}
         ${set("Размер", "", seg(SIZES, PREFS.coreSize || "m", "data-csize"))}
         <div class="swatches" style="margin-top:6px">${ACCENTS.map((a) => `<button class="swatch" data-acc="${a.id}" style="background:${a.a}" aria-pressed="${PREFS.accent === a.id}" title="${esc(a.name)}" aria-label="${esc(a.name)}"></button>`).join("")}</div></div>
@@ -554,8 +555,29 @@
   }
   function studioChange(e) { if (e.target.id === "stShape") { PREFS.shape = e.target.value; applyStudio(); } }
 
+  /* ---------- the neural sphere: web/jarvis_neural_core.html inside the window (an iframe), fed with what Jarvis really does ---------- */
+  const NEURAL = { frame: null, ready: false, timer: 0, levelAt: 0 };
+  const neuralPost = (msg) => { if (NEURAL.ready && NEURAL.frame && NEURAL.frame.isConnected && !document.hidden) NEURAL.frame.contentWindow.postMessage(msg, location.origin); };
+  function neuralLevel(v) { const t = performance.now(); if (t - NEURAL.levelAt > 90) { NEURAL.levelAt = t; neuralPost({ jv: "level", v: Math.min(1, v / 1400) }); } }
+  addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.jv === "ready" && NEURAL.frame && e.source === NEURAL.frame.contentWindow) { NEURAL.ready = true; clearTimeout(NEURAL.timer); } });
+  function neuralCore() {
+    const f = document.createElement("iframe");
+    f.className = "neural-frame"; f.title = "Нейро-сфера Джарвиса"; f.src = "/neural?embed=1";
+    Object.assign(NEURAL, { frame: f, ready: false });
+    clearTimeout(NEURAL.timer);
+    NEURAL.timer = setTimeout(() => {                 // the page needs the internet for its 3D library: without it the old globe is shown
+      if (NEURAL.ready || !f.isConnected) return;
+      const wrap = f.parentElement; if (!wrap) return;
+      wrap.classList.remove("neural"); wrap.replaceChildren(globeCanvas());
+      toast("Нейро-сфера не загрузилась (нужен интернет). Показываю глобус.");
+    }, 9000);
+    if (window.JarvisCore) JarvisCore.setVisible(false);
+    return f;
+  }
+  const coreCanvas = () => (PREFS.core === "neural" ? neuralCore() : globeCanvas());
+
   let CORE = null;
-  function coreCanvas() {
+  function globeCanvas() {
     if (!CORE) { CORE = document.createElement("canvas"); CORE.id = "orb"; CORE.setAttribute("aria-label", "Ядро Джарвиса"); }
     setTimeout(() => {
       if (window.JarvisCore && !CORE.dataset.mounted) { JarvisCore.mount(CORE); CORE.dataset.mounted = "1"; applyAccent(); }

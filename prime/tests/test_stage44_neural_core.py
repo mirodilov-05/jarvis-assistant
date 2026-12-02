@@ -1,4 +1,5 @@
-"""Stage 44: the 3D neural core can be used: the page exists with its LIVE bridge, Jarvis starts its server and opens it."""
+"""Stage 44: the 3D neural sphere is the core of Jarvis's own window (no separate web version)."""
+import asyncio
 import re
 import sys
 from pathlib import Path
@@ -12,6 +13,8 @@ import core  # noqa: E402
 import test_stage36_wayvel_plus as s36  # noqa: E402
 
 PAGE = (ROOT / "web" / "jarvis_neural_core.html").read_text(encoding="utf-8")
+JS = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
+CSS = (ROOT / "web" / "jv.css").read_text(encoding="utf-8")
 
 
 def check(name, ok):
@@ -19,14 +22,14 @@ def check(name, ok):
     assert ok, name
 
 
-def test_the_page_is_in_the_project_and_has_the_live_bridge():
-    check("it is the neural core page", "NEURAL CORE" in PAGE and "<canvas" in PAGE.lower() or "canvas-container" in PAGE)
-    check("the bridge reads the graph's events", all(f"addEventListener('{e}'" in PAGE for e in ("cog.step", "cog.reply", "cog.eval")))
-    check("commands go to the graph with a counter that drops stale answers", "fetch('/api/command'" in PAGE and "const mine = (d)" in PAGE)
-    check("LIVE and ДЕМО are both shown", "LIVE • PRIME OS" in PAGE and "'ДЕМО'" in PAGE and 'id="live-badge"' in PAGE)
-    check("without a backend it falls back to the demo", "runDemoCommand" in PAGE and "if (!bridge.live) { runDemoCommand(cmdText); return; }" in PAGE)
-    check("the intro demo plays only when there is no backend", "if (!bridge.live) runDemoCommand('Анализ продаж Q4')" in PAGE)
-    check("no answer for 25 s is said, not hung on", "Ядро не ответило за 25 секунд" in PAGE)
+def test_the_page_has_the_embed_mode_and_the_window_bridge():
+    check("embed mode is switched by ?embed=1", "has('embed')" in PAGE and "const EMBED" in PAGE)
+    check("embedded: no floor, dome, conduits, zoom", all(x in PAGE for x in ("dome.visible = !EMBED", "floor.visible = !EMBED", "conduitGroup.visible = !EMBED", "enableZoom = !EMBED")))
+    check("embedded: menus and buttons are hidden", "html.embed header" in PAGE and "html.embed #btn-cinema" in PAGE)
+    check("it tells the window it is running", "parent.postMessage({ jv: 'ready' }" in PAGE)
+    check("it takes commands, answers and the voice level from the window", "m.jv === 'say'" in PAGE and "m.jv === 'level'" in PAGE)
+    check("only its own parent window is trusted", "e.origin !== location.origin || e.source !== parent" in PAGE)
+    check("no backend and no demo in the embedded core", "if (!EMBED) {" in PAGE and "connectBackend();" in PAGE)
 
 
 def test_every_node_the_graph_lights_is_in_the_sphere():
@@ -36,35 +39,32 @@ def test_every_node_the_graph_lights_is_in_the_sphere():
     check(f"the sphere has the nodes {sorted(nodes)} (missing: {missing})", not missing)
 
 
-def test_jarvis_opens_it_and_starts_its_server():
+def test_jarvis_turns_it_on_and_serves_the_page():
     s36.setup()
-    sk = next(s for s in core.SKILLS if s.name == "neural.open")
-    for phrase in ("Покажи нейроядро", "Открой сферу", "Покажи 3D ядро"):
+    on = next(s for s in core.SKILLS if s.name == "neural.open")
+    off = next(s for s in core.SKILLS if s.name == "neural.globe")
+    for phrase in ("Покажи нейроядро", "Открой сферу", "Покажи 3D ядро", "Включи нейро-сферу"):
         n = core.normalize(phrase, "ru")
-        check(f"«{phrase}» is caught", any(p.search(n) for p in sk.patterns["ru"]))
+        check(f"«{phrase}» is caught", any(p.search(n) for p in on.patterns["ru"]))
+    check("«включи глобус» goes back", any(p.search(core.normalize("Включи глобус", "ru")) for p in off.patterns["ru"]))
     nc = sys.modules["jarvis_plugin_neural_core"]
-    opened = []
-    with mock.patch.object(nc, "running", return_value=True), mock.patch.object(nc.os, "startfile", opened.append):
-        check("the server is up: the page opens at once", "Открываю нейроядро" in nc.open_core() and opened == [nc.URL])
-    started = []
-    state = {"up": False}
-
-    def popen(cmd, **kw):
-        started.append(cmd)
-        state["up"] = True
-        return mock.Mock()
-    with mock.patch.object(nc, "running", side_effect=lambda: state["up"]), mock.patch.object(nc.subprocess, "Popen", popen), \
-            mock.patch.object(nc.os, "startfile", opened.append), mock.patch.object(nc.time, "sleep"):
-        nc.open_core()
-    check("not up: it is started as a module, then the page opens", started and started[0][-2:] == ["-m", "prime.interfaces.events_server"] and opened[-1] == nc.URL)
-    with mock.patch.object(nc, "running", return_value=False), mock.patch.object(nc.subprocess, "Popen", mock.Mock()), mock.patch.object(nc.time, "sleep"), \
-            mock.patch.object(nc.time, "time", side_effect=[0, 1, 100]):
-        check("a server that does not come up is reported, not ignored", "не запустился" in nc.open_core())
+    sent = []
+    with mock.patch.object(core, "emit", sent.append):
+        nc.neural_open(None)
+        nc.neural_globe(None)
+    check("the window gets core events", sent == [{"type": "core", "v": "neural"}, {"type": "core", "v": "globe"}])
+    check("no second server and no browser: nothing is started", not hasattr(nc, "ensure_server") and not hasattr(nc, "open_core"))
+    resp = asyncio.run(nc.neural_page(None))
+    check("/neural serves the page, not cached", Path(resp._path) == nc.PAGE and resp.headers.get("Cache-Control") == "no-store")
 
 
-def test_the_window_has_the_button():
-    js = (ROOT / "web" / "jv.js").read_text(encoding="utf-8")
-    check("a button in the window and an entry in Ctrl+K", 'id="btnNeural"' in js and "Нейро-ядро 3D (сфера)" in js and "/api/neural/open" in js)
+def test_the_window_shows_it_inside_itself():
+    check("an iframe of /neural?embed=1 is the core", "neural-frame" in JS and "/neural?embed=1" in JS and "function neuralCore" in JS)
+    check("no internet: the globe is shown instead", "wrap.replaceChildren(globeCanvas())" in JS and "Нейро-сфера не загрузилась" in JS)
+    check("what Jarvis says and the voice level go to the sphere", 'neuralPost({ jv: "say"' in JS and "neuralLevel(ev.v)" in JS)
+    check("the core can be switched in the studio", '["neural", "Нейро-сфера"]' in JS)
+    check("no separate web button or endpoint is used", "btnNeural" not in JS and "/api/neural/open" not in JS)
+    check("the frame blends with the card", ".neural-frame" in CSS and "mask-image" in CSS)
 
 
 if __name__ == "__main__":

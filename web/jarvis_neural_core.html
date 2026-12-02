@@ -27,7 +27,8 @@
         }
 
         /* embedded in the Jarvis window: only the sphere */
-        html.embed, html.embed body { background-color: #0d121a; }
+        html.embed { color-scheme: dark; }
+        html.embed, html.embed body { background: transparent !important; }   /* the sphere is blended over the window's own background */
         html.embed .ui-element, html.embed #command-dock, html.embed #response-strip, html.embed header, html.embed .cinema-vignette,
         html.embed #hover-tooltip, html.embed #btn-cinema, html.embed #btn-xray, html.embed #btn-pause, html.embed #btn-reset, html.embed #btn-audio { display: none !important; }
 
@@ -430,6 +431,34 @@
             { id: 'fn_semantic_search',  lib: 'lib_vectordb',   name: 'semantic_search()',  code: 'hits = index.search(vec, top_k=6)',                 ms: 14 },
             { id: 'fn_retrieve_context', lib: 'lib_vectordb',   name: 'retrieve_context()', code: 'ctx = "\\n".join(h.text for h in hits)',            ms: 10 }
         ];
+
+        // embedded in the Jarvis window: the nodes carry what Jarvis really uses, in his own words
+        if (EMBED) {
+            const L = {
+                lib_openai: ['Groq · LLM', 'llm = Groq("gpt-oss-120b")'], lib_langchain: ['Навыки', 'skill = match(patterns)'],
+                lib_sqlalchemy: ['Память', 'db = sqlite("prime.db")'], lib_pandas: ['Дела и заметки', 'tasks = notes.load()'],
+                lib_requests: ['Интернет', 'net = http.Session()'], lib_numpy: ['Голос', 'tts = EdgeTTS("Dmitry")'],
+                lib_matplotlib: ['Экран', 'img = screen.capture()'], lib_ossys: ['Windows', 'import psutil, win32'],
+                lib_vectordb: ['Память смыслов', 'kb = VectorStore("jarvis")']
+            };
+            const F = {
+                fn_parse_intent: ['Понять команду', 'intent = parse(text)'], fn_plan_steps: ['Составить план', 'plan = planner(intent)'],
+                fn_synthesize_reply: ['Собрать ответ', 'reply = compose(result)'], fn_route_tools: ['Выбрать навык', 'skill = router.pick(intent)'],
+                fn_memory_load: ['Вспомнить', 'ctx = memory.recall()'], fn_summarize_docs: ['Свести факты', 'brief = summarize(facts)'],
+                fn_connect_pool: ['Открыть память', 'db.connect()'], fn_read_sql: ['Читать дела', 'rows = db.tasks()'],
+                fn_fetch_rows: ['Читать заметки', 'rows = db.notes()'], fn_clean_df: ['Разобрать данные', 'data = clean(rows)'],
+                fn_calc_growth: ['Посчитать', 'value = calc(data)'], fn_pivot_metrics: ['Свести цифры', 'tbl = pivot(data)'],
+                fn_fetch_api: ['Запрос в интернет', 'data = http.get(url)'], fn_search_web: ['Поиск в сети', 'pages = web.search(q)'],
+                fn_parse_html: ['Прочитать страницу', 'text = clean(html)'], fn_scale_matrix: ['Подготовить речь', 'text = prepare(reply)'],
+                fn_run_forecast: ['Озвучить', 'audio = tts.say(text)'], fn_calc_confidence: ['Проверить уверенность', 'ok = confidence(r)'],
+                fn_plot_chart: ['Снять экран', 'img = screen.grab()'], fn_export_svg: ['Разобрать экран', 'text = ocr(img)'],
+                fn_check_cpu: ['Нагрузка процессора', 'cpu = psutil.cpu_percent()'], fn_scan_memory: ['Оперативная память', 'ram = psutil.virtual_memory()'],
+                fn_health_report: ['Состояние ПК', 'status = pc.health()'], fn_embed_query: ['Смысл запроса', 'vec = embed(text)'],
+                fn_semantic_search: ['Поиск по памяти', 'hits = kb.search(vec)'], fn_retrieve_context: ['Достать контекст', 'ctx = join(hits)']
+            };
+            LIBRARIES.forEach((x) => { if (L[x.id]) [x.name, x.code] = L[x.id]; });
+            FUNCTIONS.forEach((x) => { if (F[x.id]) [x.name, x.code] = F[x.id]; });
+        }
 
         const PRESETS = {
             'Анализ продаж Q4': {
@@ -868,7 +897,7 @@
             const h = window.innerHeight;
 
             scene = new THREE.Scene();
-            scene.background = new THREE.Color(EMBED ? 0x0d121a : 0x000104);        // embedded: the colour of the window's card
+            scene.background = new THREE.Color(EMBED ? 0x000000 : 0x000104);        // embedded: pure black, the window blends it away (mix-blend-mode: screen)
 
             camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 180);
             camera.position.copy(DEFAULT_CAM_POS);
@@ -2253,7 +2282,8 @@
             const t = (text || '').toLowerCase();
             const steps = [['fn_parse_intent', 12], ['fn_route_tools', 18]];
             if (/погод|курс|интернет|найд|новост|узнай|поиск|ютуб|youtube/.test(t)) steps.push(['fn_fetch_api', 140]);
-            else if (/систем|памят|нагруз|процесс|диск|батаре|громк/.test(t)) steps.push(['fn_check_cpu', 30]);
+            else if (/экран|скрин|что вижу|посмотри/.test(t)) steps.push(['fn_plot_chart', 120], ['fn_export_svg', 60]);
+            else if (/систем|нагруз|процесс|диск|батаре|громк|оператив/.test(t)) steps.push(['fn_check_cpu', 30], ['fn_scan_memory', 20]);
             else if (/запомн|заметк|дел|напомни|цел|календар/.test(t)) steps.push(['fn_memory_load', 20]);
             else steps.push(['fn_semantic_search', 25]);
             Object.assign(bridge, { active: true, queue: steps.map(([node, ms]) => ({ node, ms })), chain: [], reply: null, replyIn: false,
@@ -2266,7 +2296,7 @@
 
         function embedReply(text) {
             if (!bridge.active) embedCommand('');                  // an answer with no command heard (a reminder, a message)
-            bridge.queue.push({ node: 'fn_synthesize_reply', ms: 40 });
+            bridge.queue.push({ node: 'fn_synthesize_reply', ms: 40 }, { node: 'fn_scale_matrix', ms: 12 }, { node: 'fn_run_forecast', ms: 60 });
             bridge.reply = text || ''; bridge.replyIn = true;
             pumpLive(); finishLive();
         }

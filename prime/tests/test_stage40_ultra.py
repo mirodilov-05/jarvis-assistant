@@ -73,7 +73,10 @@ def test_classroom():
     assert any(i["course"] == "Химия" for i in today_items), "просроченное видно сегодня"
     assert any(i["course"] == "Алгебра" for i in today_items)
     assert not any(i["course"] == "Физика" for i in today_items), "завтрашнее не показывается сегодня"
-    assert cr.due_days(7).get((today + dt_days(1)).isoformat()), "завтра в списке недели"
+    from datetime import datetime as _dt
+    from unittest import mock
+    with mock.patch.object(core, "now", lambda: _dt(today.year, today.month, today.day, 9, 0)):      # the test's own «today», not the real clock
+        assert cr.due_days(7).get((today + dt_days(1)).isoformat()), "завтра в списке недели"
 
     assert "Алгебра" in cr.mark_done("сделал алгебру")
     assert next(i for i in cr._load() if i["course"] == "Алгебра")["done"] is True

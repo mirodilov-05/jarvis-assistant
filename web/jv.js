@@ -196,6 +196,7 @@
           <div class="rail-foot">
             <button class="btn ghost sm" id="btnK" title="Поиск по разделам и командам (Ctrl+K)">${svg("search")}<span>Найти… <span class="faint mono">Ctrl K</span></span></button>
             <button class="btn ghost sm" id="btnShow">${svg("monitor")}<span>Презентация</span></button>
+            <button class="btn ghost sm" id="btnNeural" title="3D-сфера: живая работа когнитивного графа">${svg("brain")}<span>Нейро-ядро 3D</span></button>
           </div>
         </nav>
         <div class="main">
@@ -219,6 +220,7 @@
     $("#btnMic").onclick = () => api("/api/listen", "POST").catch((e) => toast(e.message));
     $("#btnStop").onclick = () => api("/api/stop", "POST").catch(() => {});
     $("#btnShow").onclick = () => window.JVStage && JVStage.open();
+    $("#btnNeural").onclick = (e) => busy(e.currentTarget, async () => { const r = await api("/api/neural/open", "POST", {}); toast(r.reply || "Открываю"); });
     $("#btnK").onclick = openK;
     document.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); openK(); }
@@ -257,6 +259,7 @@
   function kItems(q) {
     const base = [...TABS.map((t) => ({ t: t.title, i: t.icon, go: () => go(t.id) })),
       { t: "Презентация о Джарвисе", i: "monitor", go: () => JVStage && JVStage.open() },
+      { t: "Нейро-ядро 3D (сфера)", i: "brain", go: () => api("/api/neural/open", "POST", {}).then((r) => toast(r.reply || "Открываю")).catch((e) => toast(e.message)) },
       { t: "Что на экране (Groq)", i: "eye", go: () => go("groq") },
       { t: "Знакомство заново", i: "user", go: () => JVSetup && JVSetup.open() }];
     const n = q.toLowerCase().trim();

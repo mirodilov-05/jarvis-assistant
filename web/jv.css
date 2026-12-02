@@ -240,6 +240,11 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1
 .core-card { position: relative; padding: 18px; display: grid; justify-items: center; gap: 10px; overflow: hidden; }
 .core-wrap { width: min(100%, 470px); aspect-ratio: 1; position: relative; }
 .core-wrap canvas { width: 100%; height: 100%; display: block; will-change: transform; }
+.neural-frame { width: 100%; height: 100%; border: 0; display: block; background: transparent; color-scheme: dark;
+  -webkit-mask-image: radial-gradient(closest-side, #000 70%, transparent 100%); mask-image: radial-gradient(closest-side, #000 70%, transparent 100%); }
+.home.core-s .core-wrap.neural { width: min(100%, 300px); }
+.home.core-m .core-wrap.neural { width: min(100%, 400px); }
+.home.core-l .core-wrap.neural { width: min(100%, 520px); }
 .core-state { font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
 .heard { min-height: 22px; text-align: center; color: var(--muted); font-size: 13px; max-width: 92%; }
 .said { min-height: 44px; text-align: center; font-size: 15.5px; max-width: 92%; line-height: 1.5; }

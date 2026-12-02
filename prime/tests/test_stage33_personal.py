@@ -99,6 +99,7 @@ def test_the_study_runs_every_part_and_survives_a_failure():
     with mock.patch.object(pc_profile, "PROFILE", prof_path), mock.patch.object(pc_profile, "scan", return_value=dict(PROFILE)), \
             mock.patch.dict(sys.modules, {"jarvis_plugin_games": games, "jarvis_plugin_appfinder": finder}), \
             mock.patch("pc_index.build", return_value={"built": True, "files": 1234}), \
+            mock.patch.object(core, "SETTINGS_FILE", Path(tempfile.mkdtemp()) / "settings.json"), \
             mock.patch.object(core, "save_setting", side_effect=lambda s, k, v: saved.__setitem__((s, k), v)), \
             mock.patch.object(core, "load_json", side_effect=lambda p, d: d if "settings" in str(p) else json.loads(Path(p).read_text(encoding="utf-8"))), \
             mock.patch.object(core, "emit"):
@@ -120,6 +121,7 @@ def test_the_owner_choice_of_music_is_never_overwritten():
     with mock.patch.object(pc_profile, "PROFILE", _temp_profile(None)), mock.patch.object(pc_profile, "scan", return_value=dict(PROFILE)), \
             mock.patch.dict(sys.modules, {"jarvis_plugin_games": None, "jarvis_plugin_appfinder": None}), \
             mock.patch("pc_index.build", return_value={}), \
+            mock.patch.object(core, "SETTINGS_FILE", Path(tempfile.mkdtemp()) / "settings.json"), \
             mock.patch.object(core, "save_setting", side_effect=lambda s, k, v: saved.__setitem__((s, k), v)), \
             mock.patch.object(core, "load_json", side_effect=lambda p, d: {"music": {"service": "yandex"}} if "settings" in str(p) else d), \
             mock.patch.object(core, "emit"):

@@ -1153,6 +1153,17 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
         reply = _ask_brain(text, source)
         if reply is not None:
             return reply
+    # The brain is not available: the offline rules (timers, tasks, notes, expenses, calculator, …) still act
+    try:
+        import offline_rules
+        offline = offline_rules.answer(text)
+    except Exception:  # noqa: BLE001
+        log.exception("offline rules unavailable")
+        offline = None
+    if offline:
+        LAST_ACTION.update(skill="offline.rules", tools="")
+        log.info("Offline rules handled: %s", text)
+        return offline
     fallback = next((s for s in SKILLS if s.name == "llm.chat"), None)
     if fallback:
         return fallback.handler(Ctx(text=text, lang=lang, source=source, config=config)) or ""

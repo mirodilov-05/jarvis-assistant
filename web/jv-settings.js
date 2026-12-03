@@ -235,6 +235,13 @@
       st.innerHTML = `<canvas class="stage-bg" aria-hidden="true"></canvas><div class="progress"></div><header></header><div class="body"></div><div class="caption" aria-live="polite"></div><footer></footer>`;
       document.body.appendChild(st);
       st.addEventListener("click", onStageClick);
+      st.addEventListener("pointermove", (e) => {               // the card under the pointer leans toward it
+        const c = e.target.closest(".stage .card, .stage .stat, .stage .col, .stage .flow > div, .stage .say"), prev = SL.tilt;
+        if (prev && prev !== c) { prev.style.removeProperty("--rx"); prev.style.removeProperty("--ry"); }
+        SL.tilt = c || null; if (!c) return;
+        const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
+        c.style.setProperty("--ry", `${(x * 14).toFixed(1)}deg`); c.style.setProperty("--rx", `${(-y * 14).toFixed(1)}deg`);
+      }, { passive: true });
       document.addEventListener("keydown", (e) => {
         if (st.hidden) return;
         if (e.key === "Escape") { e.preventDefault(); op("stop"); }
@@ -260,7 +267,7 @@
     const cards = (a) => `<div class="cards">${(a || []).map((c, i) => `<div class="card" style="--d:${i}"><span class="ic" style="color:var(--a)">${svg(c.i || "star")}</span><b>${esc(c.t)}</b><span>${esc(c.d)}</span></div>`).join("")}</div>`;
     const stats = (a) => `<div class="stats">${(a || []).map((c, i) => `<div class="stat card" style="--d:${i}"><b data-count="${Number(c.v) || 0}">0</b><span>${esc(c.l)}</span></div>`).join("")}</div>`;
     switch (x.kind) {
-      case "title": case "end": return `<div class="lay"><div class="kick">${esc(x.kicker || "")}</div><h2 class="hero">${esc(x.big)}</h2><p class="lead">${esc(x.sub || "")}</p>${pts(x.points)}</div>`;
+      case "title": case "end": return `<div class="lay"><div class="kick">${esc(x.kicker || "")}</div><h2 class="hero" aria-label="${esc(x.big)}">${[...String(x.big)].map((ch, k) => `<i class="ch" style="--k:${k}" aria-hidden="true">${ch === " " ? "&nbsp;" : esc(ch)}</i>`).join("")}</h2><p class="lead">${esc(x.sub || "")}</p>${pts(x.points)}</div>`;
       case "problem": return `<div class="lay">${head}<div class="flow">${(x.points || []).map((p, i) => `<div style="--d:${i}"><b>${String(i + 1).padStart(2, "0")}</b>${esc(p)}</div>`).join("")}</div><p class="lead">${lang === "ja" ? "＝ 毎日、何時間も" : lang === "en" ? "= hours, every day" : "= часы каждый день"}</p></div>`;
       case "quote": return `<div class="lay">${head}<p class="lead" style="font-size:clamp(22px,2.6vw,36px);color:var(--text)">«${esc(x.sub || "")}»</p></div>`;
       case "features": case "emotions": return `<div class="lay">${head}${cards(x.items)}</div>`;
@@ -269,8 +276,13 @@
       case "pipeline": return `<div class="lay">${head}<div class="flow">${(x.steps || []).map((p, i) => `<div style="--d:${i}"><b>${i + 1}</b>${esc(p)}<div class="muted small">${esc((x.points || [])[i] || "")}</div></div>`).join("")}</div></div>`;
       case "cycle": return `<div class="lay">${head}<div class="flow">${(x.cycle || []).map((p, i) => `<div style="--d:${i}"><b>↻</b>${esc(p)}</div>`).join("")}</div>${stats(x.stats)}</div>`;
       case "security": return `<div class="lay">${head}${pts(x.points)}</div>`;
-      case "layers": return `<div class="lay">${head}<div class="flow" style="flex-direction:column">${(x.layers || []).map((p, i) => { const [a, b] = String(p).split(/\s·\s|・/); return `<div style="--d:${i}"><b style="font-size:18px">${esc(a)}</b><span class="muted">${esc(b || "")}</span></div>`; }).join("")}</div></div>`;
+      case "layers": return `<div class="lay">${head}<div class="flow stack3d" style="flex-direction:column">${(x.layers || []).map((p, i) => { const [a, b] = String(p).split(/\s·\s|・/); return `<div style="--d:${i}"><b style="font-size:18px">${esc(a)}</b><span class="muted">${esc(b || "")}</span></div>`; }).join("")}</div></div>`;
       case "stats": return `<div class="lay">${head}${stats(x.stats)}</div>`;
+      case "orbit": {
+        const it = (x.items || []).slice(0, 10), n = it.length || 1;
+        return `<div class="lay">${head}<div class="orbit" style="--n:${n}"><div class="tilt"><div class="ring">${it.map((c, i) => `<div class="it" style="--a:${(i * 360 / n).toFixed(1)}deg"><div class="in"><span class="ic">${svg(c.i || "star")}</span><b>${esc(c.t)}</b><small>${esc(c.d)}</small></div></div>`).join("")}</div></div><div class="ocore"><span>${esc(x.title || "Jarvis")}</span></div></div></div>`;
+      }
+      case "multitask": return `<div class="lay">${head}<div class="mt"><div class="desk" aria-hidden="true">${(x.windows || []).slice(0, 4).map((w, i) => `<div class="win" style="--w:${i}"><i></i><i></i><i></i><span>${esc(w)}</span></div>`).join("")}</div><div class="say-list">${(x.phrases || []).map((p, i) => `<div class="say" style="--d:${i}">${svg("mic")}<span>${esc(p)}</span></div>`).join("")}</div></div></div>`;
       case "demo": return `<div class="lay">${head}<div class="flow">${(x.phrases || []).map((p, i) => `<div style="--d:${i}">${svg("mic")} ${esc(p)}</div>`).join("")}</div></div>`;
       default: return `<div class="lay">${head}${pts(x.points)}</div>`;
     }
@@ -300,7 +312,8 @@
       SL.raf = requestAnimationFrame(loop);
       const c = el.querySelector(".stage-bg"), dpr = Math.min(1.5, devicePixelRatio || 1), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-      if (t - (SL.bgT || 0) > 40 && window.JarvisCore?.earth) { SL.bgT = t; JarvisCore.earth(c, t, JV.accent().rgb); }
+      if (window.Stage3D) Stage3D.draw(c, t, JV.accent().rgb, SL.st?.slide?.kind || "title");
+      else if (t - (SL.bgT || 0) > 40 && window.JarvisCore?.earth) { SL.bgT = t; JarvisCore.earth(c, t, JV.accent().rgb); }
       if (SL.st?.auto && SL.words) { const n = Math.floor(Math.min(1, (performance.now() - SL.at) / 1000 / SL.est) * SL.words); el.querySelectorAll(".caption span").forEach((sp, i) => sp.classList.toggle("on", i < n)); }
     };
     if (!SL.raf) SL.raf = requestAnimationFrame(loop);

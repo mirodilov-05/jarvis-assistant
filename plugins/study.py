@@ -507,6 +507,77 @@ def _mark(ctx: Ctx):
     return ask_confirm(ctx, f"Отметить {n} {_n(n, 'ответ', 'ответа', 'ответов')} на странице? Кнопку отправки не нажму.", go)
 
 
+# ---------------------------------------------------------------- автопилот: сам изучает тему
+
+@skill("study.autopilot", title={"ru": "Изучить тему самому: найти видео, выучить, проверить себя, сделать слайды"},
+       patterns={"ru": [r"^(?:джарвис )?(?:выучи|изучи|освой|разберись в|разберись с) (?:сам |самостоятельно )?тему (?P<t>.+)$",
+                        r"^(?:джарвис )?(?:сам |самостоятельно )(?:выучи|изучи) (?:тему )?(?P<t>.+)$"]},
+       examples={"ru": ["Изучи сам тему нейронные сети"]}, priority=2)
+def autopilot(ctx: Ctx) -> str:
+    if study.AUTO["running"]:
+        return f"Я уже изучаю тему «{study.AUTO['topic']}». Скажите «как идёт изучение» или «останови изучение»."
+    topic = nominative(ctx.group("t")).strip()
+    if len(topic) < 3:
+        return "Какую тему изучить?"
+
+    def job():
+        try:
+            res = study.autopilot(topic, 3, True, say=lambda t: core.speak(t, "ru"))
+            core.speak(study.autopilot_report(res), "ru")
+        except Exception as e:  # noqa: BLE001
+            core.log.exception("autopilot failed")
+            core.speak(str(e) or "Не получилось изучить тему.", "ru")
+    threading.Thread(target=job, daemon=True, name="study-autopilot").start()
+    return (f"Берусь за тему «{topic}». Найду видео, прочитаю их, сам себя проверю и сделаю слайды. "
+            "Можете заниматься своими делами, я скажу, когда закончу.")
+
+
+@skill("study.progress", title={"ru": "Как идёт самостоятельное изучение"},
+       patterns={"ru": [r"^(?:джарвис )?(?:как идёт|как идет|что с) (?:изучение|учёба|учеба)(?: темы)?$",
+                        r"^(?:джарвис )?(?:что ты (?:сейчас )?делаешь|что ты изучил)$"]},
+       examples={"ru": ["Как идёт изучение"]}, priority=2)
+def progress(ctx: Ctx) -> str:
+    a = study.AUTO
+    if a["running"]:
+        return f"Тема «{a['topic']}»: сейчас {a['step']}."
+    if a["result"]:
+        return study.autopilot_report(a["result"])
+    return "Сейчас я ничего не изучаю. Скажите «изучи тему …»."
+
+
+@skill("study.autopilot_stop", title={"ru": "Остановить самостоятельное изучение"},
+       patterns={"ru": [r"^(?:джарвис )?(?:останови|прекрати|хватит|отмени) (?:изучение|учёбу|учебу)(?: темы)?$"]},
+       examples={"ru": ["Останови изучение"]}, priority=2)
+def autopilot_stop(ctx: Ctx) -> str:
+    if not study.AUTO["running"]:
+        return "Я ничего не изучаю."
+    study.AUTO["cancel"].set()
+    return "Хорошо, закончу текущий шаг и остановлюсь."
+
+
+@skill("study.slides", title={"ru": "Сделать и открыть слайды урока"},
+       patterns={"ru": [r"^(?:джарвис )?(?:сделай|подготовь|составь) слайды(?: по уроку| по теме)?(?: (?P<n>.+))?$",
+                        r"^(?:джарвис )?(?:открой|покажи) слайды(?: урока)?(?: (?P<o>.+))?$"]},
+       examples={"ru": ["Сделай слайды по уроку"]}, priority=2)
+def slides(ctx: Ctx) -> str:
+    if study.AUTO["running"]:                          # «изучи тему … и сделай слайды»: слайды он и так сделает в конце
+        return "Слайды сделаю сам, когда закончу изучение."
+    g = ctx.match.groupdict()
+    l = study.find(g.get("n") or g.get("o")) if (g.get("n") or g.get("o")) else study.active()
+    if not l:
+        return NEED
+    path = study.folder(l["folder"]) / "slides" / "index.html"
+    if re.match(r"^(?:джарвис )?(?:открой|покажи)", ctx.norm) and path.exists():
+        os.startfile(str(path))      # type: ignore[attr-defined]
+        return f"Открываю слайды урока «{l['title']}»."
+
+    def job() -> str:
+        p = study.make_slides(l["folder"])
+        os.startfile(str(p))             # type: ignore[attr-defined]
+        return f"Слайды урока «{l['title']}» готовы и открыты. Листайте стрелками, F — на весь экран."
+    return _bg(job, f"Делаю слайды по уроку «{l['title']}».")
+
+
 core._LONG_OK.update({"study.create", "study.add_text", "study.ask", "study.recall", "study.rename", "study.open",
                       "study.delete", "study.add_file", "study.quiz", "study.summary", "study.notes_open", "study.folder",
-                      "study.solve", "study.video", "study.add_clip", "study.add_screen"})
+                      "study.solve", "study.video", "study.autopilot", "study.slides", "study.add_clip", "study.add_screen"})

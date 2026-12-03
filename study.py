@@ -843,3 +843,186 @@ def describe_solution(questions: list[dict], limit: int = 4) -> str:
             parts.append(f"Вопрос {n}: не уверен")
     more = f" И ещё {len(questions) - limit}." if len(questions) > limit else ""
     return ". ".join(parts) + "." + more
+
+
+# ---------------------------------------------------------------------------
+# самопроверка и слайды
+# ---------------------------------------------------------------------------
+
+def self_test(name: str, limit: int = 10) -> dict:
+    """Джарвис сам решает тест по уроку, опираясь только на конспект: так видно, выучил ли он тему.
+    Ошибки превращаются в карточки. Без мозга возвращает {"asked": 0}."""
+    items = quiz(name)[:limit]
+    right = asked = 0
+    wrong = []
+    for it in items:
+        ctx = "\n".join(h["text"] for h in retrieve(name, it["q"] + " " + " ".join(it["options"]), 3))
+        opts = "\n".join(f"{i + 1}) {o}" for i, o in enumerate(it["options"]))
+        raw = ask_brain("Ответь на тестовый вопрос по материалам. Верни только номер верного варианта цифрой.",
+                        f"Материалы:\n{ctx}\n\nВопрос: {it['q']}\n{opts}", 8)
+        m = re.search(r"\d", raw or "")
+        if not m:
+            continue
+        asked += 1
+        if int(m.group()) - 1 == it["answer"]:
+            right += 1
+        else:
+            wrong.append(it)
+    if wrong:
+        with LOCK:
+            cs = _read(ROOT / name / "cards.json", [])
+            have = {re.sub(r"\W+", "", c["q"].lower()) for c in cs}
+            for it in wrong:
+                k = re.sub(r"\W+", "", it["q"].lower())
+                if k not in have:
+                    cs.append({"id": f"t-{len(cs) + 1}", "q": it["q"], "a": it["options"][it["answer"]], "src": 0,
+                               "ease": 2.5, "interval": 0, "reps": 0, "lapses": 0, "due": _now()[:10]})
+            _write(ROOT / name / "cards.json", cs)
+    if asked:
+        log_session(name, asked, right)
+    return {"asked": asked, "right": right, "wrong": len(wrong)}
+
+
+SLIDES_SYSTEM = (
+    "Сделай слайды для короткой лекции по конспекту. Верни ТОЛЬКО JSON-массив: "
+    '[{"title": "заголовок слайда", "bullets": ["короткий тезис", "..."]}]. 6-10 слайдов: вступление, основные идеи, '
+    "примеры, вывод. На слайде 2-4 коротких тезиса (до 12 слов). Ничего не выдумывай сверх конспекта.")
+
+
+def slides_data(name: str) -> list[dict]:
+    meta = _read(ROOT / name / "lesson.json", {})
+    title = meta.get("title", name)
+    try:
+        notes = (ROOT / name / "notes.md").read_text(encoding="utf-8")
+    except OSError:
+        notes = ""
+    data = parse_json(ask_brain(SLIDES_SYSTEM, notes[:9000], 1800))
+    out = []
+    for s in data if isinstance(data, list) else []:
+        if isinstance(s, dict) and s.get("title"):
+            b = [str(x) for x in s.get("bullets", []) if x][:5]
+            out.append({"title": str(s["title"])[:90], "bullets": b})
+    if len(out) < 3:                                   # без мозга: слайды из конспекта
+        out = [{"title": title, "bullets": [meta.get("subject") or "Конспект по материалам урока"]}]
+        for sec in re.split(r"\n(?=## )", notes)[1:]:
+            head = re.match(r"## (?:\d+\. )?(.+)", sec)
+            pts = [p.strip() for p in re.findall(r"^- (.+)$", sec, re.M)]
+            for i in range(0, min(len(pts), 12), 4):
+                out.append({"title": (head.group(1) if head else "Главное")[:80] + (f" ({i // 4 + 1})" if i else ""),
+                            "bullets": pts[i:i + 4]})
+        qs = [c["q"] for c in cards(name)[:4]]
+        if qs:
+            out.append({"title": "Проверьте себя", "bullets": qs})
+    return out
+
+
+_DECK = """<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__TITLE__</title><style>
+:root{--bg:#0f1420;--fg:#eef2fb;--mut:#9aa6c0;--ac:#6ea8ff}
+@media (prefers-color-scheme:light){:root{--bg:#f6f8fc;--fg:#141a2a;--mut:#56617d;--ac:#2563eb}}
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:Segoe UI,system-ui,sans-serif}
+.s{position:absolute;inset:0;display:none;flex-direction:column;justify-content:center;padding:8vh 9vw;animation:in .4s ease}
+.s.on{display:flex}@keyframes in{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+h1{font-size:clamp(28px,5vw,60px);margin:0 0 4vh;color:var(--ac);line-height:1.1}
+li{font-size:clamp(18px,2.6vw,32px);margin:1.4vh 0;line-height:1.35}
+.n{position:fixed;right:20px;bottom:14px;color:var(--mut);font-size:14px}.h{position:fixed;left:20px;bottom:14px;color:var(--mut);font-size:14px}
+</style></head><body>__SLIDES__<div class="h">← → листать · F — на весь экран</div><div class="n" id="n"></div>
+<script>var s=[].slice.call(document.querySelectorAll('.s')),i=0;function g(k){i=Math.max(0,Math.min(s.length-1,k));
+s.forEach(function(e,j){e.classList.toggle('on',j==i)});document.getElementById('n').textContent=(i+1)+' / '+s.length}
+document.addEventListener('keydown',function(e){if(e.key=='ArrowRight'||e.key==' '||e.key=='PageDown')g(i+1);
+if(e.key=='ArrowLeft'||e.key=='PageUp')g(i-1);if(e.key=='f'||e.key=='F')document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()});
+document.addEventListener('click',function(e){g(e.clientX>innerWidth/2?i+1:i-1)});g(0)</script></body></html>"""
+
+
+def make_slides(name: str) -> Path:
+    """Слайды урока одним HTML-файлом (без интернета и библиотек): data/lessons/<урок>/slides/index.html."""
+    import html as _h
+    meta = _read(ROOT / name / "lesson.json", {})
+    slides = slides_data(name)
+    body = "".join("<section class=\"s\"><h1>%s</h1><ul>%s</ul></section>" % (
+        _h.escape(s["title"]), "".join(f"<li>{_h.escape(b)}</li>" for b in s["bullets"])) for s in slides)
+    path = ROOT / name / "slides" / "index.html"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(_DECK.replace("__TITLE__", _h.escape(meta.get("title", name))).replace("__SLIDES__", body), encoding="utf-8")
+    return path
+
+
+# ---------------------------------------------------------------------------
+# автопилот: тема → видео → конспект → самопроверка → слайды, без участия человека
+# ---------------------------------------------------------------------------
+
+AUTO = {"running": False, "cancel": threading.Event(), "topic": "", "step": "", "log": [], "result": None}
+
+
+def find_videos(topic: str, n: int = 8) -> list[dict]:
+    apps = sys.modules.get("jarvis_plugin_apps")
+    return apps.youtube_list(topic, n) if apps else []
+
+
+def autopilot(topic: str, videos: int = 3, slides: bool = True, say=None) -> dict:
+    """Изучает тему сам. Каждый шаг пишет в AUTO["log"]; между шагами проверяет, не сказали ли «стоп».
+    say(текст) — голосовые отчёты по ходу. Возвращает итог. Ничего не нажимает на экране, только читает субтитры."""
+    say = say or (lambda t: None)
+    cancel = AUTO["cancel"]
+    cancel.clear()
+    AUTO.update(running=True, topic=topic, step="старт", log=[], result=None)
+    res = {"topic": topic, "videos": [], "skipped": 0, "cards": 0, "self_test": None, "slides": "", "stopped": False}
+
+    def note(step: str) -> None:
+        AUTO["step"] = step
+        AUTO["log"].append(f"{_now()[11:]} {step}")
+
+    try:
+        lesson = create(topic)
+        name = lesson["folder"]
+        res["lesson"] = lesson["title"]
+        note("ищу видео")
+        found = find_videos(topic + " лекция объяснение", 10)
+        if not found:
+            raise RuntimeError("Не нашёл видео по этой теме: проверьте интернет.")
+        for v in found:
+            if len(res["videos"]) >= videos or cancel.is_set():
+                break
+            note(f"читаю: {v['title'][:60]}")
+            try:
+                title, text = video_transcript(f"https://www.youtube.com/watch?v={v['id']}")
+                if len(text) < 800:
+                    res["skipped"] += 1
+                    continue
+                r = learn(name, text, title, "video", f"https://www.youtube.com/watch?v={v['id']}")
+                if not r.get("duplicate"):
+                    res["videos"].append(title)
+                    res["cards"] += r["cards"]
+                    say(f"Изучил видео {len(res['videos'])} из {videos}.")
+            except Exception:  # noqa: BLE001 — нет субтитров или сеть мигнула: берём следующее
+                res["skipped"] += 1
+        if cancel.is_set():
+            res["stopped"] = True
+        elif not res["videos"]:
+            raise RuntimeError("У найденных видео нет субтитров, учиться не по чему. Попробуйте другую формулировку темы.")
+        if not res["stopped"]:
+            note("проверяю себя тестом")
+            res["self_test"] = self_test(name)
+        if slides and not res["stopped"] and not cancel.is_set():
+            note("делаю слайды")
+            res["slides"] = str(make_slides(name))
+        res["stopped"] = res["stopped"] or cancel.is_set()
+        note("готово" if not res["stopped"] else "остановлено")
+        return res
+    finally:
+        AUTO.update(running=False, result=res)
+
+
+def autopilot_report(res: dict) -> str:
+    if not res.get("videos") and not res.get("stopped"):
+        return "Изучить тему не получилось."
+    bits = [f"Тема «{res.get('lesson', res['topic'])}»: изучил видео {len(res['videos'])}, карточек {res['cards']}."]
+    st = res.get("self_test")
+    if st and st["asked"]:
+        bits.append(f"Сам себя проверил: {st['right']} из {st['asked']} верно" +
+                    (", ошибки добавил в карточки." if st["wrong"] else "."))
+    if res.get("slides"):
+        bits.append("Слайды готовы, скажите «открой слайды».")
+    if res.get("stopped"):
+        bits.insert(0, "Остановился по вашей команде.")
+    return " ".join(bits)

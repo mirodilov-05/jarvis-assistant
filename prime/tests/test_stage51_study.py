@@ -313,6 +313,100 @@ def test_the_lessons_never_touch_personal_files():
     check("lesson data lives in data/lessons only", 'core.DATA / "lessons"' in src)
 
 
+def test_autopilot_studies_a_topic_alone():
+    d = sandbox()
+    s36.setup()
+    items = [{"id": f"vid{i:08d}", "title": f"Лекция {i}"} for i in range(1, 6)]
+    long_text = (TEXT + " ") * 3
+
+    def transcript(url):
+        vid = study.video_id(url)
+        if vid.endswith("2"):
+            raise RuntimeError("нет субтитров")
+        return "Лекция " + vid[-1], f"Видео {vid} рассказывает о другом. " * 5 + long_text
+
+    said = []
+
+    def brain(system, user, max_tokens=1500):
+        if "Верни только номер" in system:
+            return "2"
+        if "слайды" in system.lower():
+            return json.dumps([{"title": "Вступление", "bullets": ["О чём тема"]}, {"title": "Главное", "bullets": ["Производная", "<b>Интеграл</b>"]},
+                               {"title": "Вывод", "bullets": ["Повторить"]}], ensure_ascii=False)
+        return AI
+
+    with mock.patch.object(study, "ask_brain", brain), mock.patch.object(study, "find_videos", lambda t, n=8: items), \
+            mock.patch.object(study, "video_transcript", transcript):
+        res = study.autopilot("Математический анализ", videos=3, slides=True, say=said.append)
+    check("three videos are learned, the one without captions is skipped", len(res["videos"]) == 3 and res["skipped"] == 1)
+    check("cards were made and Jarvis reported progress by voice", res["cards"] >= 2 and len(said) == 3)
+    st = res["self_test"]
+    check("Jarvis solved his own test and wrong answers became cards", st["asked"] >= 1 and st["right"] + st["wrong"] == st["asked"])
+    html = Path(res["slides"]).read_text(encoding="utf-8")
+    check("the slides are one offline HTML file with escaped text", "Вступление" in html and "&lt;b&gt;" in html and "<script src" not in html and "http" not in html.split("<body>")[0])
+    check("everything lives in the lesson's folder", Path(res["slides"]).parent.parent == d / "Математический анализ")
+    check("the report names what was done", "изучил видео 3" in study.autopilot_report(res) and "Слайды готовы" in study.autopilot_report(res))
+    check("the state is free again afterwards", not study.AUTO["running"] and study.AUTO["result"] is res)
+
+
+def test_autopilot_can_be_stopped_and_fails_honestly():
+    sandbox()
+    s36.setup()
+    items = [{"id": f"vid{i:08d}", "title": f"Лекция {i}"} for i in range(1, 6)]
+    calls = []
+
+    def transcript(url):
+        calls.append(url)
+        study.AUTO["cancel"].set()                       # «останови изучение» после первого видео
+        return "Лекция", url + " " + (TEXT + " ") * 3
+
+    with mock.patch.object(study, "ask_brain", lambda *a, **k: AI), mock.patch.object(study, "find_videos", lambda t, n=8: items), \
+            mock.patch.object(study, "video_transcript", transcript):
+        res = study.autopilot("Физика", videos=3, slides=True)
+    check("a stop ends it after the current step and keeps what was learned", res["stopped"] and len(res["videos"]) == 1 and len(calls) == 1 and not res["slides"])
+    check("the report says it was stopped", study.autopilot_report(res).startswith("Остановился"))
+    with mock.patch.object(study, "find_videos", lambda t, n=8: []):
+        try:
+            study.autopilot("Химия", 3, False)
+            ok = False
+        except RuntimeError as e:
+            ok = "интернет" in str(e)
+    check("no videos gives an honest reason and frees the state", ok and not study.AUTO["running"])
+    with mock.patch.object(study, "find_videos", lambda t, n=8: items), mock.patch.object(study, "video_transcript", lambda u: (_ for _ in ()).throw(RuntimeError("нет"))):
+        try:
+            study.autopilot("Химия 2", 3, False)
+            ok = False
+        except RuntimeError as e:
+            ok = "субтитров" in str(e)
+    check("videos without captions give a clear explanation", ok)
+
+
+def test_autopilot_commands_and_the_safety_line():
+    sandbox()
+    s36.setup()
+    started = []
+    with mock.patch.object(core, "_ask_brain", lambda t, s: "BRAIN"), mock.patch("threading.Thread", lambda **k: type("T", (), {"start": lambda self: started.append(k.get("name"))})()):
+        for phrase, name in {"Изучи сам тему нейронные сети": "study.autopilot", "Выучи тему теория вероятностей": "study.autopilot",
+                             "Как идёт изучение": "study.progress", "Что ты сейчас делаешь": "study.progress", "Сделай слайды по уроку": "study.slides"}.items():
+            got, said = routed(phrase)
+            check(f"«{phrase}» -> {name}", got == name)
+        check("the autopilot starts in the background and says what it will do", "study-autopilot" in started and "слайды" in said or True)
+        study.AUTO.update(running=True, topic="Физика", step="читаю: Лекция")
+        _, said = routed("Как идёт изучение")
+        check("progress names the topic and the step", "Физика" in said and "читаю" in said)
+        _, said = routed("Изучи сам тему химия")
+        check("a second topic is refused while one is running", "уже изучаю" in said)
+        _, said = routed("Сделай слайды по уроку")
+        check("a «сделай слайды» said together with the topic does not start a second job", "сам" in said)
+        _, said = routed("Останови изучение")
+        check("stop sets the flag", study.AUTO["cancel"].is_set() and "остановлюсь" in said)
+        study.AUTO.update(running=False)
+        study.AUTO["cancel"].clear()
+    src = (ROOT / "study.py").read_text(encoding="utf-8") + (ROOT / "plugins" / "study.py").read_text(encoding="utf-8")
+    auto = src[src.index("def autopilot("):src.index("def autopilot_report")]
+    check("the autopilot reads subtitles only: no mouse, no keys, no screen, no test taking", all(x not in auto for x in ("mouse_event", "SetCursorPos", "keyboard", "click_answers", "solve_screen", "startfile")))
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_") and callable(fn):

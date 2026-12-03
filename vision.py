@@ -50,6 +50,12 @@ def _window() -> tuple[str, tuple[int, int, int, int]]:
 
 def capture() -> tuple[str, np.ndarray]:
     """(window title, RGB uint8 image) of the active window."""
+    title, img, _rect = capture_ex()
+    return title, img
+
+
+def capture_ex() -> tuple[str, np.ndarray, tuple[int, int, int, int]]:
+    """Like capture(), plus the window's rectangle on the screen (for clicking what the picture shows)."""
     old = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))   # real pixels on scaled (125%/150%) screens
     try:
         title, (l, t, r, b) = _window()
@@ -68,7 +74,7 @@ def capture() -> tuple[str, np.ndarray]:
     finally:
         user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(old) if old else ctypes.c_void_p(-1))
     img = np.frombuffer(buf.raw, dtype=np.uint8).reshape(h, w, 4)[:, :, 2::-1]   # BGRA -> RGB
-    return title, img
+    return title, img, (l, t, r, b)
 
 
 def shrink(img: np.ndarray, max_side: int = MAX_SIDE) -> np.ndarray:

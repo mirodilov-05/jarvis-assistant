@@ -116,6 +116,9 @@ def _in_video(ctx: Ctx):
                         r"на весь экран|выйди из полного экрана|включи субтитры|выключи субтитры|субтитры)$"]},
        examples={"ru": ["Следующее видео", "Видео на весь экран"]}, priority=4)
 def yt_control(ctx: Ctx):
+    v = sys.modules.get("jarvis_plugin_video")
+    if v and v._alive() and re.search(r"следующ|предыдущ|дальше", ctx.match.group("a")):
+        return None                                   # идёт очередь найденных видео: переключает plugins/video.py
     if not _in_video(ctx):
         return None
     a = ctx.match.group("a")

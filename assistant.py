@@ -764,6 +764,20 @@ def _transcribe_cloud(audio: np.ndarray, accurate: bool, lang_hint: str | None, 
     text, lang, segs = res["text"], res["lang"], res["segments"]
     if lang not in core.LANGS:
         lang = allowed[0]
+    # Whisper's language guess is wrong on short Russian phrases («en» for «почему ты отвечаешь…»). Cyrillic text under
+    # another label is Russian: decode it again with the language fixed (much more exact than the English guess)
+    # and answer in Russian.
+    letters = re.findall(r"[a-zа-яё]", text.lower())
+    cyrillic = sum("а" <= c <= "я" or c == "ё" for c in letters)
+    if letters and lang not in ("ru", "uz") and "ru" in allowed and cyrillic > len(letters) * 0.6:
+        log.info("STT language guess %r on Cyrillic words: decoded again as ru", lang)
+        lang = "ru"
+        if not lang_hint:
+            try:
+                res = cloud.transcribe(audio, "ru", PROMPTS.get("ru") if accurate and hint else None)
+                text, segs = res["text"] or text, res["segments"] or segs
+            except Exception:  # noqa: BLE001 — keep the first result
+                log.exception("second STT pass failed")
     if not text:
         return "", lang, False
     if segs:

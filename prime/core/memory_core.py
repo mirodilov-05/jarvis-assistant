@@ -22,6 +22,10 @@ CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY, amount REAL NOT NULL
   note TEXT NOT NULL DEFAULT '', created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cards(id INTEGER PRIMARY KEY, front TEXT NOT NULL, back TEXT NOT NULL,
   ease REAL NOT NULL DEFAULT 2.5, interval_days INTEGER NOT NULL DEFAULT 0, due TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS aliases(id INTEGER PRIMARY KEY, phrase TEXT NOT NULL UNIQUE,
+  means TEXT NOT NULL, created TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS unknown_commands(id INTEGER PRIMARY KEY, phrase TEXT NOT NULL UNIQUE,
+  n INTEGER NOT NULL DEFAULT 1, first TEXT NOT NULL, last TEXT NOT NULL);
 """
 
 
@@ -68,6 +72,72 @@ class Memory:
 
     async def add_note(self, text: str) -> int:
         return await asyncio.to_thread(self._exec, "INSERT INTO notes(text,created) VALUES(?,?)", (text, _now()))
+
+    async def notes(self, limit: int = 10, today_only: bool = False) -> list[dict[str, Any]]:
+        if today_only:
+            sql = "SELECT * FROM notes WHERE created >= ? ORDER BY id DESC LIMIT ?"
+            args = (f"{datetime.now().date().isoformat()}", limit)
+        else:
+            sql, args = "SELECT * FROM notes ORDER BY id DESC LIMIT ?", (limit,)
+        rows = await asyncio.to_thread(self._all, sql, args)
+        return list(reversed(rows))
+
+    async def search_notes(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
+        like = f"%{query.strip().strip('%_')}%"
+        rows = await asyncio.to_thread(self._all, "SELECT * FROM notes WHERE text LIKE ? ORDER BY id DESC LIMIT ?",
+                                        (like, limit))
+        return list(reversed(rows))
+
+    async def delete_note(self, note_id: int = 0) -> dict[str, Any] | None:
+        """0 — последняя. Возвращает удалённую заметку или None."""
+        def do() -> dict[str, Any] | None:
+            if note_id:
+                row = self._conn.execute("SELECT * FROM notes WHERE id=?", (note_id,)).fetchone()
+            else:
+                row = self._conn.execute("SELECT * FROM notes ORDER BY id DESC LIMIT 1").fetchone()
+            if not row:
+                return None
+            self._conn.execute("DELETE FROM notes WHERE id=?", (row["id"],))
+            self._conn.commit()
+            return dict(row)
+        return await asyncio.to_thread(do)
+
+    # ---- свои команды (алиасы) и «школа» непонятных фраз
+    async def save_alias(self, phrase: str, means: str) -> int:
+        def do() -> int:
+            cur = self._conn.execute(
+                "INSERT INTO aliases(phrase,means,created) VALUES(?,?,?) "
+                "ON CONFLICT(phrase) DO UPDATE SET means=excluded.means", (phrase, means, _now()))
+            self._conn.commit()
+            return cur.lastrowid or 0
+        return await asyncio.to_thread(do)
+
+    async def get_alias(self, phrase: str) -> dict[str, Any] | None:
+        phrase = phrase.strip().lower()
+        if not phrase:
+            return None
+        rows = await asyncio.to_thread(self._all, "SELECT * FROM aliases WHERE phrase=?", (phrase,))
+        return rows[0] if rows else None
+
+    async def aliases(self) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._all, "SELECT * FROM aliases ORDER BY id")
+
+    async def save_unknown(self, phrase: str) -> None:
+        phrase = phrase.strip().lower()
+        if not phrase:
+            return
+
+        def do() -> None:
+            self._conn.execute(
+                "INSERT INTO unknown_commands(phrase,n,first,last) VALUES(?,?,?,?) "
+                "ON CONFLICT(phrase) DO UPDATE SET n=n+1, last=excluded.last",
+                (phrase, 1, _now(), _now()))
+            self._conn.commit()
+        await asyncio.to_thread(do)
+
+    async def unknown_top(self, limit: int = 20) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._all,
+                                       "SELECT * FROM unknown_commands ORDER BY n DESC, last DESC LIMIT ?", (limit,))
 
     async def add_expense(self, amount: float, category: str, note: str = "") -> int:
         return await asyncio.to_thread(self._exec, "INSERT INTO expenses(amount,category,note,created) VALUES(?,?,?,?)",

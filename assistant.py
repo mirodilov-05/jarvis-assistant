@@ -635,7 +635,8 @@ def whisper(kind: str = "main"):
 
 
 PROMPTS = {
-    "ru": "Открой Telegram. Включи Яндекс Музыку. Стоп музыка. Закрой вкладку. Выключи ноутбук. YouTube, WhatsApp, Steam, Discord, CS2.",
+    "ru": "Джарвис, открой Telegram. Включи Яндекс Музыку. Стоп музыка. Закрой вкладку. Сверни все окна. Разложи окна. "
+          "Открой Яндекс и Телеграм рядом. Какая погода? Что на экране? Таймер на десять минут. YouTube, WhatsApp, Steam, Discord, CS2.",
     "uz": "Jarvis, telegramni och, vazifa qo'sh, nechta vazifam bor, yozib ol, to'xtat.",
     "en": "Open telegram. Open the chats. What time is it. Play music. Search the web for the weather. "
           "Switch to japanese. Close the browser.",
@@ -746,24 +747,31 @@ def _transcribe_cloud(audio: np.ndarray, accurate: bool, lang_hint: str | None, 
     """Groq Whisper large-v3 turbo: ~0.3 s, nothing on the GPU."""
     allowed = langs()
     lang = lang_hint or (allowed[0] if len(allowed) == 1 else None)
-    res = cloud.transcribe(audio, lang, PROMPTS.get(lang or "ru") if accurate and hint else None)
+    fixed_ru = bool(accurate and not lang_hint and lang is None and allowed and allowed[0] == "ru")
+    if fixed_ru:
+        lang = "ru"          # the owner speaks Russian: a fixed language is far more exact than Whisper's guess on a short phrase
+    res = cloud.transcribe(audio, lang, PROMPTS.get(lang or "ru") if accurate and hint else None, accurate=accurate)
     text, lang, segs = res["text"], res["lang"], res["segments"]
+
+    def _score(r: dict) -> float:
+        sg = r["segments"]
+        return sum(float(x.get("avg_logprob", 0)) for x in sg) / len(sg) if sg else -0.3
+
+    if fixed_ru and (not text or _score(res) < -0.75):
+        try:      # poor result: maybe it was not Russian at all (English, Japanese) — let Whisper guess and keep the better one
+            alt = cloud.transcribe(audio, None, None, accurate=accurate)
+            if alt["text"] and (not text or _score(alt) > _score(res) + 0.1):
+                log.info("STT: the free guess (%s, %.2f) beat fixed Russian (%.2f)", alt["lang"], _score(alt), _score(res))
+                res = alt
+                text, lang, segs = res["text"], res["lang"], res["segments"]
+        except Exception:  # noqa: BLE001 — keep the first result
+            log.exception("second STT pass failed")
     if lang not in core.LANGS:
         lang = allowed[0]
-    # Whisper's language guess is wrong on short Russian phrases («en» for «почему ты отвечаешь…»). Cyrillic text under
-    # another label is Russian: decode it again with the language fixed (much more exact than the English guess)
-    # and answer in Russian.
     letters = re.findall(r"[a-zа-яё]", text.lower())
     cyrillic = sum("а" <= c <= "я" or c == "ё" for c in letters)
     if letters and lang not in ("ru", "uz") and "ru" in allowed and cyrillic > len(letters) * 0.6:
-        log.info("STT language guess %r on Cyrillic words: decoded again as ru", lang)
-        lang = "ru"
-        if not lang_hint:
-            try:
-                res = cloud.transcribe(audio, "ru", PROMPTS.get("ru") if accurate and hint else None)
-                text, segs = res["text"] or text, res["segments"] or segs
-            except Exception:  # noqa: BLE001 — keep the first result
-                log.exception("second STT pass failed")
+        lang = "ru"            # the words are Cyrillic: whatever the label says, it is Russian
     if not text:
         return "", lang, False
     if segs:
@@ -1267,7 +1275,13 @@ class Listener:
                 self.interruption(np.concatenate(self.utter), final=False)
 
             # 4) the phrase is over
-            end_silence = 0.5 if (talking and self.mode == "idle") else min(0.7, float(cfg("voice", "end_silence", 0.7)))
+            base_silence = float(cfg("voice", "end_silence", 0.7))
+            if talking and self.mode == "idle":
+                end_silence = 0.5
+            elif self.mode != "idle" or self.woken:     # a command: people pause in the middle («включи… <пауза> самопрезентацию»)
+                end_silence = max(base_silence, float(cfg("voice", "command_silence", 1.1)))
+            else:
+                end_silence = min(0.7, base_silence)
             limit = 20.0 if (self.mode != "idle" or self.woken) else (4.5 if GAME["on"] else 10.0)
             if self.quiet >= end_silence or dur > limit + 0.5:
                 audio, woken, over = np.concatenate(self.utter), self.woken, self.over_speech

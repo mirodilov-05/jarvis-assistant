@@ -92,23 +92,37 @@ def wav_bytes(pcm: np.ndarray, rate: int = SAMPLE_RATE) -> bytes:
 _LANG_NAMES = {"russian": "ru", "uzbek": "uz", "english": "en", "ukrainian": "ru", "belarusian": "ru"}
 
 
-def transcribe(pcm: np.ndarray, lang: str | None = "ru", prompt: str | None = None, timeout: float = 15) -> dict:
-    """int16 PCM -> {"text", "lang", "segments": [{avg_logprob, no_speech_prob, compression_ratio, start, text}]}."""
+def transcribe(pcm: np.ndarray, lang: str | None = "ru", prompt: str | None = None, timeout: float = 15, accurate: bool = False) -> dict:
+    """int16 PCM -> {"text", "lang", "segments": [{avg_logprob, no_speech_prob, compression_ratio, start, text}]}.
+
+    accurate=True (a command after the name): the big whisper-large-v3 model, much better with Russian than the fast turbo one;
+    if it is busy or over its free limit, the turbo model answers instead, so a command is never lost."""
     k = key("groq")
     if not k:
         raise CloudError("нет ключа Groq")
-    data = {"model": setting("stt_model", "whisper-large-v3-turbo"), "response_format": "verbose_json",
-            "temperature": "0"}
-    if lang:
-        data["language"] = lang
-    if prompt:
-        data["prompt"] = prompt[:800]
+    turbo = setting("stt_model", "whisper-large-v3-turbo")
+    models = [setting("stt_accurate_model", "whisper-large-v3"), turbo] if accurate else [turbo]
+    models = list(dict.fromkeys(m for m in models if m))
     t0 = time.time()
-    r = _http.post(f"{GROQ}/audio/transcriptions", headers={"Authorization": f"Bearer {k}"}, data=data,
-                   files={"file": ("speech.wav", wav_bytes(pcm), "audio/wav")}, timeout=timeout)
-    if r.status_code != 200:
+    r = None
+    for model in models:
+        data = {"model": model, "response_format": "verbose_json", "temperature": "0"}
+        if lang:
+            data["language"] = lang
+        if prompt:
+            data["prompt"] = prompt[:800]
+        try:
+            r = _http.post(f"{GROQ}/audio/transcriptions", headers={"Authorization": f"Bearer {k}"}, data=data,
+                           files={"file": ("speech.wav", wav_bytes(pcm), "audio/wav")}, timeout=timeout)
+        except requests.RequestException:
+            if model == models[-1]:
+                raise
+            continue
+        if r.status_code == 200:
+            break
         STATS["error"] = f"Groq STT {r.status_code}: {r.text[:160]}"
-        raise CloudError(STATS["error"])
+    if r is None or r.status_code != 200:
+        raise CloudError(STATS["error"] or "Groq STT: нет ответа")
     STATS["stt_ms"] = int((time.time() - t0) * 1000)
     js = r.json()
     lg = lang or _LANG_NAMES.get(str(js.get("language", "")).lower(), "ru")

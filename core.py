@@ -1018,7 +1018,11 @@ _NO_SMART = {"system.shutdown", "tasks.clear", "tasks.delete", "notes.delete", "
 _POLITE = re.compile(r"(?:,\s*)?\b(?:пожалуйста|плиз|please|будь добр|будь другом)\b,?", re.I)
 
 
-LAST_QUESTION: dict = {"user": "", "question": "", "source": "", "at": None}   # the brain's own open question
+LAST_QUESTION: dict = {"user": "", "question": "", "source": "", "at": None}
+_FRAGMENT: dict = {"text": "", "at": None}      # a bare verb heard alone, waiting for its object
+_BARE_VERBS = frozenset({"включи", "выключи", "открой", "закрой", "запусти", "найди", "поищи", "поставь", "сверни", "разверни", "покажи",
+                         "напомни", "позвони", "напиши", "прочитай", "добавь", "удали", "отправь", "переключи", "сделай", "скажи",
+                         "расскажи", "разложи", "перейди", "создай", "сохрани", "запомни", "оставь", "переведи", "посчитай"})   # the brain's own open question
 _SHORT_YES = re.compile(r"^(да|ага|угу|давай|да давай|ок|окей|хорошо|конечно|перв\w{2,3}|втор\w{2,3}|трет\w{2,3}"
                         r"|yes|yeah|sure|ok|okay|first|second|third|はい|うん)$")
 _SHORT_NO = re.compile(r"^(нет|не|не надо|не нужно|отмена|да нет|no|nope|not really|いいえ|いや)$")
@@ -1029,6 +1033,8 @@ _MISHEARD = [
     (re.compile(r"^(?:включу|ключи|включай)(?=[\s,])", re.I), "включи"),
     (re.compile(r"^(?:выключу|выключай|и ключи|вы ключи)(?=[\s,])", re.I), "выключи"),
     (re.compile(r"^(?:закрою|закрыл|за крой)(?=[\s,])", re.I), "закрой"),
+    (re.compile(r"^(?:сверния|свернея|свернии|сверно|сверну|сверной|свер ни)(?=[\s,])", re.I), "сверни"),
+    (re.compile(r"^(?:разложу|разлажи|раз ложи|разложить)(?=[\s,])", re.I), "разложи"),
     (re.compile(r"^(?:топ|стоб)[.,]?\s+(?=музык)", re.I), "стоп "),
     (re.compile(r"\bстоп[.,]\s+музык\w*", re.I), "стоп музыка"),
     (re.compile(r"\b(?:модбук|нотбук|ноутбоок|ноудбук)(?=\w{0,2}\b)", re.I), "ноутбук"),
@@ -1066,6 +1072,13 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     pending_reply = _handle_pending(text, lang)
     if pending_reply:
         return pending_reply
+    if source == "голос" and _FRAGMENT.get("text"):
+        frag, fresh = _FRAGMENT["text"], now() - _FRAGMENT["at"] < dt.timedelta(seconds=10)
+        _FRAGMENT.clear()
+        first = normalize(text, lang).split()[:1]
+        if fresh and first and first[0] not in _BARE_VERBS:
+            log.info("Voice: %r + %r", frag, text)
+            text = f"{frag} {text}"
     for hook in INTERCEPTS:
         try:
             taken = hook(text, lang, source)
@@ -1143,11 +1156,17 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                     LAST_ACTION.update(skill=sk.name, tools="")
                     log.info("Skill %s handled: %s", sk.name, text)
                     return reply
-    # Voice: a one-word fragment that no skill understood is almost always mishearing — ask again
+    # Voice: a one-word fragment that no skill understood. A bare verb («включи…») is the first half of a sentence cut by a
+    # pause: stay silent and glue the next phrase to it. Anything else is noise or a stray word: never answer it aloud.
     if source == "голос" and len(normalize(text, lang).split()) < 2:
-        FOLLOWUP.set()
-        return pick(user_lang(lang), ru="Не понял, повторите, пожалуйста.", uz="Tushunmadim, qaytaring.",
-                    en="I didn't catch that, please repeat.", ja="聞き取れませんでした。もう一度お願いします。")
+        word = normalize(text, lang).strip()
+        if word in _BARE_VERBS:
+            _FRAGMENT.update(text=word, at=now())
+            FOLLOWUP.set()
+            log.info("Voice: %r is half a command, waiting for the rest", word)
+        else:
+            log.info("Voice: %r is a stray word, ignored", text)
+        return ""
     # Anything else: the brain decides — call tools (any wording, chains) or just talk.
     if feature("smart_understanding"):
         reply = _ask_brain(text, source)

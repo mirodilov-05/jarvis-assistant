@@ -21,24 +21,57 @@ def check(name, ok):
 SEG = [{"avg_logprob": -0.3, "no_speech_prob": 0.0, "compression_ratio": 1.0}]
 
 
-def test_cyrillic_words_labelled_english_are_russian():
+def test_a_russian_speaker_is_decoded_as_russian():
     import assistant as a
     calls = []
 
-    def fake(pcm, lang, prompt, timeout=15):
+    def fake(pcm, lang, prompt, timeout=15, **kw):
         calls.append(lang)
-        return {"text": "Пачему я говорю на русском" if not lang else "Почему я говорю на русском", "lang": lang or "en", "segments": SEG}
+        return {"text": "Почему я говорю на русском", "lang": lang or "en", "segments": SEG}
 
     audio = np.zeros(16000, dtype=np.int16)
-    with mock.patch.object(a.cloud, "transcribe", fake), mock.patch.object(a, "langs", lambda: ["ru", "en", "ja"]), \
-            mock.patch.object(a.log, "info", lambda *x, **k: None):
+    quiet = mock.patch.object(a.log, "info", lambda *x, **k: None)
+    with mock.patch.object(a.cloud, "transcribe", fake), mock.patch.object(a, "langs", lambda: ["ru", "en", "ja"]), quiet:
         text, lang, ok = a._transcribe_cloud(audio, True, None)
-        check("a Russian phrase guessed as «en» is answered as Russian", lang == "ru")
-        check("it is decoded again with the language fixed (the better text is used)", calls == [None, "ru"] and text == "Почему я говорю на русском")
+        check("a command is decoded with Russian fixed, in one request", lang == "ru" and calls == ["ru"] and ok)
+    calls.clear()
+    poor = [{"avg_logprob": -1.2, "no_speech_prob": 0.0, "compression_ratio": 1.0}]
+
+    def fake_en(pcm, lang, prompt, timeout=15, **kw):
+        calls.append(lang)
+        return ({"text": "абракадабра", "lang": "ru", "segments": poor} if lang == "ru"
+                else {"text": "open the browser", "lang": "en", "segments": SEG})
+
+    with mock.patch.object(a.cloud, "transcribe", fake_en), mock.patch.object(a, "langs", lambda: ["ru", "en", "ja"]), quiet:
+        text, lang, ok = a._transcribe_cloud(audio, True, None)
+        check("a poor Russian result lets Whisper guess: real English still works", (text, lang) == ("open the browser", "en") and calls == ["ru", None])
+    with mock.patch.object(a.cloud, "transcribe", lambda *x, **k: {"text": "Почему так", "lang": "en", "segments": SEG}),             mock.patch.object(a, "langs", lambda: ["en", "ru"]), quiet:
+        check("Cyrillic words under another label are Russian", a._transcribe_cloud(audio, True, None)[1] == "ru")
+
+
+def test_commands_use_the_exact_model_with_a_safety_net():
+    import cloud
+    src = (ROOT / "cloud.py").read_text(encoding="utf-8")
+    check("commands go to whisper-large-v3 first, turbo is the fallback", "stt_accurate_model" in src and "whisper-large-v3\"" in src and "turbo" in src)
+    calls = []
+
+    class R:
+        def __init__(self, code, js=None):
+            self.status_code, self._js, self.text = code, js or {}, "x"
+
+        def json(self):
+            return self._js
+
+    def fake_post(url, headers=None, data=None, files=None, timeout=0):
+        calls.append(data["model"])
+        return R(429) if data["model"] == "whisper-large-v3" else R(200, {"text": "привет", "language": "russian", "segments": []})
+
+    with mock.patch.object(cloud, "key", lambda n: "k"), mock.patch.object(cloud._http, "post", fake_post):
+        res = cloud.transcribe(np.zeros(1600, dtype=np.int16), "ru", None, accurate=True)
+        check("when the big model is over its limit, turbo answers", res["text"] == "привет" and calls == ["whisper-large-v3", "whisper-large-v3-turbo"])
         calls.clear()
-    with mock.patch.object(a.cloud, "transcribe", lambda *x, **k: {"text": "open the browser", "lang": "en", "segments": SEG}), \
-            mock.patch.object(a, "langs", lambda: ["ru", "en", "ja"]), mock.patch.object(a.log, "info", lambda *x, **k: None):
-        check("real English stays English", a._transcribe_cloud(audio, True, None)[1] == "en")
+        cloud.transcribe(np.zeros(1600, dtype=np.int16), "ru", None)
+        check("the name check stays on the fast model", calls == ["whisper-large-v3-turbo"])
 
 
 def test_stop_the_presentation_in_any_wording():

@@ -482,3 +482,68 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1
 .hz .neural-frame { mix-blend-mode: normal; }
 .bg-clean .hz-bg { background: radial-gradient(circle at 50% 46%, rgba(var(--a-rgb), 0.08), transparent 60%); }
 .pre-corners .hz-side .hp, .pre-left .hz-side .hp, .pre-right .hz-side .hp { flex: 0 0 auto; }
+
+/* ===== presentation 3D: depth, flips, an orbit of skills, windows that tile themselves ===== */
+.stage-bg { opacity: 0.8; }
+.stage .body { perspective: 1600px; perspective-origin: 50% 40%; }
+.stage .lay { transform-style: preserve-3d; animation: lay-in 0.9s var(--ease) both; }
+@keyframes lay-in { from { opacity: 0; transform: rotateX(14deg) rotateY(-9deg) translateZ(-180px); } to { opacity: 1; transform: none; } }
+@keyframes rise3d { from { opacity: 0; transform: translateZ(-90px) rotateY(-24deg) translateY(14px); } to { opacity: 1; transform: none; } }
+.stage .card, .stage .stat, .stage .col, .stage .flow > div, .stage .bub, .stage .say {
+  animation: rise3d 0.75s var(--ease) backwards; animation-delay: calc(var(--d, 0) * 110ms);
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); transition: transform 0.18s ease-out, box-shadow 0.25s, border-color 0.25s;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.stage .card:hover, .stage .stat:hover, .stage .flow > div:hover, .stage .say:hover { border-color: rgba(var(--a-rgb), 0.6); box-shadow: 0 26px 50px rgba(0, 0, 0, 0.45), 0 0 26px rgba(var(--a-rgb), 0.18); }
+.stage .hero { perspective: 700px; display: block; }
+.stage .hero .ch { display: inline-block; transform-origin: 50% 80%; animation: letter-in 0.9s var(--ease) backwards; animation-delay: calc(var(--k) * 70ms + 150ms);
+  text-shadow: 0 0 28px rgba(var(--a-rgb), 0.45); }
+@keyframes letter-in { from { opacity: 0; transform: rotateX(-95deg) translateZ(-80px) translateY(24px); } to { opacity: 1; transform: none; } }
+.stage .stack3d { transform: perspective(1200px) rotateX(16deg) rotateY(-10deg); transform-style: preserve-3d; }
+.stage .stack3d > div { transform: translateZ(calc(var(--d) * 22px)); }
+
+/* orbit: the skills circle around Jarvis, and always face the viewer */
+.stage .orbit { position: relative; height: min(54vh, 470px); display: grid; place-items: center; perspective: 1700px; }
+.stage .orbit .tilt { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(-12deg); }
+.stage .orbit .ring { position: absolute; inset: 0; transform-style: preserve-3d; animation: orbit-spin 34s linear infinite; }
+.stage .orbit .it { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; transform: rotateY(var(--a)) translateZ(min(27vw, 350px)); }
+.stage .orbit .in { position: absolute; width: 150px; margin: -52px 0 0 -75px; padding: 12px; border-radius: 14px; text-align: center; display: grid; gap: 3px; justify-items: center;
+  background: rgba(8, 18, 28, 0.78); border: 1px solid rgba(var(--a-rgb), 0.38); box-shadow: 0 0 22px rgba(var(--a-rgb), 0.12);
+  animation: orbit-face 34s linear infinite; }
+.stage .orbit .in .ic { color: var(--a); }
+.stage .orbit .in b { font-size: 15px; }
+.stage .orbit .in small { color: var(--muted); font-size: 12px; line-height: 1.25; }
+@keyframes orbit-spin { to { transform: rotateY(360deg); } }
+@keyframes orbit-face { from { transform: rotateY(calc(var(--a) * -1)); } to { transform: rotateY(calc(var(--a) * -1 - 360deg)); } }
+.stage .orbit .ocore { position: relative; z-index: 2; width: 150px; height: 150px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 22px; letter-spacing: 0.06em;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.35), rgba(var(--a-rgb), 0.55) 45%, rgba(var(--a-rgb), 0.08) 75%); box-shadow: 0 0 60px rgba(var(--a-rgb), 0.5), inset 0 0 30px rgba(255, 255, 255, 0.15);
+  animation: core-pulse 3.2s ease-in-out infinite; }
+@keyframes core-pulse { 50% { transform: scale(1.07); box-shadow: 0 0 90px rgba(var(--a-rgb), 0.65), inset 0 0 36px rgba(255, 255, 255, 0.2); } }
+
+/* multitask: four windows stack up, then snap into a tidy grid, over and over */
+.stage .mt { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 26px; align-items: center; }
+.stage .desk { position: relative; aspect-ratio: 16 / 10; border-radius: 16px; border: 1px solid var(--line-2); overflow: hidden; transform: perspective(1100px) rotateX(10deg) rotateY(-8deg);
+  background: linear-gradient(160deg, rgba(var(--a-rgb), 0.12), rgba(4, 9, 14, 0.9)); box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5); }
+.stage .desk .win { position: absolute; border-radius: 9px; background: rgba(8, 20, 30, 0.88); border: 1px solid rgba(var(--a-rgb), 0.55); animation: tile 8s var(--ease) infinite; animation-delay: calc(var(--w) * 120ms);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45); display: grid; align-content: start; padding: 8px 10px; }
+.stage .desk .win i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(var(--a-rgb), 0.7); margin-right: 4px; }
+.stage .desk .win span { display: block; margin-top: 8px; color: var(--text); font-size: clamp(11px, 1.1vw, 15px); font-weight: 600; }
+.stage .desk .win:nth-child(1) { --x1: 2%; --y1: 3%; --x0: 14%; --y0: 12%; --r0: -4deg; }
+.stage .desk .win:nth-child(2) { --x1: 51%; --y1: 3%; --x0: 22%; --y0: 20%; --r0: 3deg; }
+.stage .desk .win:nth-child(3) { --x1: 2%; --y1: 52%; --x0: 30%; --y0: 28%; --r0: -2deg; }
+.stage .desk .win:nth-child(4) { --x1: 51%; --y1: 52%; --x0: 38%; --y0: 36%; --r0: 5deg; }
+@keyframes tile {
+  0%, 10% { left: var(--x0); top: var(--y0); width: 52%; height: 50%; transform: rotate(var(--r0)); }
+  35%, 82% { left: var(--x1); top: var(--y1); width: 47%; height: 45%; transform: none; border-color: rgba(var(--a-rgb), 0.95); }
+  100% { left: var(--x0); top: var(--y0); width: 52%; height: 50%; transform: rotate(var(--r0)); }
+}
+.stage .say-list { display: grid; gap: 10px; }
+.stage .say { display: flex; gap: 10px; align-items: center; padding: 12px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line-2); font-size: clamp(15px, 1.4vw, 21px); }
+.stage .say svg { color: var(--a); flex: none; }
+@media (max-width: 900px) { .stage .mt { grid-template-columns: 1fr; } .stage .orbit .it { transform: rotateY(var(--a)) translateZ(32vw); } .stage .orbit .in { width: 120px; margin-left: -60px; } }
+@media (prefers-reduced-motion: reduce) {
+  .stage .lay, .stage .card, .stage .stat, .stage .col, .stage .flow > div, .stage .bub, .stage .say, .stage .hero .ch, .stage .orbit .ring, .stage .orbit .in, .stage .orbit .ocore, .stage .desk .win { animation: none !important; }
+  .stage .desk .win { left: var(--x1); top: var(--y1); width: 47%; height: 45%; }
+}
+.stage .bub.jv { background: rgba(8, 18, 28, 0.86); }
+.stage .bub.you { background: rgba(10, 44, 58, 0.88); }

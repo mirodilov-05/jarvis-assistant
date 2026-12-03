@@ -3,8 +3,11 @@ Japanese. Every slide says what it is, how it works and gives an example. The nu
 (skills, tools, commands, lessons, learned phrases, test suites).
 
 A slide: kind (the layout), kicker (the small line on top), big (the headline), sub, say (the spoken text),
-and the parts its layout needs: points, items [{i, t, d}], steps, cycle, layers, stats [{v, l}], phrases,
+and the parts its layout needs: points, items [{i, t, d}], steps, cycle, layers, stats [{v, l}], phrases, windows,
 dialog [[who, text]], left/right {title, points}.
+
+The screen draws every slide on a 3D stage (web/stage3d.js: a point cloud that morphs from shape to shape). Two layouts are
+made for it: «orbit» (the skills circle around Jarvis) and «multitask» (windows that tile themselves, with the phrases that do it).
 """
 from __future__ import annotations
 
@@ -21,10 +24,67 @@ def _ru(n: int, one: str, few: str, many: str) -> str:
 def deck(lang: str, n: dict) -> list[dict]:
     s, t, c, le, ln, ts = n["skills"], n["tools"], n["commands"], n["lessons"], n["learned"], n["tests"]
     if lang == "ja":
-        return _ja(s, t, c, le, ln, ts)
-    if lang == "en":
-        return _en(s, t, c, le, ln, ts)
-    return _rus(s, t, c, le, ln, ts)
+        slides = _ja(s, t, c, le, ln, ts)
+    elif lang == "en":
+        slides = _en(s, t, c, le, ln, ts)
+    else:
+        slides = _rus(s, t, c, le, ln, ts)
+    return _staged(lang, slides)
+
+
+# What makes the talk a show: a cinematic opening, the skills in orbit, the multitasking slide, a demo of the newest commands.
+_PHRASES = ["Джарвис, открой Хром и Телеграм рядом", "Джарвис, разложи окна", "Джарвис, сверни всё кроме Хрома", "Джарвис, новый рабочий стол"]
+_STAGE = {
+    "ru": {
+        "title": "Представьте: вы просто говорите — а компьютер делает. Без меню, кликов и поисков. Здравствуйте! Меня зовут Джарвис. "
+                 "Я личный голосовой ассистент для Windows. Сегодня я покажу, как я устроен, чему я учусь и как помогаю в обычный день.",
+        "orbit": "Смотрите: вокруг меня вращаются мои умения. ",
+        "multi": {"kicker": "Многозадачность", "title": "Многозадачность", "big": "Много окон — одна фраза",
+                  "windows": ["Chrome", "Telegram", "Word", "Проводник"], "phrases": ["Открой Хром и Телеграм рядом", "Разложи окна",
+                                                                                  "Сверни всё кроме Хрома", "Новый рабочий стол"],
+                  "say": "Работа — это много окон одновременно. Скажите: открой Хром и Телеграм рядом — и я открою обе программы "
+                         "и поставлю их по половинам экрана. Скажите: разложи окна — и все окна встанут ровной сеткой. "
+                         "Скажите: сверни всё кроме Хрома — и останется только нужное. А ещё я переключаю рабочие столы. "
+                         "Руки остаются на клавиатуре."},
+        "demo": "А теперь лучше один раз увидеть. Скажите: «Джарвис, открой Хром и Телеграм рядом» или «Джарвис, разложи окна». Я готов.",
+    },
+    "en": {
+        "title": "Imagine you just speak, and the computer does it. No menus, no clicks, no searching. Hello! My name is Jarvis. "
+                 "I am a personal voice assistant for Windows. Today I will show how I work, what I learn, and how I help in an ordinary day.",
+        "orbit": "Watch my skills circle around me. ",
+        "multi": {"kicker": "Multitasking", "title": "Multitasking", "big": "Many windows, one sentence",
+                  "windows": ["Chrome", "Telegram", "Word", "Explorer"], "phrases": ["Открой Хром и Телеграм рядом", "Разложи окна",
+                                                                                 "Сверни всё кроме Хрома", "Новый рабочий стол"],
+                  "say": "Work means many windows at once. Say: open Chrome and Telegram side by side, and I open both programs "
+                         "and put them on the two halves of the screen. Say: tile my windows, and they line up in a neat grid. "
+                         "Say: minimise everything except Chrome, and only what you need stays. I also switch virtual desktops. "
+                         "Your hands stay on the keyboard."},
+        "demo": "Now it is better to see it once. Say: Jarvis, open Chrome and Telegram side by side, or: Jarvis, tile my windows. I am ready.",
+    },
+    "ja": {
+        "title": "想像してください。話しかけるだけで、パソコンが動きます。メニューも、クリックも、検索もいりません。こんにちは。私はジャービスです。"
+                 "Windowsのための音声アシスタントです。今日は、私の仕組みと学び方、そして普段の一日での助け方をお見せします。",
+        "orbit": "ご覧ください。私の周りを、たくさんの能力が回っています。",
+        "multi": {"kicker": "マルチタスク", "title": "マルチタスク", "big": "たくさんのウィンドウを一言で",
+                  "windows": ["Chrome", "Telegram", "Word", "Explorer"], "phrases": ["Открой Хром и Телеграм рядом", "Разложи окна",
+                                                                                 "Сверни всё кроме Хрома", "Новый рабочий стол"],
+                  "say": "仕事では、たくさんのウィンドウを同時に使います。「ChromeとTelegramを並べて開いて」と言うと、二つのアプリが画面の半分ずつに並びます。"
+                         "「ウィンドウを並べて」で、すべてが整列します。「Chrome以外を最小化」で、必要なものだけが残ります。"
+                         "仮想デスクトップの切り替えも声でできます。手はキーボードから離れません。"},
+        "demo": "では、一度見てみましょう。「ジャービス、ChromeとTelegramを並べて開いて」と言ってください。準備はできています。",
+    },
+}
+
+
+def _staged(lang: str, slides: list[dict]) -> list[dict]:
+    """The creative layer over the base talk: same fourteen slides, new openings, orbit, multitask and demo."""
+    x = _STAGE.get(lang, _STAGE["ru"])
+    out = [dict(sl) for sl in slides]
+    out[0]["say"] = x["title"]
+    out[3] = {**out[3], "kind": "orbit", "say": x["orbit"] + out[3]["say"]}
+    out[5] = {"kind": "multitask", **x["multi"]}
+    out[12] = {**out[12], "phrases": list(_PHRASES), "say": x["demo"]}
+    return out
 
 
 # ----------------------------------------------------------------------------------------------------------- Russian

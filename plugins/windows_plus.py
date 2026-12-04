@@ -123,20 +123,35 @@ def focus(hwnd: int) -> bool:
     return u32.GetForegroundWindow() == hwnd
 
 
-def bring_to_front(words: list[str], wait: float = 8.0) -> bool:
-    """After «открой телеграм»: the program's window, new or already open behind others, is put in front."""
+def _window_keys(words: list[str]) -> list[str]:
     import re
     common = {"desktop", "app", "application", "launcher", "beta", "the", "for", "windows", "microsoft", "программа", "приложение"}
-    keys = [k for k in (re.sub(r"[^a-zа-я0-9]", "", x) for w in words for x in str(w).lower().split()) if len(k) >= 3 and k not in common]
+    return [k for k in (re.sub(r"[^a-zа-я0-9]", "", x) for w in words for x in str(w).lower().split()) if len(k) >= 3 and k not in common]
+
+
+def find_by_words(words: list[str]) -> int:
+    """Окно программы по словам из её имени (exe или заголовок); 0 — такого окна нет."""
+    import re
+    keys = _window_keys(words)
     if not keys:
+        return 0
+    for hwnd in windows():
+        exe = re.sub(r"\.exe$", "", _exe(hwnd))
+        name = (exe + " " + title(hwnd)).lower().replace(" ", "")
+        if any(k in name for k in keys) and "jarvis" not in exe:
+            return hwnd
+    return 0
+
+
+def bring_to_front(words: list[str], wait: float = 8.0) -> bool:
+    """After «открой телеграм»: the program's window, new or already open behind others, is put in front."""
+    if not _window_keys(words):
         return False
     end = time.time() + wait
     while time.time() < end:
-        for hwnd in windows():
-            exe = re.sub(r"\.exe$", "", _exe(hwnd))
-            name = (exe + " " + title(hwnd)).lower().replace(" ", "")
-            if any(k in name for k in keys) and "jarvis" not in exe:
-                time.sleep(0.3)
-                return focus(hwnd)
+        hwnd = find_by_words(words)
+        if hwnd:
+            time.sleep(0.3)
+            return focus(hwnd)
         time.sleep(0.4)
     return False

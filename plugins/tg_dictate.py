@@ -65,39 +65,8 @@ def _deep_link(who: str) -> str:
 
 
 def open_chat(who: str) -> str:
-    """Opens the chat; returns "" on success or the reason it failed."""
-    w = wp()
-    if not w:
-        return "Нет модуля окон."
-    link = _deep_link(who)
-    if link:
-        os.startfile(link)
-        time.sleep(1.5)
-    hwnd = tg_window()
-    if not hwnd:
-        try:
-            os.startfile("tg://")
-        except OSError:
-            return "Telegram Desktop не установлен. Скачать: desktop.telegram.org."
-        for _ in range(20):
-            time.sleep(0.5)
-            hwnd = tg_window()
-            if hwnd:
-                break
-    if not hwnd:
-        return "Не дождался окна Telegram."
-    w.focus(hwnd)
-    if not link:                                  # through the search: Esc closes a chat, typing searches, Enter opens
-        _keys("esc")
-        time.sleep(0.1)
-        _keys("esc")
-        time.sleep(0.2)
-        _paste(who)
-        time.sleep(1.2)
-        _keys("enter")
-        time.sleep(0.6)
-    DICT.update(on=True, who=who, hwnd=hwnd, last=time.time(), typed=0)
-    return ""
+    """Telegram: "" — чат открыт и проверен (или открыт, но проверить нечем), иначе честная причина."""
+    return open_chat_in("telegram", who)
 
 
 APPS = {   # app -> (how its window is found: exe or title word, how it is started)
@@ -149,47 +118,26 @@ def _wa_phone(who: str) -> str:
     return jid.split("@")[0] if jid.endswith("@s.whatsapp.net") else ""
 
 
+LAST: dict = {"outcome": None}           # подробности последнего открытия чата (для ответа и журнала косяков)
+
+
 def open_chat_in(app: str, who: str) -> str:
-    """Opens the chat with `who` in the app; returns "" or why it failed. The window ends up in front."""
-    if app == "telegram":
-        return open_chat(who)
-    w = wp()
+    """Открыть чат и ПРОВЕРИТЬ, что открыт именно он. "" — открыт (или открыт, но проверить нечем); иначе причина.
+    Диктовка включается только когда чат действительно открыт: иначе текст ушёл бы не тому человеку."""
+    from cognition import action_verifier as av
+    import winops
+    if not wp():
+        return "Нет модуля окон."
+    link = _deep_link(who) if app == "telegram" else ""
     if app == "whatsapp":
         phone = _wa_phone(who)
-        if phone:
-            try:
-                os.startfile(f"whatsapp://send?phone={phone}")       # WhatsApp Desktop opens exactly this chat
-            except OSError:
-                os.startfile(f"https://web.whatsapp.com/send?phone={phone}")
-                return ""
-            hwnd = _wait_window(app, start=False)
-            if hwnd:
-                w.focus(hwnd)
-                DICT.update(on=True, who=who, hwnd=hwnd, last=time.time(), typed=0)
-            return "" if hwnd else "WhatsApp открылся в браузере."
-        hwnd = _wait_window(app, start=True)
-        if not hwnd:
-            return "WhatsApp Desktop не установлен: поставьте его из Microsoft Store или подключите WhatsApp в «Связи»."
-        w.focus(hwnd)
-        _keys("ctrl+f")                                               # WhatsApp Desktop: search the chats
-        time.sleep(0.4)
-        _paste(who)
-        time.sleep(1.2)
-        _keys("down")
-        _keys("enter")
-    elif app == "discord":
-        hwnd = _wait_window(app, start=True)
-        if not hwnd:
-            return "Discord не установлен."
-        w.focus(hwnd)
-        _keys("ctrl+k")                                               # Discord's quick switcher
-        time.sleep(0.5)
-        _paste(who)
-        time.sleep(1.0)
-        _keys("enter")
-    time.sleep(0.6)
-    DICT.update(on=True, who=who, hwnd=hwnd, last=time.time(), typed=0)
-    return ""
+        link = f"whatsapp://send?phone={phone}" if phone else ""
+    out = av.open_chat(winops.chat_ops(app, link), who, NAMES[app])
+    LAST["outcome"] = out
+    if out.ok or out.unverified:
+        DICT.update(on=True, who=out.data.get("match") or who, hwnd=out.data.get("hwnd", 0), last=time.time(), typed=0)
+        return ""
+    return av.chat_reply(out, who, NAMES[app])
 
 
 def _paste(text: str) -> None:
@@ -286,7 +234,12 @@ def dictate(ctx: Ctx) -> str:
     if why:
         return why
     core.FOLLOWUP.set()
-    return f"Чат «{who}» в {NAMES[app]} открыт. Говорите текст, затем «отправь». Закончить: «закончи диктовку»."
+    out = LAST["outcome"]
+    if out is not None and out.unverified:
+        from cognition import action_verifier as av
+        return av.chat_reply(out, who, NAMES[app]) + " Говорите текст; отправлю только по слову «отправь»."
+    name = (out.data.get("match") if out is not None else "") or who
+    return f"Чат «{name}» в {NAMES[app]} открыт и проверен. Говорите текст, затем «отправь». Закончить: «закончи диктовку»."
 
 
 core._LONG_OK.update({"tg.dictate"})

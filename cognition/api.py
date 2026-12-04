@@ -29,7 +29,13 @@ async def _body(r: web.Request) -> dict:
     return data
 
 
-def build_routes(engine: Callable[[], Any], enabled: Callable[[], bool] = lambda: True) -> list[tuple[str, str, Callable]]:
+def _default_journal():
+    from .action_verifier import get_journal
+    return get_journal()
+
+
+def build_routes(engine: Callable[[], Any], enabled: Callable[[], bool] = lambda: True,
+                 journal: Callable[[], Any] = _default_journal) -> list[tuple[str, str, Callable]]:
     async def state(_r: web.Request):
         eng = engine()
         tasks = [t.model_dump(mode="json") for t in eng.queue.snapshot()[:30]]
@@ -94,6 +100,25 @@ def build_routes(engine: Callable[[], Any], enabled: Callable[[], bool] = lambda
             eng.prefs.add(kind, text)
         return _json({"text": eng.prefs.as_text()})
 
-    return [("GET", "/api/engine/state", state), ("GET", "/api/engine/tools", tools), ("GET", "/api/engine/trace", trace),
+    async def defects(r: web.Request):
+        """Журнал косяков: каждое «полудело» с шагом, причиной и подсказкой. POST {id} — отметить исправленным."""
+        j = journal()
+        if r.method == "POST":
+            body = await _body(r)
+            did = str(body.get("id", ""))
+            if not did:
+                return _json({"error": "нужен id косяка"}, 400)
+            ok = j.mark_fixed(did)
+            return _json({"ok": ok}, 200 if ok else 404)
+        try:
+            limit = max(1, min(int(r.query.get("limit", "50")), 300))
+        except ValueError:
+            return _json({"error": "limit должен быть числом"}, 400)
+        only_open = r.query.get("open") in ("1", "true")
+        items = [d for d in j.recent(limit * 3 if only_open else limit) if not (only_open and d.fixed)][-limit:]
+        return _json({"defects": [d.model_dump(mode="json") for d in items], "stats": j.stats()})
+
+    return [("GET", "/api/engine/defects", defects), ("POST", "/api/engine/defects", defects),
+            ("GET", "/api/engine/state", state), ("GET", "/api/engine/tools", tools), ("GET", "/api/engine/trace", trace),
             ("POST", "/api/engine/stop", stop), ("POST", "/api/engine/approve", approve), ("POST", "/api/engine/deny", deny),
             ("POST", "/api/engine/plan", plan), ("GET", "/api/engine/prefs", prefs), ("POST", "/api/engine/prefs", prefs)]

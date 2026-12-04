@@ -114,6 +114,20 @@ def parse_retry_after(text: str = "", headers: Optional[dict] = None, default: f
 # реальные бэкенды: облако проекта (cloud.py) и локальная Ollama
 # ---------------------------------------------------------------------------
 
+def clean_json(text: str) -> Optional[str]:
+    """JSON-ответ модели: снимает ```json-обёртку и текст вокруг объекта. None — это не JSON (нужна другая модель)."""
+    s = re.sub(r"^```(?:json)?\s*|\s*```$", "", (text or "").strip())
+    for cand in (s, s[s.find("{"): s.rfind("}") + 1] if "{" in s else ""):
+        if not cand:
+            continue
+        try:
+            json.loads(cand)
+            return cand
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
 class CloudBackend:
     is_local = False
 
@@ -157,8 +171,8 @@ class CloudBackend:
             if isinstance(args, str):
                 try:
                     args = json.loads(args or "{}")
-                except json.JSONDecodeError:
-                    args = {}
+                except json.JSONDecodeError:   # инструмент с пустыми аргументами = «полудело»; берём другую модель
+                    raise ProviderError(f"битый JSON аргументов {fn.get('name', '')}", cooldown=2.0)
             calls.append((fn.get("name", ""), args if isinstance(args, dict) else {}))
         text = re.sub(r"<think>.*?</think>", "", msg.get("content") or "", flags=re.S).strip()
         if not text and not calls:
@@ -261,6 +275,7 @@ class LLMGateway:
         attempts: list[Attempt] = []
         backends = self._backends_for(tier)
         pending = list(backends)
+        raw: Optional[tuple[str, Backend]] = None      # битый JSON: отдадим вызывающему, если никто не ответил лучше
         for round_no in range(2):
             skipped: list[Backend] = []
             for b in pending:
@@ -272,6 +287,12 @@ class LLMGateway:
                 a0 = self._clock()
                 try:
                     text, calls = b.call(messages, tools if not b.is_local else None, max_tokens, temperature, timeout, json_mode)
+                    if json_mode and not calls:
+                        fixed = clean_json(text)
+                        if fixed is None:
+                            raw = raw or (text, b)
+                            raise ProviderError("битый JSON в ответе", cooldown=0.0)
+                        text = fixed
                 except RateLimited as e:
                     self.cool(b, e.retry_after)
                     attempts.append(Attempt(b.name, b.model, False, int((self._clock() - a0) * 1000), "429", str(e)[:120]))
@@ -305,6 +326,9 @@ class LLMGateway:
                         pending = cooling
                         continue
             break
+        if raw:                                          # все дали битый JSON: пусть вызывающий попросит починить
+            text, b = raw
+            return LLMResult(text, [], b.name, b.model, tier, int((self._clock() - t0) * 1000), attempts)
         with self._lock:
             self.stats["failures"] += 1
         raise AllProvidersFailed(attempts)

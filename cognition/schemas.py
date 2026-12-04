@@ -259,3 +259,69 @@ class TraceEvent(_Model):
     ok: bool = True
     ms: Optional[int] = None
     data: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# шаги действий и журнал косяков («где и что накосячил»)
+# ---------------------------------------------------------------------------
+
+class StepStatus(str, Enum):
+    passed = "passed"
+    retried = "retried"            # прошёл, но не с первой попытки
+    failed = "failed"
+    cancelled = "cancelled"
+    needs_approval = "needs_approval"
+    unverified = "unverified"      # действие сделано, но проверить результат нечем (честно, а не «готово»)
+    skipped = "skipped"
+
+
+class StepTrace(_Model):
+    step_id: str
+    module: str = ""
+    action_or_tool: str = ""
+    pre_condition: str = ""
+    post_condition: str = ""
+    actual_result: str = ""
+    status: StepStatus = StepStatus.passed
+    attempts: int = 1
+    ms: int = 0
+    root_cause_code: str = ""
+    human_reason: str = ""
+    fix_hint: str = ""
+
+
+class DiagnosticFailure(_Model):
+    """Один косяк: какое действие, на каком шаге оборвалось, почему и что с этим делать."""
+    id: str = Field(default_factory=lambda: new_id("df_"))
+    ts: float = Field(default_factory=time.time)
+    action: str = ""                 # «открыть чат в Telegram»
+    module: str = ""
+    step_id: str = ""
+    root_cause_code: str = ""        # chat_not_found | window_not_ready | post_condition_failed | not_playing | …
+    human_reason: str = ""
+    fix_hint: str = ""
+    steps: list[StepTrace] = Field(default_factory=list)
+    trace_id: str = ""
+    fixed: bool = False              # отметка «исправлено» (после фикса кода или ручного разбора)
+
+
+class UserPreferenceRule(_Model):
+    """«Как люблю» (do) и «чего не надо» (dont): подмешивается в контекст движка."""
+    id: str = Field(default_factory=lambda: new_id("pr_"))
+    kind: str = "do"
+    text: str
+    scope: str = "*"                 # домен или «*»
+    created: float = Field(default_factory=time.time)
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _kind(cls, v):
+        return v if v in ("do", "dont") else "do"
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _text(cls, v):
+        v = str(v or "").strip()
+        if not v:
+            raise ValueError("пустое правило")
+        return v[:300]

@@ -69,12 +69,32 @@ def test_chats_open_in_any_messenger():
     check("«открой чат с мамой в ватсапе»", who("Открой чат с мамой в ватсапе") == ("whatsapp", "мамой"))
     check("«зайди в дискорд в чат с другом»", who("Зайди в дискорд в чат с другом") == ("discord", "другом"))
     check("«открой чат Ахмад» goes to Telegram", who("Открой чат Ахмад") == ("telegram", "ахмад"))
-    opened = []
-    with mock.patch.object(td, "_wa_phone", return_value="998901234567"), mock.patch.object(td.os, "startfile", opened.append), \
-            mock.patch.object(td, "_wait_window", return_value=5), mock.patch.object(sys.modules["jarvis_plugin_windows_plus"], "focus", return_value=True):
-        check("WhatsApp opens the exact chat by the contact's number", td.open_chat_in("whatsapp", "Мама") == "" and opened == ["whatsapp://send?phone=998901234567"])
+    import winops
+    from cognition import action_verifier as av
+    made = []
+    real = winops.chat_ops
+
+    def ops(app, link=""):
+        o = real(app, link)
+        made.append((app, link))
+        o.ensure_app_running = lambda: 5
+        o.wait_window_ready = lambda h: True
+        o.opened_chat_title = lambda h: "Мама"         # по ссылке whatsapp://send открылся именно этот чат
+        return o
+    with mock.patch.object(td, "_wa_phone", return_value="998901234567"), mock.patch.object(winops, "chat_ops", ops), \
+            mock.patch.object(av, "get_journal", return_value=av.DefectJournal()), mock.patch.object(av.time, "sleep"):
+        check("WhatsApp opens the exact chat by the contact's number", td.open_chat_in("whatsapp", "Мама") == ""
+              and made == [("whatsapp", "whatsapp://send?phone=998901234567")])
     check("after that, dictation types into WhatsApp", td.DICT["on"] and td.DICT["hwnd"] == 5)
     td.end()
+    with mock.patch.object(td, "_wa_phone", return_value=""), mock.patch.object(winops, "chat_ops", ops), \
+            mock.patch.object(av, "get_journal", return_value=av.DefectJournal()), mock.patch.object(av.time, "sleep"):
+        o = ops("whatsapp")
+        o.search_results = lambda h: ["Работа"]
+        o.open_search = o.type_query = lambda *a: None
+        with mock.patch.object(winops, "chat_ops", return_value=o):
+            r = td.open_chat_in("whatsapp", "Мама")
+    check("no such chat: an honest reason, dictation stays off", "нет чата «Мама»" in r and not td.DICT["on"])
 
 
 def test_an_opened_program_comes_to_the_front():

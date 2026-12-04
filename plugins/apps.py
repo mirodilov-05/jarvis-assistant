@@ -278,7 +278,22 @@ def _front(*names: str) -> None:
     for n in names:
         n = str(n or "")
         words += [Path(n).stem] if ("\\" in n or "/" in n) else n.split()
-    threading.Thread(target=wp.bring_to_front, args=(words,), daemon=True, name="front").start()
+    def go():
+        if wp.bring_to_front(words, wait=15.0) or not hasattr(wp, "find_by_words") or wp.find_by_words(words):
+            return                                   # окно есть (впереди или Windows не дала вывести вперёд) — цель достигнута
+        # Post-condition не выполнен: «Открываю…» было сказано, а окна программы нет — честно сообщить и записать косяк
+        label = " ".join(str(n) for n in names if n)[:60] or "программа"
+        try:
+            from cognition import action_verifier as av
+            from cognition.schemas import DiagnosticFailure
+            av.get_journal().add(DiagnosticFailure(action=f"открыть {label}", module="apps.open", step_id="verify_window",
+                                                   root_cause_code="window_not_ready",
+                                                   human_reason=f"запуск отправлен, но окна «{label}» нет и через 15 секунд",
+                                                   fix_hint="Программа могла открыться в трее, упасть при старте или требовать прав администратора"))
+        except Exception:  # noqa: BLE001
+            core.log.exception("defect journal")
+        core.speak(f"Не вижу окна «{label}»: возможно, программа открылась в трее или не запустилась.", "ru")
+    threading.Thread(target=go, daemon=True, name="front").start()
 
 
 def open_target(ctx: Ctx, target: str) -> str:
@@ -620,15 +635,22 @@ def result_open(ctx: Ctx) -> str | None:
 def music(ctx: Ctx) -> str:
     q = ctx.group(1)
     service = core.CONFIG.get("music", {}).get("service", "yandex")       # the owner's choice: Yandex Music
-    if not q or q in ("музыку", "что нибудь послушать", "мою волну", "радио", "musiqa", "qoshiq", "music", "song", "track", "album", "playlist", "音楽", "ミュージック"):
+    generic = not q or q in ("музыку", "что нибудь послушать", "мою волну", "радио", "musiqa", "qoshiq", "music", "song", "track", "album", "playlist", "音楽", "ミュージック")
+    player = sys.modules.get("jarvis_plugin_music")
+    if player is not None:
+        # тот же путь, что у «включи музыку»: открыть, нажать Play и ПРОВЕРИТЬ, что заиграло (иначе честно сказать вслух)
+        player.play("" if generic else q, ask=False)
+        return (ctx.t("Включаю музыку.", "Musiqa qo'yilmoqda.", "Starting music.", "音楽をかけます。") if generic else
+                ctx.t(f"Включаю: {q}.", f"Qo'yilmoqda: {q}.", f"Starting: {q}.", f"{q}をかけます。"))
+    if generic:
         url = "https://music.yandex.ru" if service == "yandex" else "https://music.youtube.com"
         os.startfile(url)
-        return ctx.t("Включаю музыку.", "Musiqa ochilmoqda.", "Playing music.", "音楽をかけています。")
+        return ctx.t("Открыл музыку — нажмите Play.", "Musiqa ochildi — Play ni bosing.", "Opened music — press Play.", "音楽を開きました。再生を押してください。")
     url = (f"https://music.yandex.ru/search?text={urllib.parse.quote(q)}" if service == "yandex"
            else f"https://music.youtube.com/search?q={urllib.parse.quote(q)}")
     os.startfile(url)
-    return ctx.t(f"Ищу в Яндекс Музыке: {q}.", f"Yandex Musiqada qidiryapman: {q}.",
-                 f"Searching Yandex Music for {q}.", f"{q}をYandexミュージックで探しています。")
+    return ctx.t(f"Открыл поиск в Яндекс Музыке: {q} — выберите трек.", f"Yandex Musiqada qidiruv ochildi: {q}.",
+                 f"Opened Yandex Music search for {q} — pick a track.", f"{q}をYandexミュージックで検索しました。")
 
 
 @skill(

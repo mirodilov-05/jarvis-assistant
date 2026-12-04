@@ -147,12 +147,39 @@ def test_aliases_run_any_command_and_never_loop():
 def test_dictation_types_and_sends_only_on_command():
     setup()
     d = plugin("tg_dictate")
-    keys, pasted = [], []
-    with mock.patch.object(d, "_deep_link", return_value=""), mock.patch.object(d, "tg_window", return_value=42), \
+    import winops
+    from cognition import action_verifier as av
+    keys, pasted, searched = [], [], []
+
+    class Tg:                                      # Telegram: чат «Ахмад» есть, после выбора заголовок окна = «Ахмад»
+        title = "Telegram"
+
+        def ensure_app_running(self):
+            return 42
+
+        def wait_window_ready(self, h):
+            return True
+
+        def open_search(self, h):
+            pass
+
+        def type_query(self, t):
+            searched.append(t)
+
+        def search_results(self, h):
+            return ["Ахмад", "Мама"]
+
+        def select_chat(self, h, name):
+            self.title = name
+
+        def opened_chat_title(self, h):
+            return self.title
+    with mock.patch.object(d, "_deep_link", return_value=""), mock.patch.object(winops, "chat_ops", return_value=Tg()), \
+            mock.patch.object(av, "get_journal", return_value=av.DefectJournal()), \
             mock.patch.object(d, "_keys", keys.append), mock.patch.object(d, "_paste", pasted.append), \
-            mock.patch.object(d.time, "sleep"), mock.patch.object(plugin("windows_plus"), "focus", return_value=True):
-        run("tg.dictate", "Продиктуй Ахмаду")
-        check("the chat is searched by name", pasted[0] == "Ахмад" and "enter" in keys)
+            mock.patch.object(d.time, "sleep"), mock.patch.object(av.time, "sleep"), mock.patch.object(plugin("windows_plus"), "focus", return_value=True):
+        reply = run("tg.dictate", "Продиктуй Ахмаду")
+        check("the chat is searched by name and verified by the window title", searched == ["Ахмад"] and "проверен" in reply and d.DICT["hwnd"] == 42)
         keys.clear()
         pasted.clear()
         check("a phrase is typed, nothing is sent", route("привет как дела") == "" and pasted == ["Привет как дела"] and "enter" not in keys)

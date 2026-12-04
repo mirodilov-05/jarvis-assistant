@@ -128,11 +128,21 @@ class TaskQueue:
     # --- постановка ------------------------------------------------------------
     def submit(self, title: str, fn: Callable[[TaskContext], Any], *, kind: str = "generic", source: str = "engine",
                domain: Domain = Domain.chat, priority: int = 5, timeout: Optional[float] = None,
-               trace_id: str = "", meta: Optional[dict] = None) -> TaskItem:
+               trace_id: str = "", meta: Optional[dict] = None, dedupe_key: str = "") -> TaskItem:
+        """dedupe_key: пока задача с тем же ключом не завершена, повтор возвращает её же (двойное срабатывание
+        микрофона, повтор из Telegram, ретрай облака) — второй копии действия не будет."""
+        meta = dict(meta or {})
+        if dedupe_key:
+            meta["dedupe_key"] = dedupe_key
         task = TaskItem(title=title, kind=kind, source=source, domain=domain, priority=priority,
-                        trace_id=trace_id, meta=meta or {})
+                        trace_id=trace_id, meta=meta)
         entry = _Entry(task, fn, timeout)
         with self._cv:
+            if dedupe_key:
+                same = next((e for e in self._entries.values()
+                             if e.task.meta.get("dedupe_key") == dedupe_key and e.task.status not in FINAL_STATUSES), None)
+                if same:
+                    return same.task.model_copy()
             self._entries[task.id] = entry
             heapq.heappush(self._heap, (priority, next(self._seq), task.id))
             self._cv.notify()

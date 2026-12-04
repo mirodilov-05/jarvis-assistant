@@ -109,6 +109,15 @@ def _yandex_play(url: str, what: str) -> None:
             ok, why = _press_until_playing(url, run)
             core.log.info("Yandex Music «%s»: playing=%s (%s)", what, ok, why)
             if not ok and run == _play_run["id"]:
+                try:
+                    from cognition import action_verifier as av
+                    from cognition.schemas import DiagnosticFailure
+                    av.get_journal().add(DiagnosticFailure(action=f"включить «{what}» в Яндекс Музыке", module="media.yandex",
+                                                           step_id="trigger_play_and_verify", root_cause_code="not_playing",
+                                                           human_reason=f"Яндекс Музыка открыта, но не заиграла: {why}",
+                                                           fix_hint="Проверьте вход в аккаунт и что страница загрузилась"))
+                except Exception:  # noqa: BLE001
+                    core.log.exception("defect journal")
                 core.speak(f"Яндекс Музыку открыл, но она не заиграла: {why}. Нажмите плей, сэр.", "ru")
         except Exception:  # noqa: BLE001
             core.log.exception("yandex music autoplay")
@@ -215,9 +224,25 @@ def play(query: str = "", ask: bool = False, service: str | None = None) -> str:
     vid, title = hit
     url = f"https://www.youtube.com/watch?v={vid}&autoplay=1"
     _last.update(title=title, url=url)
-    os.startfile(url)
-    bring_browser_to_front()
+    _play_checked(url, title[:80], "YouTube")
     return f"Включаю: {title[:80]}."
+
+
+def _play_checked(url: str, what: str, source: str) -> None:
+    """Открыть и ПРОВЕРИТЬ, что звук пошёл (аудио-сессии Windows). Не пошёл — Play ещё раз, потом честно сказать вслух.
+    Идёт в фоне: ответ «Включаю…» звучит сразу, а «не заиграло» — только если правда не заиграло."""
+    _play_run["id"] += 1
+    run = _play_run["id"]
+
+    def go():
+        from cognition import action_verifier as av
+        import winops
+        cancel = threading.Event()
+        out = av.play_media(winops.BrowserMediaOps(url, front=lambda: bring_browser_to_front(0.1)), what, source, cancel=cancel)
+        core.log.info("play %s «%s»: %s", source, what, out.status.value)
+        if run == _play_run["id"] and not out.ok:
+            core.speak(av.play_reply(out, what, source), "ru")
+    threading.Thread(target=go, daemon=True, name="play-checked").start()
 
 
 def _is_other_command(norm: str) -> bool:

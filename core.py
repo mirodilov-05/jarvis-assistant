@@ -587,7 +587,7 @@ _NET_ERRORS = {"ConnectionError", "Timeout", "ReadTimeout", "ConnectTimeout", "S
 def skill_failed(sk: "Skill", ctx: "Ctx", e: BaseException) -> str:
     """A skill raised: no stack text aloud. No internet / cloud down is a plain sentence, anything else names the skill."""
     log.exception("Skill %s failed", sk.name)
-    LAST_ACTION.update(skill=sk.name, tools="")
+    LAST_ACTION.update(skill=sk.name, tools="", failed=True)
     if any(c.__name__ in _NET_ERRORS for c in type(e).__mro__):
         return ctx.t("Нет связи с интернетом, попробуйте чуть позже.", "Internet aloqasi yo'q, birozdan keyin urinib ko'ring.",
                      "No internet connection right now, please try again in a moment.", "今はインターネットにつながっていません。少し後でもう一度お試しください。")
@@ -1095,6 +1095,7 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     text = re.sub(r"\s{2,}", " ", _POLITE.sub("", text)).strip(" ,")   # «открой, пожалуйста, телеграм» = «открой телеграм»
     if not text:
         return ""
+    LAST_ACTION["failed"] = False              # skill_failed() ставит True: цепочка шагов видит, что навык упал
     pending_reply = _handle_pending(text, lang)
     if pending_reply:
         return pending_reply

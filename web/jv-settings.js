@@ -92,8 +92,13 @@
     box.innerHTML = `<div class="grid g-side">${card("Ключи", "key", `<p class="note">Хранятся в диспетчере учётных данных Windows и не показываются обратно.</p>${KEYS.map(([id, n, d, url]) => `<div class="set"><div class="lb"><b>${esc(n)} <span class="tag ${k[id] ? "ok" : ""}">${k[id] ? "сохранён" : "нет"}</span></b><small>${esc(d)} <a href="${url}" target="_blank" rel="noopener">Где взять</a></small></div><div class="ct"><input type="password" data-key="${id}" placeholder="вставьте ключ" style="width:220px" aria-label="Ключ ${esc(n)}"><button class="btn sm" data-save="${id}">Сохранить</button>${k[id] ? `<button class="btn sm ghost" data-clear="${id}" title="Удалить ключ">${svg("x")}</button>` : ""}</div></div>`).join("")}`)}
       ${card("Облако", "globe", `${set("Облачный мозг", "выключите, чтобы всё работало только на ноутбуке", swSet("cloud", "enabled", c.enabled !== false, "Облако"))}
         ${set("Отвечает первым", "", `<select id="prefer" aria-label="Кто отвечает первым"><option value="">Groq (бесплатно)</option>${["openrouter", "mistral", "deepseek", "openai", "xai", "anthropic"].filter((x) => k[x]).map((x) => `<option value="${x}" ${c.prefer === x ? "selected" : ""}>${x}</option>`).join("")}</select>`)}
-        <div class="kv"><span>Последний ответ</span><b>${esc(c.model || "—")}${c.ms ? ` · ${num(c.ms)} мс` : ""}</b></div>${c.error ? `<p class="note" style="color:var(--bad)">${esc(c.error)}</p>` : ""}`)}</div>`;
+        <div class="kv"><span>Последний ответ</span><b>${esc(c.model || "—")}${c.ms ? ` · ${num(c.ms)} мс` : ""}</b></div>${c.error ? `<p class="note" style="color:var(--bad)">${esc(c.error)}</p>` : ""}`)}
+      ${card("Jarvis Cloud 24/7", "globe", `<p class="note">Сервер на VPS держит команды, пока ноутбук выключен, и шлёт карточки подтверждения в Telegram. Адрес — в config.toml, раздел [cloud_node]; инструкция — cloud_core/README.md.</p>
+        <div class="kv"><span>Связь</span><b id="cnState">проверяю…</b></div>
+        <div class="set"><div class="lb"><b>Токен ноды</b><small>NODE_TOKEN из .env облака; хранится в диспетчере учётных данных</small></div><div class="ct"><input type="password" id="cnTok" placeholder="вставьте токен" style="width:220px" aria-label="Токен ноды Jarvis Cloud" autocomplete="off"><button class="btn sm" id="cnSave">Сохранить</button></div></div>`)}</div>`;
+    api("/api/cloud/status").then((r) => { const el = $("#cnState"); if (el) el.textContent = !r.configured ? "не настроено ([cloud_node] url)" : !r.running ? "нода не запущена" : r.online ? `на связи · выполнено ${r.done}, не выполнено ${r.failed}` : `нет связи (${r.error || "повторяю"})`; }).catch(() => { const el = $("#cnState"); if (el) el.textContent = "модуль облака не загружен"; });
     box.onclick = async (e) => {
+      if (e.target.closest("#cnSave")) { const v = $("#cnTok").value.trim(); if (!v) return; const r = await api("/api/cloud/connect", "POST", { token: v }).catch((er) => ({ message: er.message })); $("#cnTok").value = ""; toast(r.message || "Сохранено"); return secKeys(box); }
       const s = e.target.closest("[data-save]"); if (s) { const v = $(`[data-key="${s.dataset.save}"]`).value.trim(); if (!v) return; await busy(s, async () => { const r = await api("/api/keys", "POST", { name: s.dataset.save, value: v }); toast(r.message); }); await pollSlow(); pollGroq(); return secKeys(box); }
       const c2 = e.target.closest("[data-clear]"); if (c2 && await ask({ title: "Удалить ключ?", yes: "Удалить", danger: true })) { await api("/api/keys", "POST", { name: c2.dataset.clear, value: "" }); await pollSlow(); return secKeys(box); }
     };
@@ -174,7 +179,7 @@
       ONB.step = 0; draw(); const d = $("#dlg"); if (!d.open) d.showModal();
     },
   };
-  const STEPS = () => ["Голос", "Характер и цвет", "Как работать", "Ваш город", ...(ONB.hasStudy ? ["Ваш компьютер"] : [])];
+  const STEPS = () => ["Голос", "Характер и цвет", "Как работать", ...(ONB.cloud ? ["Ключи и облако"] : []), "Ваш город", ...(ONB.hasStudy ? ["Ваш компьютер"] : [])];
   function studyHtml() {
     const st = ONB.study;
     if (st && st.running) return `<p class="note"><b>Изучаю: ${esc(st.step || "начинаю")}…</b> Готово: ${esc((st.done || []).join(", ") || "пока ничего")}.</p>`;
@@ -183,16 +188,23 @@
   }
   function draw() {
     const d = $("#dlg"), s = ONB.step, steps = STEPS(), last = steps.length - 1, enrolled = !!V().voice_enrolled;
+    const nm = steps[s];
     let body = "";
-    if (s === 0) body = `<p class="muted">Джарвис будет слушать только вас. Нажмите и прочитайте вслух несколько предложений (около 20 секунд): он запомнит ваш голос.</p>
+    if (nm === "Голос") body = `<p class="muted">Джарвис будет слушать только вас. Нажмите и прочитайте вслух несколько предложений (около 20 секунд): он запомнит ваш голос.</p>
       <p class="note" style="background:var(--bg-2);padding:12px;border-radius:10px">«Привет, Джарвис. Меня зовут… Я хочу, чтобы ты помогал мне с делами, учёбой и компьютером. Слушай только мой голос.»</p>
       <button class="btn pri" id="onbVoice" ${enrolled ? "disabled" : ""}>${svg("mic")}${enrolled ? "Голос запомнен" : "Записать голос"}</button>`;
-    if (s === 1) body = `<p class="muted">Как ему говорить?</p><div class="grid g2">${PERSONAS.slice(0, 6).map(([k, n, x]) => `<button class="opt" data-op="${k}" aria-pressed="${ONB.persona === k}"><span><b>${esc(n)}</b><small>${esc(x)}</small></span></button>`).join("")}</div>
+    if (nm === "Характер и цвет") body = `<p class="muted">Как ему говорить?</p><div class="grid g2">${PERSONAS.slice(0, 6).map(([k, n, x]) => `<button class="opt" data-op="${k}" aria-pressed="${ONB.persona === k}"><span><b>${esc(n)}</b><small>${esc(x)}</small></span></button>`).join("")}</div>
       <p class="muted" style="margin-top:12px">Цвет</p><div class="swatches">${ACCENTS.map((a) => `<button class="swatch" data-oacc="${a.id}" style="background:${a.a}" aria-pressed="${PREFS.accent === a.id}" aria-label="${esc(a.name)}"></button>`).join("")}</div>`;
-    if (s === 2) body = `<button class="opt" data-ocl="1" aria-pressed="${ONB.cloud}"><span><b>С облаком Groq (рекомендуется)</b><small>Быстро понимает речь и отвечает, ищет в интернете. Нужен бесплатный ключ — во вкладке «Groq».</small></span></button>
+    if (nm === "Как работать") body = `<button class="opt" data-ocl="1" aria-pressed="${ONB.cloud}"><span><b>С облаком Groq (рекомендуется)</b><small>Быстро понимает речь и отвечает, ищет в интернете. Нужен бесплатный ключ — во вкладке «Groq».</small></span></button>
       <button class="opt" data-ocl="0" aria-pressed="${!ONB.cloud}"><span><b>Без интернета</b><small>Всё на этом ноутбуке. Медленнее, зато ничего никуда не уходит.</small></span></button>`;
-    if (s === 3) body = `<p class="muted">Для погоды и утренней сводки.</p><input id="onbCity" type="text" maxlength="40" placeholder="Москва, Ташкент, Алматы…" value="${esc(ONB.city)}" aria-label="Город">`;
-    if (s === 4) body = `<p class="muted">Джарвис один раз изучит компьютер — программы, игры, браузер, имена файлов, — чтобы открывать то, что есть именно у вас. Файлы не читаются, ничего не уходит в интернет.</p><div id="studyBox">${studyHtml()}</div>`;
+    if (nm === "Ключи и облако") body = `<p class="muted">Всё необязательно — можно пропустить и добавить потом в Настройках → «Ключи и облако». Ключи уходят прямо в Диспетчер учётных данных Windows: в файлы, историю и логи они не попадают.</p>
+      <label class="muted small" for="onbGroq">Ключ Groq (бесплатно: console.groq.com/keys)</label>
+      <div style="display:flex;gap:8px;margin:4px 0 12px"><input id="onbGroq" type="password" autocomplete="off" spellcheck="false" placeholder="gsk_…" style="flex:1"><button class="btn" id="onbGroqSave">Сохранить</button></div>
+      <label class="muted small" for="onbNode">Токен ноды Jarvis Cloud (если облако 24/7 уже развёрнуто)</label>
+      <div style="display:flex;gap:8px;margin-top:4px"><input id="onbNode" type="password" autocomplete="off" spellcheck="false" placeholder="NODE_TOKEN из .env облака" style="flex:1"><button class="btn" id="onbNodeSave">Сохранить</button></div>
+      <p class="note" id="onbKeysOut"></p>`;
+    if (nm === "Ваш город") body = `<p class="muted">Для погоды и утренней сводки.</p><input id="onbCity" type="text" maxlength="40" placeholder="Москва, Ташкент, Алматы…" value="${esc(ONB.city)}" aria-label="Город">`;
+    if (nm === "Ваш компьютер") body = `<p class="muted">Джарвис один раз изучит компьютер — программы, игры, браузер, имена файлов, — чтобы открывать то, что есть именно у вас. Файлы не читаются, ничего не уходит в интернет.</p><div id="studyBox">${studyHtml()}</div>`;
     d.innerHTML = `<div class="steps">${steps.map((_, i) => `<i class="${i <= s ? "on" : ""}"></i>`).join("")}</div><h3>Знакомство · ${s + 1} из ${steps.length}: ${steps[s]}</h3><p class="faint small">Всё можно поменять в настройках.</p>${body}
       <div class="acts">${s ? `<button class="btn" id="onbBack">Назад</button>` : ""}${s === 0 && !enrolled ? `<button class="btn ghost" id="onbSkip">Пропустить</button>` : ""}<button class="btn pri" id="onbNext" ${s === 0 && !enrolled ? "disabled" : ""}>${s === last ? "Готово" : "Дальше"}</button></div>`;
     d.onclick = async (e) => {
@@ -203,16 +215,18 @@
       const p = e.target.closest("[data-op]"); if (p) { ONB.persona = p.dataset.op; return draw(); }
       const a = e.target.closest("[data-oacc]"); if (a) { PREFS.accent = a.dataset.oacc; savePrefs(); applyAccent(); return draw(); }
       const c = e.target.closest("[data-ocl]"); if (c) { ONB.cloud = c.dataset.ocl === "1"; return draw(); }
+      if (e.target.closest("#onbGroqSave")) { const v = $("#onbGroq").value.trim(); if (!v) return; const r = await api("/api/keys", "POST", { name: "groq", value: v }).catch((er) => ({ message: er.message })); $("#onbGroq").value = ""; $("#onbKeysOut").textContent = r.message || "Сохранено"; pollGroq(); return; }
+      if (e.target.closest("#onbNodeSave")) { const v = $("#onbNode").value.trim(); if (!v) return; const r = await api("/api/cloud/connect", "POST", { token: v }).catch((er) => ({ message: er.message })); $("#onbNode").value = ""; $("#onbKeysOut").textContent = r.message || "Сохранено"; return; }
       if (e.target.closest("#study")) { await api("/api/personalize", "POST", {}).catch((er) => toast(er.message)); ONB.study = { running: true, done: [] }; $("#studyBox").innerHTML = studyHtml();
         const iv = setInterval(async () => { try { ONB.study = await api("/api/personalize"); } catch { return; } const b = $("#studyBox"); if (b) b.innerHTML = studyHtml(); if (!ONB.study.running) clearInterval(iv); }, 1200); }
     };
     const city = $("#onbCity"); if (city) city.oninput = () => { ONB.city = city.value; };
   }
   async function next() {
-    const s = ONB.step, last = STEPS().length - 1;
-    if (s === 1) await api("/api/persona", "POST", { persona: ONB.persona }).catch(() => {});
-    if (s === 2) await setting("cloud", "enabled", ONB.cloud).catch(() => {});
-    if (s === 3 && ONB.city.trim()) await setting("weather", "city", ONB.city.trim()).catch(() => {});
+    const s = ONB.step, last = STEPS().length - 1, nm = STEPS()[s];
+    if (nm === "Характер и цвет") await api("/api/persona", "POST", { persona: ONB.persona }).catch(() => {});
+    if (nm === "Как работать") await setting("cloud", "enabled", ONB.cloud).catch(() => {});
+    if (nm === "Ваш город" && ONB.city.trim()) await setting("weather", "city", ONB.city.trim()).catch(() => {});
     if (s < last) { ONB.step++; return draw(); }
     await setting("ui", "onboarded", true).catch(() => {});
     await api("/api/setup/done", "POST", {}).catch(() => {});

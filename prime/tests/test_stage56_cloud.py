@@ -377,11 +377,11 @@ def test_the_laptop_plugin_refuses_plain_http_and_missing_token():
     import core
     cl = sys.modules["jarvis_plugin_cloud_link"]
     import connections
-    with mock.patch.dict(core.CONFIG, {"cloud": {"url": "http://1.2.3.4:8787"}}):
+    with mock.patch.dict(core.CONFIG, {"cloud_node": {"url": "http://1.2.3.4:8787"}}):
         assert "https" in cl.start()
-    with mock.patch.dict(core.CONFIG, {"cloud": {"url": "https://cloud.example"}}), mock.patch.object(connections, "get_secret", return_value=""):
+    with mock.patch.dict(core.CONFIG, {"cloud_node": {"url": "https://cloud.example"}}), mock.patch.object(connections, "get_secret", return_value=""):
         assert "Нет токена" in cl.start()
-    with mock.patch.dict(core.CONFIG, {"cloud": {}}):
+    with mock.patch.dict(core.CONFIG, {"cloud_node": {}}):
         assert "не настроено" in cl.start()
     assert "голосом не принимаю" in cl.connect(None)
     with mock.patch.object(connections, "set_secret") as ss:

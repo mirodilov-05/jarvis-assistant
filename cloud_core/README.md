@@ -30,7 +30,7 @@ curl -s http://127.0.0.1:8787/health
 ## Подключение ноутбука
 1. В `config.toml` Джарвиса:
    ```toml
-   [cloud]
+   [cloud_node]          # не путать с [cloud]: там включение онлайн-ИИ (Groq)
    enabled = true
    url = "https://<vps>.<tailnet>.ts.net"
    node_name = "laptop"

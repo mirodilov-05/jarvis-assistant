@@ -85,6 +85,9 @@ def _run(a: dict, lang: str, source: str) -> str:
     if a.get("url"):
         return f"Открываю {a['phrase']}." if _open(a["url"]) else f"Не получилось открыть {a['url']}."
     parts = [p.strip() for p in _CHAIN.split(a["command"]) if p.strip()]
+    teach = sys.modules.get("jarvis_plugin_teach")
+    if teach and len(parts) > 1:              # цепочка: каждый шаг с проверкой, останов на первом провале
+        return teach.run_chain(parts, lang, source, a["phrase"])
     outs = [core.route(p, lang, source, core.CONFIG) or "" for p in parts]
     return " ".join(o for o in outs if o)
 

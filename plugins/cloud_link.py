@@ -1,6 +1,6 @@
 """Связь ноутбука с Jarvis Cloud (VPS 24/7): нода забирает команды из облака и отчитывается честным результатом.
 
-Включается только если в config.toml есть [cloud] url = "https://…" и токен ноды сохранён в Диспетчере учётных данных
+Включается только если в config.toml есть [cloud_node] url = "https://…" и токен ноды сохранён в Диспетчере учётных данных
 («подключи облако» в окне Джарвиса → вставить NODE_TOKEN; файл с токеном не создаётся).
 """
 
@@ -14,7 +14,7 @@ NODE: dict = {"node": None}
 
 
 def _cfg() -> dict:
-    return core.CONFIG.get("cloud", {}) or {}
+    return core.CONFIG.get("cloud_node", {}) or {}
 
 
 def _engine_hooks() -> dict:
@@ -45,7 +45,7 @@ def start() -> str:
     import connections
     url = str(_cfg().get("url", "")).strip()
     if not url:
-        return "Облако не настроено: в config.toml нет [cloud] url."
+        return "Облако не настроено: в config.toml нет [cloud_node] url."
     if not url.startswith("https://") and "127.0.0.1" not in url and "localhost" not in url and ".ts.net" not in url:
         return "Адрес облака должен быть https:// (или адрес Tailscale): токен нельзя слать открытым текстом."
     token = connections.get_secret(SECRET)
@@ -74,7 +74,7 @@ def _autostart() -> None:
 def status(ctx: Ctx) -> str:
     n = NODE["node"]
     if not n:
-        return "Связь с облаком выключена. " + (start() if _cfg().get("url") else "Задайте [cloud] url в config.toml.")
+        return "Связь с облаком выключена. " + (start() if _cfg().get("url") else "Задайте [cloud_node] url в config.toml.")
     s = n.state
     if s["online"]:
         return f"Облако на связи. Выполнено задач: {s['done']}, не выполнено: {s['failed']}."

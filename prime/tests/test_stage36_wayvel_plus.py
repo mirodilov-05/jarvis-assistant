@@ -30,6 +30,7 @@ def setup():
     (t / "log").mkdir()
     (t / "dictations").mkdir()
     core.load_config()
+    core.CONFIG["engine"] = {"enabled": False}      # старые тесты проверяют классический путь, не новый движок
     if not any(s.name == "game.key" for s in core.SKILLS):
         core.load_plugins()
     return t

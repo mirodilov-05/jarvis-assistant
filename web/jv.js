@@ -155,6 +155,7 @@
     try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { return setTimeout(connect, 3000); }
     ws.onmessage = (e) => {
       let ev; try { ev = JSON.parse(e.data); } catch { return; }
+      try { window.dispatchEvent(new CustomEvent("jv:event", { detail: ev })); } catch { /* вкладка-слушатель не ломает окно */ }
       switch (ev.type) {
         case "core": PREFS.core = ev.v === "globe" || ev.v === "sphere" ? ev.v : "neural"; savePrefs(); applyAccent(); go("home"); break;
         case "level": S.level = ev.v; neuralLevel(ev.v); if (window.JarvisCore) JarvisCore.set({ level: Math.min(1, ev.v / 1400) }); if (ev.s && ev.s !== S.status) setStatus(ev.s); break;

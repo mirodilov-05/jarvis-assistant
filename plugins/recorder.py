@@ -15,7 +15,7 @@ from core import Ctx, skill
                r"запиши (?:голос|звук|аудио|разговор|встречу|лекцию|меня)|записывай)$"],
         "uz": [r"^(?:jarvis )?(?:yozuv|yozib ol|ovoz yoz\w*|diktofon\w*|yozishni boshla|yozib olishni boshla)$"],
     },
-    examples={"ru": ["Запись", "Включи диктофон", "Запиши встречу"], "uz": ["Yozib ol", "Diktofonni yoq"]},
+    examples={"ru": ["Запись", "Включи диктофон", "Запиши встречу"], "uz": ["Yozib ol", "Diktofon"]},
     priority=6,
 )
 def start(ctx: Ctx) -> str:

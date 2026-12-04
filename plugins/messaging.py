@@ -43,6 +43,8 @@ def send(ctx: Ctx):
     who, text = ctx.group(1), ctx.group(2)
     if not who or not text:
         return None
+    if who.lower() in ("qayd", "zametka", "eslatma", "note", "memo", "メモ"):      # «Qayd yoz …» is a note, not a message to someone called Qayd
+        return None
     use_wa = bool(_WA.search(ctx.norm))
     tg, wa = _backend("telegram"), _backend("whatsapp")
     backend = wa if use_wa else tg

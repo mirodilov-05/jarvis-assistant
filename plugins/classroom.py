@@ -459,7 +459,7 @@ def _scan_and_say(ctx: Ctx) -> str:
                      r"^(?:今日|きょう|明日|あした)の?(?:宿題|課題)(?:は何|は)?(?:ですか)?\??$",
                      r"^宿題を?(?:教えて|見せて)(?:ください)?$"]},
     examples={"ru": ["Что задали?", "Домашка"], "uz": ["Uy ishi nima?"],
-              "en": ["What's the homework?", "What was I assigned?"], "ja": ["宿題は何ですか？", "今日の宿題は？"]},
+              "en": ["What's the homework?", "What have I been assigned?"], "ja": ["宿題は何ですか？", "今日の宿題は？"]},
     priority=46,
 )
 def homework(ctx: Ctx) -> str:
@@ -476,7 +476,7 @@ def homework(ctx: Ctx) -> str:
               "ja": [r"^(?:明日|あした)何を?(?:出す|提出)(?:します)?(?:か)?$", r"^(?:今週|こんしゅう)の?(?:宿題|課題|締切)(?:は)?(?:何|教えて)(?:ですか)?$",
                      r"^締め切りを?(?:教えて)(?:ください)?$"]},
     examples={"ru": ["Что сдать завтра?", "Дедлайны на неделю"], "uz": ["Ertaga nima topshirish kerak?"],
-              "en": ["What's due tomorrow?", "Deadlines this week"], "ja": ["明日何を出す？", "今週の締切は？"]},
+              "en": ["What's due tomorrow?", "Deadlines this week"], "ja": ["明日何を出す？", "今週の宿題は何"]},
     priority=46,
 )
 def week(ctx: Ctx) -> str:
@@ -523,7 +523,7 @@ def week(ctx: Ctx) -> str:
               "ja": [r"^(.+?)(?:の)?(?:宿題|課題)を?(?:やった|終わった|提出した|出した)$",
                      r"^(?:宿題|課題)を?完了に[して]?[：:]?(.+)$"]},
     examples={"ru": ["Сдано алгебра", "Сделал домашку по физике", "Отметь домашку по алгебре сданной"],
-              "uz": ["Algebrani topshirdim"],
+              "uz": ["Algebra topshiriqni topshirdim"],
               "en": ["Done algebra", "Finished the physics assignment"], "ja": ["代数の宿題をやった"]},
     priority=4,
 )

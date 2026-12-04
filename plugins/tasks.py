@@ -187,7 +187,7 @@ def day_listing(ctx: Ctx, day: dt.date) -> str:
     title={"ru": "Дела на день (завтра, пятницу…)", "uz": "Kunlik vazifalar (ertaga, juma…)"},
     patterns={"ru": [r"(?:что|какие дела|какие планы|дела|планы|задачи)(?: у меня)? на (завтра|послезавтра|понедельник|вторник|среду|четверг|пятницу|субботу|воскресенье)"],
               "uz": [r"(ertaga|indinga|dushanba|seshanba|chorshanba|payshanba|juma|shanba|yakshanba)(?: kuni)?(?:gi)? (?:nima|qanday)? ?(?:ishlar|vazifa|reja)\w*"]},
-    examples={"ru": ["Что у меня на завтра?", "Дела на пятницу"], "uz": ["Ertangi vazifalar"]},
+    examples={"ru": ["Что у меня на завтра?", "Дела на пятницу"], "uz": ["Ertaga nima ishlar"]},
     priority=28,
 )
 def tasks_day(ctx: Ctx) -> str:

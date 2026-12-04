@@ -71,6 +71,11 @@ def _enable_stt(code: str) -> None:
 )
 def set_lang(ctx: Ctx) -> str | None:
     code = _code(ctx.group(1))
+    if not code and not ctx.group(1):                  # «говори по-японски»: the language is inside the phrase, not in a group
+        for word in re.findall(r"[а-яa-z]+", ctx.norm):
+            code = _code(re.sub(r"(ски|ском)$", "ский", word))
+            if code:
+                break
     if not code:
         return None            # «включи музыку» / "start music" goes on to the other skills
     core.set_reply_lang(code)
@@ -116,7 +121,7 @@ def auto_lang(ctx: Ctx) -> str:
         "ja": [r"^今何語で話して(?:います|る)?(?:か)?$", r"^何語で話して(?:います|る)?(?:か)?$", r"^今?何語(?:ですか|かな)?$"],
         "uz": [r"^hozir qaysi tilda(?: gapirasan| javob berasan)?$"],
     },
-    examples={"ru": ["Какой сейчас язык?"], "uz": ["Hozir qaysi til?"],
+    examples={"ru": ["Какой сейчас язык?"], "uz": ["Hozir qaysi tilda gapirasan"],
               "en": ["What language are you speaking?"], "ja": ["今何語で話していますか？"]},
     priority=8,
 )

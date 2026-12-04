@@ -89,7 +89,7 @@ def parse_times(text: str) -> tuple[str, str] | None:
     m = m or re.search(r"from (\d{1,2})(?::(\d{2}))? (?:to|until|till) (\d{1,2})(?::(\d{2}))?", t)
     m = m or re.search(r"(\d{1,2})時(?:から|\s*(?:から|to|–|-))\s*(\d{1,2})時", t)
     if m:
-        g = [m.group(i) for i in range(1, 5)]
+        g = list(m.groups()) + [None] * 4
         if re.match(r"\d+時", m.group(0)) or "時" in m.group(0):      # the Japanese order: 16時から18時
             a, b = int(g[0]), int(g[1])
             return f"{a % 24:02d}:00", f"{b % 24:02d}:00"
@@ -338,7 +338,7 @@ def add(ctx: Ctx) -> str:
                      r"^(?:今日|きょう|明日|あした)の?(?:予定|プラン)(?:は)?(?:何|教えて)?(?:ですか)?\??$",
                      r"^(?:予定|プラン)を?(?:教えて|見せて)(?:ください)?$"]},
     examples={"ru": ["Мой план", "Что по плану?", "Покажи план"], "uz": ["Mening rejam"],
-              "en": ["My plan", "What's on my schedule?"], "ja": ["私の予定は？", "今日の予定を教えて"]},
+              "en": ["My plan", "What's on my schedule?"], "ja": ["私の予定は？", "今日の予定は何"]},
     priority=46,
 )
 def list_skill(ctx: Ctx) -> str:
@@ -351,7 +351,7 @@ def list_skill(ctx: Ctx) -> str:
     patterns={"ru": [r"(?:сделал|выполнил|закончил|готово)(?: с)? (?:пункт |пункт номер )?(\d+)(?: пункт\w*| дело| домашк\w*)?$",
                      r"(?:пункт|план) (\d+) (?:сделан|выполнен|готов)"],
               "uz": [r"reja (\d+) (?:bajarildi|tugadi)"]},
-    examples={"ru": ["Сделал 2", "Готово с 1 пунктом"], "uz": ["1 reja bajarildi"]},
+    examples={"ru": ["Сделал 2", "Готово с 1 пунктом"], "uz": ["Reja 1 bajarildi"]},
     priority=4,          # раньше tasks.done: «сделал 2» про пункт плана, если план есть
 )
 def done_skill(ctx: Ctx) -> str | None:

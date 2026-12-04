@@ -620,7 +620,7 @@ def result_open(ctx: Ctx) -> str | None:
 def music(ctx: Ctx) -> str:
     q = ctx.group(1)
     service = core.CONFIG.get("music", {}).get("service", "yandex")       # the owner's choice: Yandex Music
-    if q in ("музыку", "что нибудь послушать", "мою волну", "радио", "musiqa", "qoshiq", "music", "song", "track", "album", "playlist", "音楽", "ミュージック"):
+    if not q or q in ("музыку", "что нибудь послушать", "мою волну", "радио", "musiqa", "qoshiq", "music", "song", "track", "album", "playlist", "音楽", "ミュージック"):
         url = "https://music.yandex.ru" if service == "yandex" else "https://music.youtube.com"
         os.startfile(url)
         return ctx.t("Включаю музыку.", "Musiqa ochilmoqda.", "Playing music.", "音楽をかけています。")

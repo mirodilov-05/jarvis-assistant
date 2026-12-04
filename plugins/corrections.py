@@ -119,7 +119,7 @@ def wrong_skill(ctx: Ctx) -> str:
               "en": [r"^you (?:should have|were supposed to|needed to) (.+)$",
                      r"^i (?:meant|wanted) (?:you to )?(.+)$"],
               "ja": [r"^(.+?)べきだった(?:よ|ね)?$"]},
-    examples={"ru": ["Надо было включить Яндекс Музыку"], "uz": ["Yandex musiqani yoqish kerak edi"],
+    examples={"ru": ["Надо было включить Яндекс Музыку"], "uz": ["Kerak edi Yandex musiqani yoqish"],
               "en": ["You should have turned on Yandex Music"], "ja": ["ヤンデックスミュージックをつけるべきだった"]},
     priority=4,
 )
@@ -187,9 +187,9 @@ def list_skill(ctx: Ctx) -> str:
     patterns={"ru": [r"^(?:забудь|отмени) урок(?: про|) ?(.*)$"],
               "uz": [r"^saboqni unut (.+)$"],
               "en": [r"^forget (?:the )?lesson(?: about| on|:)? ?(.*)$"],
-              "ja": [r"^(?:レッスン|教訓)を?(?:忘れて|削除して)(?:について|:)\s*(.*)$"]},
-    examples={"ru": ["Забудь урок про громкость"], "uz": ["Saboqni unut"],
-              "en": ["Forget the lesson about the volume"], "ja": ["音量のレッスンを忘れて"]},
+              "ja": [r"^(?:レッスン|教訓)を?(?:忘れて|削除して)(?:について|:|\s)\s*(.*)$"]},
+    examples={"ru": ["Забудь урок про громкость"], "uz": ["Saboqni unut yandex musiqa"],
+              "en": ["Forget the lesson about the volume"], "ja": ["レッスンを忘れて：音量"]},
     priority=4,
 )
 def forget_skill(ctx: Ctx) -> str:

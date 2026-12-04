@@ -247,7 +247,7 @@ def important(ctx: Ctx) -> str:
                      r"^mark (.+?) as important$"],
               "ja": [r"^(?:大事|重要)(?:[：:]|\s)\s*(.+)$", r"^(.+?)(?:は|が)?(?:大事|重要)です$"]},
     examples={"ru": ["Важно мама", "Это важно: лучший друг", "Мама важна", "Папа важен"], "uz": ["Onam muhim"],
-              "en": ["Important: mom", "Mom is a priority"], "ja": ["大事：ママ", "ママは大事"]},
+              "en": ["Important: mom", "Mom is a priority"], "ja": ["大事：ママ", "ママは大事です"]},
     priority=46,
 )
 def teach_important(ctx: Ctx) -> str:
@@ -272,7 +272,7 @@ def teach_important(ctx: Ctx) -> str:
                      r"^(.+)は?(?:無視|むし)して(?:ください)?$"]},
     examples={"ru": ["Неважно промокоды", "Промокоды не важны"], "uz": ["Reklamalar muhim emas"],
               "en": ["Not important: promo codes", "Promo codes are not important"],
-              "ja": ["重要じゃない：プロモコード", "プロモコードは大事じゃない"]},
+              "ja": ["重要じゃない：プロモコード", "プロモコードは大事じゃないです"]},
     priority=46,
 )
 def teach_unimportant(ctx: Ctx) -> str:

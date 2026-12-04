@@ -552,7 +552,10 @@ class Ctx:
         return {"uz": uz, "en": en, "ja": ja}.get(self.lang) or ru
 
     def group(self, i: int | str = 1) -> str:
-        return (self.match.group(i) or "").strip() if self.match else ""
+        try:
+            return (self.match.group(i) or "").strip() if self.match else ""
+        except IndexError:          # the pattern of this language has fewer groups than the handler asks for
+            return ""
 
     def cfg(self, section: str) -> dict:
         return self.config.get(section, {}) or {}
@@ -575,6 +578,20 @@ class Skill:
     examples: dict[str, list[str]]
     priority: int
     module: str
+
+
+_NET_ERRORS = {"ConnectionError", "Timeout", "ReadTimeout", "ConnectTimeout", "SSLError", "ProxyError", "MaxRetryError", "NewConnectionError",
+               "TimeoutError", "CloudError", "gaierror", "URLError", "RemoteDisconnected", "ReadTimeoutError", "IncompleteRead"}
+
+
+def skill_failed(sk: "Skill", ctx: "Ctx", e: BaseException) -> str:
+    """A skill raised: no stack text aloud. No internet / cloud down is a plain sentence, anything else names the skill."""
+    log.exception("Skill %s failed", sk.name)
+    LAST_ACTION.update(skill=sk.name, tools="")
+    if any(c.__name__ in _NET_ERRORS for c in type(e).__mro__):
+        return ctx.t("Нет связи с интернетом, попробуйте чуть позже.", "Internet aloqasi yo'q, birozdan keyin urinib ko'ring.",
+                     "No internet connection right now, please try again in a moment.", "今はインターネットにつながっていません。少し後でもう一度お試しください。")
+    return ctx.t(f"Ошибка в навыке {sk.name}: {e}", f"{sk.name} ko'nikmasida xato: {e}")
 
 
 SKILLS: list[Skill] = []
@@ -1159,8 +1176,7 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                 try:
                     reply = sk.handler(ctx)
                 except Exception as e:  # noqa: BLE001
-                    log.exception("Skill %s failed", sk.name)
-                    return ctx.t(f"Ошибка в навыке {sk.name}: {e}", f"{sk.name} ko'nikmasida xato: {e}")
+                    return skill_failed(sk, ctx, e)
                 if reply is not None:  # "" = handled silently (e.g. the recorder announces itself)
                     LAST_ACTION.update(skill=sk.name, tools="")
                     log.info("Skill %s handled: %s", sk.name, text)

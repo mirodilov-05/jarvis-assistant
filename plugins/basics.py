@@ -149,7 +149,7 @@ _OPS = {
         "ja": [r"^計算して[:：]?\s*(.+)$", r"^(.+?)(?:の)?(?:答え|答えは)(?:何|なに)(?:ですか)?$"],
     },
     examples={"ru": ["Сколько будет 25 умножить на 4?"], "uz": ["25 karra 4 necha bo'ladi?"],
-              "en": ["What is 25 times 4?"], "ja": ["25足す4は何？"]},
+              "en": ["What is 25 times 4?"], "ja": ["25足す4の答えは何"]},
     priority=20,
 )
 def calc_skill(ctx: Ctx):

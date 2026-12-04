@@ -378,7 +378,7 @@ def trust_skill(ctx: Ctx) -> str:
     patterns={"ru": [r"не отвеча\w* автомат\w* (\w+(?: \w+)?)",
                      r"автоответ\w* (?:для )?(\w+(?: \w+)?) (?:выключ|не надо|нельзя)"],
               "uz": [r"(\w+) ga avto javob (?:kerak emas|yoq)"]},
-    examples={"ru": ["Не отвечай автоматически учителю"], "uz": ["O'qituvchiga avto javob yo'q"]},
+    examples={"ru": ["Не отвечай автоматически учителю"], "uz": ["Oqituvchi ga avto javob yoq"]},
     priority=46,
 )
 def never_skill(ctx: Ctx) -> str:

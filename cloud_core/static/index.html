@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis Cloud</title>
+<style>
+  :root { --bg:#06080c; --panel:#0d1118; --line:#1c2430; --text:#d8e1ec; --dim:#7f8da0; --ok:#3ddc97; --bad:#ff6b6b; --warn:#ffc857; --acc:#4fd1ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { display:flex; gap:12px; align-items:center; padding:14px 18px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; font-weight:600; letter-spacing:.5px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:var(--bad); display:inline-block; }
+  .dot.on { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+  main { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px; padding:14px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  section h2 { font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:0 0 10px; font-weight:600; }
+  .row { padding:8px 0; border-top:1px solid var(--line); }
+  .row:first-of-type { border-top:0; }
+  .st { font-size:12px; padding:1px 7px; border-radius:8px; border:1px solid var(--line); color:var(--dim); }
+  .st.done { color:var(--ok); border-color:var(--ok); } .st.failed { color:var(--bad); border-color:var(--bad); }
+  .st.running { color:var(--acc); border-color:var(--acc); } .st.awaiting_approval { color:var(--warn); border-color:var(--warn); }
+  .why { color:var(--dim); font-size:12.5px; margin-top:3px; }
+  input, button { font:inherit; color:var(--text); background:#111823; border:1px solid var(--line); border-radius:8px; padding:7px 10px; }
+  button { cursor:pointer; } button:hover { border-color:var(--acc); }
+  button.yes { border-color:var(--ok); } button.no { border-color:var(--bad); }
+  form { display:flex; gap:8px; } form input { flex:1; }
+  #login { max-width:420px; margin:12vh auto; } #login form { flex-direction:column; }
+  .err { color:var(--bad); }
+</style>
+</head>
+<body>
+<div id="login" hidden>
+  <section><h2>Вход в Jarvis Cloud</h2>
+    <form id="lf"><input id="tok" type="password" placeholder="ADMIN_TOKEN" autocomplete="current-password"><button>Войти</button></form>
+    <p class="why">Токен хранится только в этом браузере.</p></section>
+</div>
+<div id="app" hidden>
+  <header><span id="nodeDot" class="dot"></span><h1>Jarvis Cloud</h1><span id="nodeTxt" class="why"></span>
+    <span style="flex:1"></span><button id="wake">Разбудить ноутбук</button><button id="out">Выйти</button></header>
+  <main>
+    <section><h2>Команда ноутбуку</h2>
+      <form id="cf"><input id="cmd" placeholder="например: какая погода" maxlength="1000"><button>Отправить</button></form>
+      <div id="cmsg" class="why"></div></section>
+    <section><h2>Подтверждения</h2><div id="approvals"><div class="why">Нет карточек.</div></div></section>
+    <section style="grid-column:1/-1"><h2>Задачи</h2><div id="tasks"></div></section>
+  </main>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let TOKEN = localStorage.getItem("jc_token") || "";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "Authorization": "Bearer " + TOKEN, "Content-Type": "application/json" },
+                                body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { logout(); throw new Error("401"); }
+  return r.status === 204 ? {} : r.json();
+}
+const NAMES = { queued:"в очереди", scheduled:"по расписанию", awaiting_approval:"ждёт «Да»", running:"выполняется", done:"готово", failed:"не выполнено", cancelled:"отменено" };
+function taskHtml(t) {
+  const d = t.defect || {};
+  const why = t.status === "failed" ? (d.human_reason ? `<div class="why">Причина: ${esc(d.human_reason)}${d.fix_hint ? " · " + esc(d.fix_hint) : ""}</div>` : "") : "";
+  const stop = ["queued","scheduled","awaiting_approval","running"].includes(t.status) ? ` <button data-cancel="${esc(t.id)}">Стоп</button>` : "";
+  return `<div class="row"><span class="st ${esc(t.status)}">${esc(NAMES[t.status] || t.status)}</span> ${esc(t.text)}${stop}
+    ${t.result ? `<div class="why">${esc(t.result)}</div>` : ""}${why}</div>`;
+}
+async function refresh() {
+  try {
+    const [n, t, a] = await Promise.all([api("/api/nodes"), api("/api/tasks?limit=40"), api("/api/approvals")]);
+    const on = (n.nodes || []).some((x) => x.online);
+    $("nodeDot").className = "dot" + (on ? " on" : "");
+    $("nodeTxt").textContent = on ? "ноутбук на связи" : "ноутбук не на связи";
+    $("tasks").innerHTML = (t.tasks || []).map(taskHtml).join("") || '<div class="why">Пока пусто.</div>';
+    $("approvals").innerHTML = (a.approvals || []).map((x) => `<div class="row">«${esc(x.title)}»<div style="margin-top:6px">
+      <button class="yes" data-ap="${esc(x.id)}">Да</button> <button class="no" data-dn="${esc(x.id)}">Нет</button></div></div>`).join("")
+      || '<div class="why">Нет карточек.</div>';
+  } catch (e) { /* 401 уже обработан */ }
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.ap) await api(`/api/approvals/${b.dataset.ap}`, { decision: "approve" });
+  else if (b.dataset.dn) await api(`/api/approvals/${b.dataset.dn}`, { decision: "deny" });
+  else if (b.dataset.cancel) await api(`/api/tasks/${b.dataset.cancel}/cancel`, {});
+  else return;
+  refresh();
+});
+$("cf").addEventListener("submit", async (e) => {
+  e.preventDefault(); const text = $("cmd").value.trim(); if (!text) return;
+  const r = await api("/api/tasks", { text, source: "panel", idempotency_key: "panel:" + Date.now() });
+  $("cmsg").textContent = r.task ? ({ queued:"Поставлено в очередь.", awaiting_approval:"Нужно подтверждение — карточка справа.", failed:r.task.result }[r.task.status] || "Принято.") : (r.error || "Ошибка");
+  $("cmd").value = ""; refresh();
+});
+$("wake").addEventListener("click", async () => {
+  $("wake").disabled = true; $("wake").textContent = "Бужу… (до 2 минут)";
+  try { const r = await api("/api/wake", {}); alert((r.human || "") + (r.fix_hint ? "\n" + r.fix_hint : "")); }
+  finally { $("wake").disabled = false; $("wake").textContent = "Разбудить ноутбук"; refresh(); }
+});
+function logout() { localStorage.removeItem("jc_token"); TOKEN = ""; $("app").hidden = true; $("login").hidden = false; }
+$("out").addEventListener("click", logout);
+$("lf").addEventListener("submit", (e) => { e.preventDefault(); TOKEN = $("tok").value.trim(); localStorage.setItem("jc_token", TOKEN); start(); });
+function start() { if (!TOKEN) return logout(); $("login").hidden = true; $("app").hidden = false; refresh(); }
+setInterval(() => { if (TOKEN && !document.hidden) refresh(); }, 4000);
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+# Jarvis Cloud Core на VPS (Ubuntu): docker compose up -d --build
+# Панель слушает только 127.0.0.1:8787 — наружу её отдаёт Tailscale (tailscale serve 8787) или Caddy с HTTPS.
+services:
+  cloud:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_PATH: /data/jarvis_cloud.db
+    volumes:
+      - jarvis_data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+    # Для Wake-on-LAN пакет должен дойти до домашней сети: через Tailscale subnet router (WOL_TARGET = адрес broadcast
+    # домашней подсети) нужен network_mode: host, иначе UDP уйдёт в docker-сеть.
+    # network_mode: host
+volumes:
+  jarvis_data:

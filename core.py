@@ -981,7 +981,10 @@ def _handle_pending(text: str, lang: str) -> Optional[str]:
     norm = normalize(text, "uz" if detect_lang(text) == "uz" else "ru")
     rl = user_lang(lang)                                  # the switched-to language, if one was fixed
     if re.search(r"\b(нет|не надо|не нужно|отмена|отмени|не выключай)\b", norm):
+        _on_no = PENDING.get("on_no")                    # необязательный обработчик отказа (карточка подтверждения)
         PENDING.clear()
+        if _on_no:
+            _on_no()
         return pick(rl, ru="Хорошо, отменил.", uz="Xo'p, bekor qilindi.", en="Alright, cancelled.", ja="わかりました。キャンセルしました。")
     if _YES.search(norm) or _YES.search(normalize(text, "uz")):
         action = PENDING["action"]
@@ -992,9 +995,15 @@ def _handle_pending(text: str, lang: str) -> Optional[str]:
             log.exception("Confirmed action failed")
             return pick(rl, ru=f"Не получилось: {e}", uz=f"Bajarilmadi: {e}", en=f"That didn't work: {e}", ja=f"失敗しました：{e}")
     if _NO.search(norm) or _NO.search(normalize(text, "uz")):
+        _on_no = PENDING.get("on_no")
         PENDING.clear()
+        if _on_no:
+            _on_no()
         return pick(rl, ru="Хорошо, отменил.", uz="Xo'p, bekor qilindi.", en="Alright, cancelled.", ja="わかりました。キャンセルしました。")
+    _on_no = PENDING.get("on_no")
     PENDING.clear()  # something else was said: forget the question
+    if _on_no:
+        _on_no()
     return None
 
 
@@ -1168,6 +1177,15 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
             log.info("Voice: %r is a stray word, ignored", text)
         return ""
     # Anything else: the brain decides — call tools (any wording, chains) or just talk.
+    if (CONFIG.get("engine", {}) or {}).get("enabled", False):      # новое ядро (cognition/intent_engine.py), выключено по умолчанию
+        try:
+            from cognition import intent_engine
+            engine_reply = intent_engine.handle_for_core(text, lang, source)
+        except Exception:  # noqa: BLE001 — любой сбой нового ядра = старый путь, а не молчание
+            log.exception("engine failed, using the classic brain")
+            engine_reply = None
+        if engine_reply is not None:
+            return engine_reply
     if feature("smart_understanding"):
         reply = _ask_brain(text, source)
         if reply is not None:

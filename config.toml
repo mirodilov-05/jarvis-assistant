@@ -135,3 +135,16 @@ api_hash = ""
 [vpn]
 # Name of an installed WireGuard tunnel («включи VPN» starts it). Empty = VPN control is off.
 tunnel = ""
+
+[engine]
+# Новое ядро понимания (cognition/intent_engine.py): уточнение при сомнении, проверка результата, очередь задач со «Стоп».
+# true = включить; при любом сбое ядра работает прежний путь. Перезапустите Джарвиса после изменения.
+enabled = false
+access_level = "confirm"        # read_only | confirm | autopilot (деньги, пароли, экзамены запрещены на любом уровне)
+confidence_threshold = 0.75     # ниже — Джарвис задаст один уточняющий вопрос
+max_fix_iterations = 3          # сколько раз он сам исправит неудачный результат
+
+[gateway]
+# Шлюз моделей: при 429 или сбое сразу берёт следующую модель, контекст не теряется.
+fast_models = ["openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+local_fallback = true           # последняя ступень — локальная Ollama (не во время игры)

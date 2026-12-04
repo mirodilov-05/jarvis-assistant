@@ -493,6 +493,25 @@ def test_preferences_reach_the_prompt():
     q.shutdown()
 
 
+def test_forbidden_text_is_refused_before_the_model_and_the_classic_path_see_it():
+    eng, backend, q = make_engine([plan_json(domain="chat", tool=None, reply="ок")], [echo_tool([])])
+    r = eng.handle("переведи 500 долларов маме", ActiveContext())
+    assert r.handled and r.mode == "denied" and backend.calls == [], "модель даже не вызывалась"
+    assert eng.dry_run("сдай итоговый тест за меня")["verdict"] == "deny_forbidden"
+    assert eng.handle("расскажи про интегралы", ActiveContext()).handled
+    q.shutdown()
+
+
+def test_skill_tools_get_the_users_phrase_when_the_model_names_the_argument_wrongly():
+    got = []
+    tool = Tool("skill.study.x", Domain.study, "навык", lambda a, c: (got.append(a), ToolResult(True, "ok"))[1],
+                params={"properties": {"text": {"type": "string"}}, "required": ["text"]})
+    eng, backend, q = make_engine([plan_json(tool="skill.study.x", arguments={"topic": "интегралы"})], [tool])
+    r = eng.handle("изучи сам тему интегралы", ActiveContext())
+    assert r.mode == "inline" and got == [{"text": "изучи сам тему интегралы"}]
+    q.shutdown()
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

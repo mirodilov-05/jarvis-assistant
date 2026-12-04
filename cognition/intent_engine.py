@@ -196,6 +196,9 @@ class Policy:
     def __init__(self, access: AccessLevel = AccessLevel.confirm):
         self.access = access
 
+    def forbidden_text(self, text: str) -> bool:
+        return bool(FORBIDDEN.search(text or ""))
+
     def forbidden(self, text: str, plan: IntentPlan, tool: Optional[Tool]) -> bool:
         blob = " ".join([text, plan.goal, json.dumps(plan.arguments, ensure_ascii=False)])
         return (plan.risk_level == RiskLevel.forbidden or bool(tool and tool.risk == RiskLevel.forbidden)
@@ -469,6 +472,9 @@ class IntentEngine:
         norm = re.sub(r"[^\w\s]", " ", text.lower().replace("ё", "е"))
         norm = re.sub(r"\s+", " ", norm).strip()
 
+        if self.policy.forbidden_text(text):
+            self.trace.add(tid, Stage.error, "запрещено политикой (до разбора)", [], ok=False)
+            return EngineReply(True, FORBIDDEN_REPLY, None, tid, mode="denied")
         pending = self._take_pending(session)
         plan: Optional[IntentPlan] = None
         mode = "llm"
@@ -506,7 +512,7 @@ class IntentEngine:
             return EngineReply(False, plan=plan, trace_id=tid)
 
         # 4) уверенность и обязательные параметры
-        args, missing, errors = tool.validate(plan.arguments)
+        args, missing, errors = tool.validate(self._fill(tool, plan.arguments, text))
         missing = list(dict.fromkeys(plan.missing_slots + missing))
         if mode != "fast" and (plan.confidence < self.threshold or missing or errors):
             return self._clarify(text, plan, tool, missing, errors, tid, session)
@@ -536,10 +542,20 @@ class IntentEngine:
         text_out, ver = self._execute(plan, tool, args, nodes, tid, None)
         return EngineReply(True, text_out, plan, tid, verification=ver, mode=mode if mode == "fast" else "inline")
 
+    @staticmethod
+    def _fill(tool: Tool, arguments: dict, text: str) -> dict:
+        """Навык проекта принимает одну фразу. Если модель не дала `text`, это исходные слова пользователя."""
+        args = dict(arguments or {})
+        if tool.name.startswith("skill.") and not str(args.get("text") or "").strip():
+            args = {"text": text}
+        return args
+
     def dry_run(self, text: str, ctx: Optional[ActiveContext] = None) -> dict:
         """План без выполнения: что Джарвис понял, какой инструмент выберет и что скажет политика."""
         ctx = ctx or ActiveContext()
         norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", (text or "").lower().replace("ё", "е"))).strip()
+        if self.policy.forbidden_text(text):
+            return {"ok": True, "source": "policy", "verdict": "deny_forbidden", "missing": [], "errors": [], "plan": None}
         plan: Optional[IntentPlan] = None
         source = "llm"
         for rule in self.fast_rules:
@@ -557,7 +573,7 @@ class IntentEngine:
         tool = self.registry.get(plan.tool) if plan.tool else None
         verdict, missing, errors = "chat", [], []
         if tool:
-            args, missing, errors = tool.validate(plan.arguments)
+            args, missing, errors = tool.validate(self._fill(tool, plan.arguments, text))
             missing = list(dict.fromkeys(plan.missing_slots + missing))
             verdict = self.policy.decide(text, plan, tool)
             if source != "fast" and (plan.confidence < self.threshold or missing or errors):
@@ -755,7 +771,7 @@ def register_core_tools(reg: ToolRegistry) -> int:
     import core
     n = 0
     for sk in core.SKILLS:
-        if sk.name.startswith(("llm.", "basics.")):
+        if sk.name.startswith(("llm.", "basics.")) or sk.name == "study.autopilot":   # у автопилота есть родной, останавливаемый инструмент
             continue
         reg.register(skill_tool(sk))
         n += 1

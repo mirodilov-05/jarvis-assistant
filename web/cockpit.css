@@ -15,6 +15,7 @@
 .ck-prev { margin: 8px 0; font-size: 13px; display: grid; gap: 3px; }
 .ck-prev span { color: var(--ck-dim); margin-right: 6px; }
 .ck-acts { display: flex; gap: 8px; margin-top: 8px; }
+.ck-live { display: grid; gap: 10px; }
 .ck-side { overflow: auto; display: grid; gap: 10px; align-content: start; min-height: 0; }
 .ck-w { background: var(--ck-panel); border: 1px solid var(--ck-line); border-radius: 12px; padding: 10px 12px; }
 .ck-style-solid .ck-w { background: #0d1118; }

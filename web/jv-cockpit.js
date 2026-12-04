@@ -155,14 +155,16 @@
       g.beginPath(); g.arc(x, y, 2.6, 0, TAU); g.fill();
     }
     NODES.map((n, i) => [n, np[i]]).sort((a, b) => b[1][2] - a[1][2]).forEach(([n, p]) => {
-      const hot = Math.max(0, 1 - (now - (C.lastHit[n.id] || -1e9)) / 2500), r = 15 * p[3];
+      // перспектива увеличивает ближние узлы; без предела ближний узел закрывал центр сферы
+      const k = Math.min(p[3], 1.15), front = p[2] < 0;
+      const hot = Math.max(0, 1 - (now - (C.lastHit[n.id] || -1e9)) / 2500), r = 13 * k;
       hexagon(g, p[0], p[1], r);
-      g.fillStyle = rgba([13, 17, 24], 0.92); g.fill();
-      g.strokeStyle = rgba(hot ? [255, 255, 255] : col, 0.45 + hot * 0.55); g.lineWidth = 1.2 + hot * 1.6; g.stroke();
-      g.fillStyle = rgba([216, 225, 236], 0.55 + p[3] * 0.35);
-      g.font = `${Math.round(11 * p[3] + 1)}px system-ui, "Segoe UI", sans-serif`;
+      g.fillStyle = rgba([13, 17, 24], front ? 0.55 : 0.92); g.fill();
+      g.strokeStyle = rgba(hot ? [255, 255, 255] : col, (front ? 0.35 : 0.45) + hot * 0.55); g.lineWidth = 1.2 + hot * 1.6; g.stroke();
+      g.fillStyle = rgba([216, 225, 236], front ? 0.6 : 0.5 + k * 0.35);
+      g.font = `${Math.round(10 * k + 2)}px system-ui, "Segoe UI", sans-serif`;
       g.textAlign = "center";
-      g.fillText(n.t, p[0], p[1] + r + 13 * p[3]);
+      g.fillText(n.t, p[0], p[1] + r + 12 * k);
     });
   }
 
@@ -249,15 +251,16 @@
       <p class="ck-dim">Деньги, пароли и сдача экзаменов запрещены на любом уровне, даже в автопилоте.</p>`;
   }
 
+  /** Заменить содержимое, только если оно изменилось: кнопки и поля не пересоздаются у пользователя под курсором. */
+  const put = (node, html) => { if (node && node.dataset.html !== html) { node.innerHTML = html; node.dataset.html = html; } };
+
   function paint(el) {
-    const side = $("#ckSide", el), card = $("#ckCard", el), state = $("#ckState", el);
+    const live = $("#ckLive", el), card = $("#ckCard", el), state = $("#ckState", el);
     if (state) { const s = STATES[stateKey()]; state.textContent = s.t; state.style.color = `rgb(${s.c.join(",")})`; }
-    if (card) card.innerHTML = approvalCard();
-    if (!side) return;
-    const box = (title, icon, body, id) => `<section class="ck-w"${id ? ` id="${id}"` : ""}><h3>${svg(icon)}${esc(title)}</h3>${body}</section>`;
-    side.innerHTML = box("Задачи", "check", taskList()) + box("Косяки и причины", "bolt", defectList())
-      + (P.layout === "command" ? box("Трасса шагов", "brain", traceList()) + box("Движок", "cpu", gatewayInfo())
-        + box("Сухой прогон", "search", `<form id="ckPlan" class="ck-plan"><input id="ckPlanIn" maxlength="300" placeholder="что сделал бы Джарвис…" aria-label="Фраза для сухого прогона"><button>План</button></form><div id="ckPlanOut" class="ck-dim"></div>`) : "");
+    put(card, approvalCard());
+    const box = (title, icon, body) => `<section class="ck-w"><h3>${svg(icon)}${esc(title)}</h3>${body}</section>`;
+    put(live, box("Задачи", "check", taskList()) + box("Косяки и причины", "bolt", defectList())
+      + (P.layout === "command" ? box("Трасса шагов", "brain", traceList()) + box("Движок", "cpu", gatewayInfo()) : ""));
   }
 
   function render(el) {
@@ -265,7 +268,8 @@
       <div class="ck-stage"><canvas id="ckCanvas" aria-label="3D-ядро Джарвиса"></canvas>
         <div class="ck-hud"><span id="ckState"></span>${P.mode === "brain" ? "" : `<small>${P.mode === "minimal" ? "акустическая сфера" : "коннектом"}</small>`}</div>
         <div id="ckCard" class="ck-card-slot"></div></div>
-      <aside id="ckSide" class="ck-side"></aside>
+      <aside id="ckSide" class="ck-side"><div id="ckLive" class="ck-live"></div>${P.layout === "command" ? `<section class="ck-w"><h3>${svg("search")}Сухой прогон</h3>
+        <form id="ckPlan" class="ck-plan"><input id="ckPlanIn" maxlength="300" placeholder="что сделал бы Джарвис…" aria-label="Фраза для сухого прогона"><button>План</button></form><div id="ckPlanOut" class="ck-dim"></div></section>` : ""}</aside>
       <div class="ck-ctl">${seg("mode", P.mode, [["brain", "Brain"], ["minimal", "Minimal"], ["creative", "Creative"]])}
         ${seg("layout", P.layout, [["core", "Только ядро"], ["balance", "Баланс"], ["command", "Командный центр"]])}
         ${seg("style", P.style, [["glass", "Стекло"], ["solid", "Плотный"], ["line", "Контур"]])}</div></div>`;

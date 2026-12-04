@@ -156,6 +156,19 @@ def test_onboarding_has_a_keys_step_and_settings_have_the_cloud_token():
     assert '$("#onbGroq").value = ""' in js and '$("#cnTok").value = ""' in js, "ключ не остаётся в поле после сохранения"
 
 
+def test_built_in_programs_are_never_played_as_an_artist():
+    """Живая проверка нашла: «включи блокнот» без собранного списка программ уходил в music.artist."""
+    core, *_ = env()
+    mu = sys.modules["jarvis_plugin_music"]
+    sk = next(x for x in core.SKILLS if x.name == "music.artist")
+    with mock.patch.object(mu, "play", lambda q, **k: "PLAY " + q):
+        for text, want in (("Включи блокнот", None), ("Включи калькулятор", None), ("Включи проводник", None),
+                           ("Включи Скриптонит", "PLAY скриптонит"), ("Поставь Imagine Dragons", "PLAY imagine dragons")):
+            n = core.normalize(text, "ru")
+            got = sk.handler(core.Ctx(text=text, lang="ru", match=sk.patterns["ru"][0].search(n), norm=n))
+            assert got == want, (text, got)
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

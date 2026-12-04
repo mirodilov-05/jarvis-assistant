@@ -101,15 +101,26 @@ def build_routes(engine: Callable[[], Any], enabled: Callable[[], bool] = lambda
         return _json({"text": eng.prefs.as_text()})
 
     async def defects(r: web.Request):
-        """Журнал косяков: каждое «полудело» с шагом, причиной и подсказкой. POST {id} — отметить исправленным."""
+        """Журнал косяков: каждое «полудело» с шагом, причиной и подсказкой.
+        POST {id} — отметить исправленным; POST без id {root_cause_code, human_reason, action?, module?, step_id?, fix_hint?}
+        — записать новый косяк (например, окно или облако заметили провал, который сам навык не видит)."""
         j = journal()
         if r.method == "POST":
             body = await _body(r)
-            did = str(body.get("id", ""))
-            if not did:
-                return _json({"error": "нужен id косяка"}, 400)
-            ok = j.mark_fixed(did)
-            return _json({"ok": ok}, 200 if ok else 404)
+            did = str(body.get("id", "")).strip()
+            if did:
+                ok = j.mark_fixed(did)
+                return _json({"ok": ok}, 200 if ok else 404)
+            code, why = str(body.get("root_cause_code", "")).strip(), str(body.get("human_reason", "")).strip()
+            if not code or not why:
+                return _json({"error": "нужен id (отметить исправленным) или root_cause_code и human_reason (новый косяк)"}, 400)
+            from .schemas import DiagnosticFailure
+            fields = {k: str(body.get(k, "")).strip()[:300] for k in ("action", "module", "step_id", "fix_hint", "trace_id")}
+            try:
+                d = j.add(DiagnosticFailure(root_cause_code=code[:60], human_reason=why[:300], **fields))
+            except ValueError as e:                      # pydantic: неверные поля — ответ с причиной, а не 500
+                return _json({"error": f"косяк не принят: {e}"[:300]}, 400)
+            return _json({"ok": True, "defect": d.model_dump(mode="json")}, 201)
         try:
             limit = max(1, min(int(r.query.get("limit", "50")), 300))
         except ValueError:

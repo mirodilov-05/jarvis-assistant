@@ -297,7 +297,7 @@ class DiagnosticFailure(_Model):
     action: str = ""                 # «открыть чат в Telegram»
     module: str = ""
     step_id: str = ""
-    root_cause_code: str = ""        # chat_not_found | window_not_ready | post_condition_failed | not_playing | …
+    root_cause_code: str = ""        # chat_not_found | window_not_ready | wrong_chat_opened | post_condition_failed | not_playing | …
     human_reason: str = ""
     fix_hint: str = ""
     steps: list[StepTrace] = Field(default_factory=list)

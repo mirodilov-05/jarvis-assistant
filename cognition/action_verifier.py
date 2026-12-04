@@ -329,7 +329,14 @@ def open_chat(ops: ChatOps, who: str, app: str = "Telegram", cancel: Optional[th
         r.data["title"] = title
         if title is None:
             return None
-        return same_person(who, title)
+        ok = same_person(who, title)
+        if not ok:          # причина с фактом — до записи в журнал, чтобы и в defects.jsonl было видно, что открылось
+            verify.human = (f"после выбора открылся не тот чат: «{title.strip()}» вместо «{who}»" if title.strip()
+                            else f"после выбора ни один чат не открылся (искали «{who}»)")
+        return ok
+
+    verify = Step("verify_chat_opened", lambda: None, post=opened, wait=4.0, root_cause="wrong_chat_opened",
+                  human=f"после выбора открылся не чат «{who}»", fix_hint="Возможно, есть похожие имена — уточните фамилию")
 
     steps = [
         Step("ensure_app_running", start, post=lambda h: bool(h), wait=0, root_cause="app_not_running",
@@ -339,14 +346,11 @@ def open_chat(ops: ChatOps, who: str, app: str = "Telegram", cancel: Optional[th
         Step("open_search_and_type", search, post=found, wait=4.0, retries=1, root_cause="chat_not_found",
              human=f"в поиске {app} нет чата «{who}»", fix_hint="Скажите имя так, как контакт подписан в мессенджере"),
         Step("select_chat", select),
-        Step("verify_chat_opened", lambda: None, post=opened, wait=4.0, root_cause="post_condition_failed",
-             human=f"после выбора открылся не чат «{who}»", fix_hint="Возможно, есть похожие имена — уточните фамилию"),
+        verify,
     ]
     out = r.run(steps)
     out.data["hwnd"] = st["hwnd"]
     out.data["match"] = st["match"]
-    if out.failure and out.failure.step_id == "verify_chat_opened" and r.data.get("title"):
-        out.failure.human_reason += f" (открыт «{r.data['title']}»)"
     return out
 
 

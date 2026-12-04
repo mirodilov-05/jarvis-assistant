@@ -94,7 +94,19 @@ def test_telegram_opened_but_the_chat_is_not_found():
 def test_a_different_chat_opened_is_a_failure_not_success():
     c = Clock()
     out, _ = run_chat(FakeChat(["Ахмад"], opens="Ахмадали", clock=c), "Ахмад")
-    assert not out.ok and out.failure.root_cause_code == "post_condition_failed" and "Ахмадали" in out.failure.human_reason
+    assert not out.ok and out.failure.root_cause_code == "wrong_chat_opened"
+    assert out.failure.human_reason == "после выбора открылся не тот чат: «Ахмадали» вместо «Ахмад»"
+    out, _ = run_chat(FakeChat(["Ахмад"], opens=" ", clock=c), "Ахмад")
+    assert out.failure.root_cause_code == "wrong_chat_opened" and "ни один чат не открылся" in out.failure.human_reason
+
+
+def test_the_journal_file_has_the_real_reason_not_a_generic_one():
+    d = Path(tempfile.mkdtemp())
+    c = Clock()
+    j = av.DefectJournal(d / "defects.jsonl")
+    av.open_chat(FakeChat(["Ахмад"], opens="Ахмадали", clock=c), "Ахмад", journal=j, sleep=c.sleep, clock=c)
+    line = (d / "defects.jsonl").read_text(encoding="utf-8")
+    assert "wrong_chat_opened" in line and "Ахмадали" in line
 
 
 def test_window_that_never_gets_ready():
@@ -357,6 +369,12 @@ def test_defects_are_visible_over_http_and_can_be_marked_fixed():
             assert (await c.post("/api/engine/defects", json={"id": f.id})).status == 200
             assert (await c.post("/api/engine/defects", json={"id": "df_нет"})).status == 404
             assert (await c.post("/api/engine/defects", json={})).status == 400
+            assert (await c.post("/api/engine/defects", json={"root_cause_code": "x"})).status == 400, "без причины не принимаем"
+            new = await c.post("/api/engine/defects", json={"root_cause_code": "window_not_ready", "human_reason": "окно Steam не появилось",
+                                                             "module": "ui", "step_id": "verify_window", "fix_hint": "откройте вручную"})
+            assert new.status == 201 and (await new.json())["defect"]["id"].startswith("df_")
+            assert j.recent()[-1].human_reason == "окно Steam не появилось"
+            j.mark_fixed(j.recent()[-1].id)
             d = await (await c.get("/api/engine/defects?open=1")).json()
             assert [x["root_cause_code"] for x in d["defects"]] == ["not_playing"] and d["stats"]["open"] == 1
             assert (await c.get("/api/engine/defects?limit=abc")).status == 400

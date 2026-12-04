@@ -31,13 +31,9 @@ def _engine_hooks() -> dict:
 
 
 def _info() -> dict:
-    info = {"app": "jarvis"}
-    try:
-        import pcx
-        info["game"] = bool(getattr(pcx, "game_running", lambda: False)())
-    except Exception:  # noqa: BLE001
-        pass
-    return info
+    """Пульс для панели облака: идёт ли игра (по тому же признаку, что ставит детектор игр Джарвиса)."""
+    game = str(core.CONFIG.get("_game_exe") or "")
+    return {"app": "jarvis", "game": bool(game), "game_exe": game[:60]}
 
 
 def start() -> str:

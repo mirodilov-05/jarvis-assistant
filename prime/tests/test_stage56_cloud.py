@@ -386,6 +386,10 @@ def test_the_laptop_plugin_refuses_plain_http_and_missing_token():
     assert "голосом не принимаю" in cl.connect(None)
     with mock.patch.object(connections, "set_secret") as ss:
         assert "не похоже" in cl.save_token("123") and not ss.called
+    with mock.patch.dict(core.CONFIG, {"_game_exe": "cs2.exe"}):
+        assert cl._info() == {"app": "jarvis", "game": True, "game_exe": "cs2.exe"}
+    with mock.patch.dict(core.CONFIG, {"_game_exe": ""}):
+        assert cl._info()["game"] is False
     paths = {(m, p) for m, p, _h in core.API_ROUTES}
     assert ("POST", "/api/cloud/connect") in paths and ("GET", "/api/cloud/status") in paths
 

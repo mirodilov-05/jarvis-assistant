@@ -178,10 +178,38 @@ def no_net(*a, **k):
     raise OSError("песочница: сети нет")
 
 
-socket.socket.connect = no_net                      # type: ignore[assignment]
-socket.socket.connect_ex = lambda *a, **k: (blocked("network"), 111)[1]   # type: ignore[assignment]
-socket.create_connection = no_net
-socket.getaddrinfo = no_net
+LIVE_NET = os.environ.get("SWEEP_NET") == "1"       # настоящий интернет: только публичные адреса, ни localhost, ни домашняя сеть (ТВ, роутер)
+if LIVE_NET:
+    import ipaddress
+
+    _real_connect, _real_connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+    def _public(addr) -> bool:
+        try:
+            ip = ipaddress.ip_address(addr[0])
+        except (ValueError, TypeError, IndexError):
+            return False
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified)
+
+    def _guard_connect(self, addr):
+        if isinstance(addr, tuple) and not _public(addr):
+            blocked(f"network (private): {addr[0]}")
+            raise OSError("песочница: локальная сеть закрыта")
+        return _real_connect(self, addr)
+
+    def _guard_connect_ex(self, addr):
+        if isinstance(addr, tuple) and not _public(addr):
+            blocked(f"network (private): {addr[0]}")
+            return 111
+        return _real_connect_ex(self, addr)
+
+    socket.socket.connect = _guard_connect              # type: ignore[assignment]
+    socket.socket.connect_ex = _guard_connect_ex        # type: ignore[assignment]
+else:
+    socket.socket.connect = no_net                      # type: ignore[assignment]
+    socket.socket.connect_ex = lambda *a, **k: (blocked("network"), 111)[1]   # type: ignore[assignment]
+    socket.create_connection = no_net
+    socket.getaddrinfo = no_net
 
 # --- 5. потоки не запускаем (фоновые дела записываем), паузы укорачиваем -----------------------------------------------
 STARTED_THREADS: list[str] = []
@@ -278,7 +306,7 @@ def run_one(sk, lang: str, example: str) -> dict:
         elif isinstance(reply, str) and any(x in reply for x in RAW_ERROR_MARKERS):
             rec["status"], rec["error"] = "raw_error_in_reply", reply[:200]
         else:
-            rec["reply"] = (reply or "")[:80]
+            rec["reply"] = (reply or "")[:200]
     core.PENDING.clear()
     return rec
 
@@ -292,6 +320,9 @@ def main() -> None:
                     continue
                 rows.append(run_one(sk, lang, ex))
     bad = [r for r in rows if r["status"] != "ok"]
+    if os.environ.get("SWEEP_DUMP"):
+        with REAL_OPEN(os.environ["SWEEP_DUMP"], "w", encoding="utf-8") as f:      # отчёт для человека: мимо песочницы
+            json.dump(rows, f, ensure_ascii=False, indent=1)
     # фаза 2: настоящий core.route — тот же путь, что у голоса и текста (перехватчики, цепочки, приоритеты, передача фразы дальше)
     wrong_route: list[dict] = []
     if os.environ.get("SWEEP_ROUTE", "1") == "1":

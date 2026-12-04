@@ -4,6 +4,7 @@ helpers. Most reuse the skill that already does the work (delegate); a few are n
 import ctypes
 import datetime as dt
 import random
+import re
 import socket
 import urllib.parse
 
@@ -107,11 +108,37 @@ def holiday(ctx: Ctx):
     return _delegate("pro.web_answer", "узнай какой праздник завтра", ctx)
 
 
+NEWS_FEEDS = ("https://news.google.com/rss?hl=ru&gl=UZ&ceid=UZ:ru", "https://www.gazeta.uz/ru/rss/")
+
+
+def headlines(limit: int = 5) -> list[str]:
+    """Свежие заголовки из RSS (Google Новости для Узбекистана, запасной — Газета.uz)."""
+    import html
+    import xml.etree.ElementTree as ET
+
+    import requests
+    for url in NEWS_FEEDS:
+        try:
+            r = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
+            r.raise_for_status()
+            titles = [html.unescape((it.findtext("title") or "").strip()) for it in ET.fromstring(r.content).iter("item")]
+        except Exception:  # noqa: BLE001
+            core.log.warning("news feed %s failed", url, exc_info=True)
+            continue
+        titles = [re.sub(r"\s+[-–—]\s+[^-–—]{2,40}$", "", t) for t in titles if t]     # «Заголовок - Источник» -> «Заголовок»
+        if titles:
+            return titles[:limit]
+    return []
+
+
 @skill("more.news", title={"ru": "Новости (из интернета)"},
        patterns={"ru": [r"^(?:джарвис )?(?:что )?(?:по )?новост\w*(?: сегодня)?$", r"^(?:джарвис )?расскажи новости$"]},
        examples={"ru": ["Что по новостям", "Расскажи новости"]}, priority=3)
 def news(ctx: Ctx):
-    return _delegate("pro.web_answer", "узнай главные новости сегодня", ctx)
+    items = core.memo("news:headlines", 600, headlines)
+    if not items:
+        return _delegate("pro.web_answer", "узнай главные новости сегодня", ctx)
+    return "Главное сейчас: " + " ".join(f"{i}. {t.rstrip('.')}." for i, t in enumerate(items, 1))
 
 
 # ---- computer --------------------------------------------------------------------------------------------------

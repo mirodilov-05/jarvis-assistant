@@ -417,6 +417,31 @@ def test_engine_clarification_survives_core_route_round_trip():
     eng.queue.shutdown()
 
 
+def test_a_skill_gets_its_own_example_when_the_user_words_it_differently():
+    import core
+    reg, _ = real_registry()
+    sk = next(s for s in core.SKILLS if s.name == "more.memory")
+    seen = []
+    backend = Fake(plan_json(tool="skill.more.memory", arguments={"text": "Сколько свободно памяти"}, domain="windows_os"))
+    eng = IntentEngine(reg, LLMGateway(lambda t: [backend]), TaskQueue(workers=1).start(), fast_rules=[], trace=TraceRecorder())
+    with mock.patch.object(sk, "handler", lambda ctx: seen.append(ctx.text) or "Свободно 8 ГБ."):
+        r = eng.handle("Сколько свободно памяти", ActiveContext())
+    eng.queue.shutdown()
+    assert r.text == "Свободно 8 ГБ." and seen and seen[0] != "Сколько свободно памяти", (r.text, seen)
+
+
+def test_a_skill_that_declines_hands_the_phrase_back_to_the_classic_path():
+    import core
+    reg, _ = real_registry()
+    sk = next(s for s in core.SKILLS if s.name == "weather.now")
+    backend = Fake(plan_json(tool="skill.weather.now", arguments={"text": "погода в никуда"}, domain="windows_os"))
+    eng = IntentEngine(reg, LLMGateway(lambda t: [backend]), TaskQueue(workers=1).start(), fast_rules=[], trace=TraceRecorder())
+    with mock.patch.object(sk, "handler", lambda ctx: None):
+        r = eng.handle("погода в никуда", ActiveContext())
+    eng.queue.shutdown()
+    assert not r.handled and r.mode == "declined" and "Не получилось" not in (r.text or "")
+
+
 if __name__ == "__main__":
     n = 0
     for name, fn in list(globals().items()):

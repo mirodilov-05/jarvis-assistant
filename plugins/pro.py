@@ -445,7 +445,10 @@ def japanese(ctx: Ctx) -> str:
             out = cloud.look(JP_GUIDE, "Разбери японский текст на экране.",
                              base64.b64encode(vision.png(vision.shrink(img))).decode(), max_tokens=900)
         except Exception as e:  # noqa: BLE001
-            return f"Для экрана нужен ключ Gemini. Или скопируйте фразу и скажите «разбери эту фразу». ({str(e)[:60]})"
+            core.log.warning("japanese screen read failed: %s", str(e)[:300])
+            if "429" in str(e):
+                return "Gemini сейчас упёрся в лимит, сэр. Подождите минуту или скопируйте фразу (Ctrl+C) и скажите «разбери эту фразу»."
+            return "Не смог прочитать экран через Gemini. Скопируйте фразу (Ctrl+C) и скажите «разбери эту фразу»."
     card("Японский · разбор", out, 0)
     plain = re.sub(r"[*#_`]+", "", out)
     tr = re.search(r"Перевод[^\n:]*:\s*(.+)", plain) or re.search(r"Перевод[^\n]*\n\s*(.+)", plain)

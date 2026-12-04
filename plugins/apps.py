@@ -405,7 +405,7 @@ _JA_TAIL = re.compile(r"(?:を|は)?(?:開(?:い|け)て|起動して)(?:くだ�
         "ja": [r"^(?:ジャービス[、,!！\s]*)?(.+?)(?:を|は)?(?:開(?:い|け)て|起動して)(?:ください|くれ|ね|よ)?$"],
     },
     examples={"ru": ["Открой телеграм", "Открой загрузки", "Открой ютуб"], "uz": ["Telegramni och", "Brauzerni och"],
-              "en": ["Open telegram", "Open the downloads folder", "Open youtube"],
+              "en": ["Open telegram", "Open steam", "Open youtube"],
               "ja": ["テレグラムを開いて", "ユーチューブを開いて"]},
     priority=60,
 )

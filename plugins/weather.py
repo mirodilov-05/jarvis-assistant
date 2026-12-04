@@ -20,6 +20,16 @@ def _geocode(city: str, lang: str = "ru"):
     return core.memo(f"geo:{city}:{lang}", 86400, lambda: _geocode_now(city, lang))
 
 
+def _nominative(word: str) -> list[str]:
+    """«самарканде» -> самарканд, «москве» -> москва, «бухаре» -> бухара, «казани» -> казань: the city as the map knows it."""
+    w = word.strip().lower()
+    out: list[str] = []
+    for end, repl in (("ом", ("",)), ("ой", ("а",)), ("е", ("", "а", "я")), ("и", ("ь", "а", "")), ("у", ("", "а"))):
+        if w.endswith(end) and len(w) > len(end) + 2:
+            out += [w[: -len(end)] + r for r in repl]
+    return [x for x in dict.fromkeys(out) if x != w]
+
+
 def _geocode_now(city: str, lang: str):
     r = requests.get("https://geocoding-api.open-meteo.com/v1/search",
                      params={"name": city, "count": 1, "language": "ru" if lang == "ru" else "en"}, timeout=10)
@@ -67,6 +77,13 @@ def weather(ctx: Ctx) -> str:
     if ctx.lang == "ru" and ctx.match and ctx.match.lastindex and ctx.group(1) not in ("", "сегодня", "завтра", "сейчас", "на"):
         city = ctx.group(1)
     place = _geocode(city, ctx.lang)
+    if ctx.lang == "ru" and (not place or place[2].lower() != city.lower()):
+        # «в Москве» найдёт «Москверо», «в Бухаре» — «Бухарест»: сначала ищем город, чьё имя совпадает с начальной формой
+        for variant in _nominative(city):
+            exact = _geocode(variant, ctx.lang)
+            if exact and exact[2].lower().replace("ё", "е") == variant:
+                place = exact
+                break
     if not place:
         return ctx.t(f"Не нашёл город {city}.", f"{city} shahri topilmadi.")
     lat, lon, name = place

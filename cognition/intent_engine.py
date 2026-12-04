@@ -151,6 +151,10 @@ class ToolRegistry:
 # быстрые правила (без ИИ, <50 мс)
 # ---------------------------------------------------------------------------
 
+class SkillDeclined(Exception):
+    """Навык проекта не узнал фразу: движок отдаёт её классическому пути, а не говорит пользователю «не получилось»."""
+
+
 @dataclass
 class FastRule:
     name: str
@@ -539,7 +543,11 @@ class IntentEngine:
                                      kind=tool.name, domain=tool.domain, trace_id=tid, source=source)
             return EngineReply(True, f"Принял: {plan.goal or tool.name}. Делаю в фоне, остановить можно кнопкой «Стоп».", plan, tid,
                                task.id, mode="task")
-        text_out, ver = self._execute(plan, tool, args, nodes, tid, None)
+        try:
+            text_out, ver = self._execute(plan, tool, args, nodes, tid, None)
+        except SkillDeclined:
+            self.trace.add(tid, Stage.error, f"{tool.name} не узнал фразу — передаю классическому пути", nodes, ok=False)
+            return EngineReply(False, plan=plan, trace_id=tid, mode="declined")
         return EngineReply(True, text_out, plan, tid, verification=ver, mode=mode if mode == "fast" else "inline")
 
     @staticmethod
@@ -667,7 +675,7 @@ class IntentEngine:
                     result.ok = False
                     result.error = "инструмент ничего не вернул"
             except Exception as e:  # noqa: BLE001 — отмена пробрасывается выше, остальное превращаем в результат
-                if e.__class__.__name__ == "TaskCancelled":
+                if e.__class__.__name__ in ("TaskCancelled", "SkillDeclined"):
                     raise
                 log.exception("инструмент %s упал", tool.name)
                 result = ToolResult(False, error=f"{e.__class__.__name__}: {e}"[:200])
@@ -757,8 +765,21 @@ def skill_tool(sk) -> Tool:
                 m = rx.search(norm)
                 if m:
                     reply = sk.handler(Ctx(text=text, lang=lang, source="текст", config=core.CONFIG, match=m, norm=norm))
-                    return ToolResult(reply is not None, reply or "", error="" if reply is not None else "навык не взялся за фразу")
-        return ToolResult(False, error="фраза не подходит под шаблон навыка")
+                    if reply is None:
+                        raise SkillDeclined(sk.name)
+                    return ToolResult(True, reply)
+        # Модель выбрала навык, но пользователь сказал иначе («сколько свободно памяти» при шаблоне «сколько памяти свободно»).
+        # Навыку без параметров можно отдать его собственный пример — смысл тот же.
+        for ex in sk.examples.get(lang, []) or sk.examples.get("ru", []):
+            en = core.normalize(ex, lang)
+            for rx in sk.patterns.get(lang, []) or sk.patterns.get("ru", []):
+                m = rx.search(en)
+                if m and rx.groups == 0:
+                    reply = sk.handler(Ctx(text=ex, lang=lang, source="текст", config=core.CONFIG, match=m, norm=en))
+                    if reply is None:
+                        raise SkillDeclined(sk.name)
+                    return ToolResult(True, reply)
+        raise SkillDeclined(sk.name)
 
     danger = bool(_CONFIRM_WORDS.search(sk.name))
     title = sk.title.get("ru") or sk.name

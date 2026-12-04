@@ -13,16 +13,19 @@ from core import Ctx, skill
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 HOME = Path(os.environ.get("USERPROFILE", str(Path.home())))
+_EN_FOLDERS = {"downloads": "загрузки", "documents": "документы", "pictures": "картинки", "photos": "фото", "music": "музыку",
+               "videos": "видео", "screenshots": "скриншоты"}
 FOLDERS = {"рабочий стол": HOME / "Desktop", "загрузки": HOME / "Downloads", "документы": HOME / "Documents",
            "фото": HOME / "Pictures", "картинки": HOME / "Pictures", "музыку": HOME / "Music",
            "видео": HOME / "Videos", "скриншоты": HOME / "Pictures" / "Screenshots"}
 
 
 @skill("batch3.folder", title={"ru": "Открыть папку (рабочий стол, загрузки, документы, фото, музыка, видео)"},
-       patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) (?:мою |мои |мой )?(загрузки|документы|фото|картинки|музыку|видео|скриншоты)$"]},
-       examples={"ru": ["Открой загрузки", "Покажи скриншоты"]}, priority=3)
+       patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) (?:мою |мои |мой )?(загрузки|документы|фото|картинки|музыку|видео|скриншоты)$"],
+                 "en": [r"^(?:jarvis )?(?:open|show)(?: my| the)? (downloads|documents|pictures|photos|music|videos|screenshots)(?: folder)?$"]},
+       examples={"ru": ["Открой загрузки", "Покажи скриншоты"], "en": ["Open the downloads folder"]}, priority=3)
 def open_folder(ctx: Ctx) -> str:
-    name = ctx.group(1)
+    name = _EN_FOLDERS.get(ctx.group(1), ctx.group(1))
     path = FOLDERS[name]
     if not path.exists():
         return ctx.t(f"Папки «{name}» нет.", f"{name} papkasi yo'q.")

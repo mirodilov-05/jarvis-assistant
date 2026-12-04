@@ -172,7 +172,7 @@ def default_fast_rules() -> list[FastRule]:
         _rule("mute", r"^(?:джарвис )?(?:выключи звук|без звука|заглуши)$", "skill.system.mute", t("выключи звук")),
         _rule("pause", r"^(?:джарвис )?(?:пауза|поставь на паузу|продолжи|продолжай)$", "skill.music.pause", lambda m: {"text": m.group(0).replace("джарвис ", "")}),
         _rule("screenshot", r"^(?:джарвис )?(?:сделай )?(?:скриншот|снимок экрана)$", "skill.system.screenshot", t("скриншот")),
-        _rule("timer", r"^(?:джарвис )?(?:поставь )?таймер на (\d+) ?(?:минут\w*|мин)$", "skill.reminders.timer", lambda m: {"text": m.group(0).replace("джарвис ", "")}),
+        _rule("timer", r"^(?:джарвис )?(?:поставь )?таймер на (\d+) ?(?:минут\w*|мин)$", "skill.reminders.timer", lambda m: {"text": f"поставь таймер на {m.group(1)} минут"}),
     ]
 
 
@@ -535,6 +535,35 @@ class IntentEngine:
                                task.id, mode="task")
         text_out, ver = self._execute(plan, tool, args, nodes, tid, None)
         return EngineReply(True, text_out, plan, tid, verification=ver, mode=mode if mode == "fast" else "inline")
+
+    def dry_run(self, text: str, ctx: Optional[ActiveContext] = None) -> dict:
+        """План без выполнения: что Джарвис понял, какой инструмент выберет и что скажет политика."""
+        ctx = ctx or ActiveContext()
+        norm = re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", (text or "").lower().replace("ё", "е"))).strip()
+        plan: Optional[IntentPlan] = None
+        source = "llm"
+        for rule in self.fast_rules:
+            m = rule.pattern.search(norm)
+            tool = self.registry.get(rule.tool) if m else None
+            if m and tool:
+                plan = IntentPlan(goal=rule.name, domain=tool.domain, tool=tool.name, arguments=rule.args(m), confidence=1.0,
+                                  risk_level=tool.risk, active_context=ctx, source="fast")
+                source = "fast"
+                break
+        if plan is None:
+            plan = self.resolver.resolve(text, ctx, history=self._history)
+        if plan is None:
+            return {"ok": False, "error": "модель недоступна", "source": source}
+        tool = self.registry.get(plan.tool) if plan.tool else None
+        verdict, missing, errors = "chat", [], []
+        if tool:
+            args, missing, errors = tool.validate(plan.arguments)
+            missing = list(dict.fromkeys(plan.missing_slots + missing))
+            verdict = self.policy.decide(text, plan, tool)
+            if source != "fast" and (plan.confidence < self.threshold or missing or errors):
+                verdict = "clarify"
+        return {"ok": True, "source": source, "verdict": verdict, "missing": missing, "errors": errors,
+                "plan": plan.model_dump(mode="json")}
 
     # --- уточнение -----------------------------------------------------------------
     def _clarify(self, text: str, plan: IntentPlan, tool: Tool, missing: list[str], errors: list[str], tid: str, session: str) -> EngineReply:

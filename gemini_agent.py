@@ -15,6 +15,7 @@ Gemini недоступен (лимит, нет сети) — отвечает �
 """
 from __future__ import annotations
 
+import datetime as dt
 import logging
 import re
 import threading
@@ -88,7 +89,24 @@ def _system(text: str) -> str:
     import interpreter
     recent = interpreter._recent()
     return SYSTEM.format(now=core.now().strftime("%A %d.%m.%Y %H:%M"), window=interpreter._window() or "неизвестно",
-                         recent=("\n" + recent) if recent else "", catalog=interpreter.catalog())
+                         recent=("\n" + recent) if recent else "", catalog=catalog_for(text))
+
+
+CATALOG_TOP = 40        # сколько подходящих умений показывать модели; 0 — весь список (как раньше)
+
+
+def catalog_for(text: str) -> str:
+    """Умения для этой просьбы: подходящие по словам (tool_registry.search) вместо всех сотен. Нашлось мало —
+    весь список, чтобы агент не остался без рук."""
+    import interpreter
+    import tool_registry
+    top = int(core.setting("gemini_agent", "catalog_top", CATALOG_TOP) or 0)
+    found = tool_registry.search(text, top) if top > 0 else []
+    if len(found) < 5:
+        return interpreter.catalog()
+    lines = [f"- {m.title[:70]} — {m.examples[0][:60]}" + (" [наружу: спросит «да»]" if m.risk == "R3" else "")
+             for m in found]
+    return "\n".join(lines) + "\n(Это подходящие умения из ~400; другие тоже есть — пробуй обычной короткой командой.)"
 
 
 def _think(messages: list[dict]) -> tuple[str, list[tuple[str, dict]]]:
@@ -112,11 +130,35 @@ def forbidden(text: str) -> bool:
 
 
 def execute(command: str, source: str) -> execution.ExecutionResult:
-    """Одна команда через обычный маршрут Джарвиса -> честный результат (execution.ExecutionResult)."""
+    """Одна команда через обычный маршрут Джарвиса -> честный результат (execution.ExecutionResult).
+
+    До выполнения: запрещённое (R4) — отказ; действие наружу (R3: сообщение, отправка, git push, автоответы), если навык
+    сам не спрашивает «да», не выполняется, а ждёт «да» владельца. После — статус по паспорту навыка (tool_registry):
+    Nova проверяет мир, справочный навык (R0) — его ответ и есть результат."""
     if forbidden(command):
         return execution.ExecutionResult("failed", FORBIDDEN_REPLY, {}, "forbidden")
+    import tool_registry
+    risk, who = tool_registry.risk_for(command)
+    if risk == tool_registry.R3 and who is not None and not who.confirms:
+        return _ask_owner(command, source, who)
     reply, failed, asked = run_command(command, source)
-    return execution.from_step(reply, {**core.LAST_ACTION, "failed": failed}, asked, NO_SKILL)
+    m = tool_registry.get(core.LAST_ACTION.get("skill", ""))
+    res = execution.from_step(reply, {**core.LAST_ACTION, "failed": failed}, asked, NO_SKILL, m.verify if m else "")
+    if m:
+        res.evidence["risk"] = m.risk
+    return res
+
+
+def _ask_owner(command: str, source: str, who) -> execution.ExecutionResult:
+    """R3 без своего подтверждения: агент сам не отправляет — спрашивает владельца, «да» выполняет ровно эту команду."""
+    def go() -> str:
+        return core.route(command, "ru", source, core.CONFIG) or "Сделал."
+    core.PENDING.clear()
+    core.PENDING.update(action=go, lang="ru", expires=core.now() + dt.timedelta(minutes=2))
+    core.FOLLOWUP.set()
+    question = f"Это действие уйдёт наружу ({who.title[:60]}): «{command[:120]}». Сделать? Скажите да или нет."
+    return execution.ExecutionResult("needs_user", question, {"skill": who.name, "risk": who.risk},
+                                     "needs_confirmation", "ответ владельца «да» или «нет»")
 
 
 def run_command(command: str, source: str) -> tuple[str, bool, bool]:

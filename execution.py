@@ -61,8 +61,11 @@ class ExecutionResult:
         return asdict(self)
 
 
-def from_step(reply: str, last_action: dict, asked: bool, no_skill: str = "") -> ExecutionResult:
-    """Результат одного прохода core.route: ответ навыка + core.LAST_ACTION + появился ли вопрос «да / нет»."""
+def from_step(reply: str, last_action: dict, asked: bool, no_skill: str = "", verify: str = "") -> ExecutionResult:
+    """Результат одного прохода core.route: ответ навыка + core.LAST_ACTION + появился ли вопрос «да / нет».
+
+    verify — способ проверки из паспорта навыка (tool_registry): "answer" — навык только отвечает (время, погода,
+    список дел), его непустой ответ без признаков провала и есть результат → success."""
     reply = reply or ""
     verdict = str(last_action.get("verdict") or "")
     ev = {k: last_action[k] for k in ("skill", "verdict", "turn") if last_action.get(k)}
@@ -77,6 +80,8 @@ def from_step(reply: str, last_action: dict, asked: bool, no_skill: str = "") ->
         return ExecutionResult(status, reply, ev, "verify_" + verdict if status == "failed" else "")
     if last_action.get("failed") or FAIL_RX.search(reply):
         return ExecutionResult("failed", reply, ev, "skill_failed")
+    if verify == "answer" and reply.strip():
+        return ExecutionResult("success", reply, {**ev, "check": "answer"})
     return ExecutionResult("unknown", reply, ev)
 
 

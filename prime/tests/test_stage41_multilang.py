@@ -54,6 +54,9 @@ def setup():
     core.SKILLS.clear()      # hermetic router: in the full run other tests have already filled SKILLS
     core.load_config()
     core.SETTINGS_FILE = TMP / "settings.json"          # the language switch must not touch real settings
+    sys.path.insert(0, str(ROOT / "prime" / "tests"))
+    import sandbox_data
+    sandbox_data.isolate(TMP / "data")                  # история, память и журнал — не в настоящую папку data
     core._REPLY_LANG["code"] = "auto"                   # follow the spoken language, like the demo
     if not hasattr(os, "startfile"):
         os.startfile = lambda p: OPENED.append(str(p))

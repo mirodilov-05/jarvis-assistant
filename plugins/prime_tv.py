@@ -35,8 +35,21 @@ def ask_prime(text: str) -> str:
     examples={"ru": ["Включи телевизор", "Громче телевизор", "Канал вверх телевизор", "Статус телевизора"]},
     priority=4,                      # lower number = tried earlier: before music and the rest
 )
-def tv(ctx: Ctx) -> str:
-    return ask_prime(ctx.text)
+def tv(ctx: Ctx):
+    import re
+    import sys
+    import time
+    if re.match(r"^(?:джарвис )?(?:почему|зачем|отчего|как так|что с|что случилось)", ctx.norm):
+        return None              # «почему телевизор так долго включается?» — вопрос, а не кнопка пульта: отвечает мозг
+    if re.search(r"(?:скача\w*|установи\w*|загрузи\w*|поставь приложени\w*)", ctx.norm):
+        return ("Ставить приложения на телевизор я не умею — это делается в магазине приложений самого телевизора. "
+                "Открыть могу то, что уже стоит: например, «открой ютуб на телевизоре».")
+    reply = ask_prime(ctx.text)
+    if re.search(r"музык|песн|трек|видео|клип|ютуб|youtube", ctx.norm) and not reply.startswith("Система управления"):
+        tvm = sys.modules.get("jarvis_plugin_tv_media")
+        if tvm:
+            tvm.LAST["at"] = time.time()          # «стоп музыка» потом поставит паузу на телевизоре
+    return reply
 
 
 core._LONG_OK.add("prime.tv")

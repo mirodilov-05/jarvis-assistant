@@ -115,6 +115,11 @@ ALIASES = {  # spoken name -> start-menu name fragment
     "ватсап": "whatsapp", "вотсап": "whatsapp", "vatsap": "whatsapp", "эдж": "edge",
     "browser": "yandex", "edge": "microsoft edge", "vs code": "visual studio code",
     "vscode": "visual studio code", "code": "visual studio code",
+    "cs": "counter-strike 2", "cs2": "counter-strike 2", "cs 2": "counter-strike 2", "кс": "counter-strike 2",
+    "кс2": "counter-strike 2", "кс 2": "counter-strike 2", "контра": "counter-strike 2", "контр страйк": "counter-strike 2",
+    "контур страйк": "counter-strike 2", "каунтер страйк": "counter-strike 2", "клауд": "claude", "клод": "claude",
+    "cloud": "claude", "фейсит": "faceit", "античит": "faceit anti-cheat", "anticheat": "faceit anti-cheat",
+    "фейсит античит": "faceit anti-cheat",
 }
 
 PROCESS_ALIASES = {
@@ -124,7 +129,15 @@ PROCESS_ALIASES = {
     "дискорд": "discord.exe", "discord": "discord.exe", "стим": "steam.exe", "steam": "steam.exe",
     "ворд": "winword.exe", "word": "winword.exe", "эксель": "excel.exe", "excel": "excel.exe",
     "ватсап": "whatsapp.exe", "whatsapp": "whatsapp.exe", "vatsap": "whatsapp.exe", "spotify": "spotify.exe",
+    "яндекс браузер": "browser.exe", "клауд": "claude.exe", "клод": "claude.exe", "cloud": "claude.exe",
+    "claude": "claude.exe", "фейсит": "faceit.exe", "faceit": "faceit.exe", "cs": "cs2.exe", "кс": "cs2.exe",
+    "cs2": "cs2.exe", "counter strike": "cs2.exe", "контр страйк": "cs2.exe", "стим": "steam.exe",
 }
+# как называть программу в ответе («Закрываю Яндекс Браузер», а не «browser.exe»)
+EXE_NAMES = {"browser.exe": "Яндекс Браузер", "chrome.exe": "Google Chrome", "msedge.exe": "Microsoft Edge",
+             "telegram.exe": "Telegram", "discord.exe": "Discord", "steam.exe": "Steam", "cs2.exe": "Counter-Strike 2",
+             "claude.exe": "Claude", "faceit.exe": "FACEIT", "notepad.exe": "Блокнот", "calculatorapp.exe": "Калькулятор",
+             "winword.exe": "Word", "excel.exe": "Excel", "whatsapp.exe": "WhatsApp", "spotify.exe": "Spotify"}
 
 _TRANSLIT = str.maketrans({
     "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ж": "zh", "з": "z", "и": "i", "й": "y",
@@ -217,18 +230,34 @@ def app_index() -> dict[str, str]:
     return _index
 
 
+def recognizes(norm: str) -> bool:
+    """«открой телеграм» / «запусти cs, discord» — все названия известны (программа, сайт, папка)? Иначе фразу стоит
+    сначала понять (Gemini): «открой чат он нашел ним в телеге» — это не программа «он нашел ним в телеге»."""
+    raw = norm
+    for head in _OPEN_HEADS:
+        raw = head.sub("", raw, count=1)
+    if raw == norm:
+        return False
+    items = [i.strip() for i in re.split(r"\s*,\s*|\s+и\s+", raw) if i.strip()]
+    try:
+        return bool(items) and all(i in SITES or i in ALIASES or find_app(i) for i in items)
+    except Exception:  # noqa: BLE001 — индекс программ недоступен: пусть разбирается обычный путь
+        return True
+
+
 def find_app(name: str):
     idx = app_index()
     name = name.strip().lower()
     for c in filter(None, [name, ALIASES.get(name, ""), name.translate(_TRANSLIT)]):
         if c in idx:  # exact name first ("steam", not "steam support center")
             return c, idx[c]
-        for test in (lambda k: k.startswith(c + " "), lambda k: c in k.split(), lambda k: c in k):
+        tests = (lambda k: k.startswith(c + " "), lambda k: c in k.split(), lambda k: c in k)
+        for test in (tests[:2] if len(c) <= 3 else tests):
             hits = sorted((k for k in idx if test(k)), key=len)  # shortest = most likely the main app
             hits = [k for k in hits if not re.search(r"(support|help|readme|manual|справк|документац|website|сайт)", k)] or hits
             if hits:
                 return hits[0], idx[hits[0]]
-        close = difflib.get_close_matches(c, list(idx), n=1, cutoff=0.75)
+        close = difflib.get_close_matches(c, list(idx), n=1, cutoff=0.75) if len(c) > 3 else []
         if close:
             return close[0], idx[close[0]]
     return None
@@ -398,7 +427,7 @@ def save_link(ctx: Ctx) -> str:
 
 _OPEN_HEADS = [  # what the phrase starts with before the program name (ru / en / ja)
     re.compile(r"^(?:эй,?\s*)?(?:джарвис|jarvis)[,、!！\s]*(?:мне )?", re.I),
-    re.compile(r"^(?:открой|запусти|открыть|запустить)(?: мне)?\s+", re.I),
+    re.compile(r"^(?:открой|запусти|открыть|запустить)(?:[-\s]ка)?(?: мне)?[\s,]+", re.I),
     re.compile(r"^(?:open|launch|run|start)(?: up)?(?: me)?\s+(?:the |a |an |my )?", re.I),
     re.compile(r"^(?:go to|visit)\s+", re.I),
     re.compile(r"^開(?:い|け)て\s*|^起動して\s*|^ジャービス[、,!！\s]+"),
@@ -432,9 +461,15 @@ def open_app(ctx: Ctx) -> str:
     raw = _JA_TAIL.sub("", raw).strip(" .!?、。,;:")
     parts = [re.sub(r"[をは]$", "", p.strip(" .!?、。,;:")) for p in
              re.split(r"\s*[,;、，]\s*|\s+и\s+|\s+and\s+|\s+va\s+|\s*と\s*", raw) if p.strip(" .!?、。,;:")]
-    if 1 < len(parts) <= 5:
+    parts = [_STUTTER.sub("", p) for p in parts]
+    if 1 < len(parts) <= 6:
         return " ".join(open_target(ctx, core.normalize(p, ctx.lang)) for p in parts)
+    if len(parts) == 1 and ctx.lang == "ru":
+        return open_target(ctx, core.normalize(parts[0], ctx.lang))
     return open_target(ctx, ctx.group(1))
+
+
+_STUTTER = re.compile(r"^(\w)\s+(?=\1\w{2,})", re.I)          # «T Telegram» — распознавание повторило первую букву
 
 
 @skill(
@@ -477,6 +512,41 @@ def _processes() -> list[str]:
     priority=65,
 )
 def close_app(ctx: Ctx):
+    # «Закрой Discord, Cloud, Anticheat, Faceit»: каждую (раньше закрывалась только первая)
+    raw = re.sub(r"^(?:эй,?\s*)?(?:джарвис|jarvis)[,!\s]*", "", ctx.text.strip(), flags=re.I)
+    raw = re.sub(r"^(?:закрой|выключи|заверши)(?: программу| приложение)?[\s,]+", "", raw, flags=re.I).strip(" .!?,;:")
+    parts = [p.strip(" .!?,;:") for p in re.split(r"\s*[,;]\s*|\s+и\s+", raw) if p.strip(" .!?,;:")]
+    if ctx.lang == "ru" and 1 < len(parts) <= 6:
+        procs = _processes()
+        replies = []
+        for p in parts:
+            name = core.normalize(p, ctx.lang)
+            exe = _running_exe(name, procs)
+            if exe:
+                subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)
+                replies.append(EXE_NAMES.get(exe, p))
+            else:
+                replies.append(f"«{p}» не запущен")
+        closed = [r for r in replies if not r.startswith("«")]
+        missed = [r for r in replies if r.startswith("«")]
+        out = ("Закрываю: " + ", ".join(closed) + ".") if closed else ""
+        return (out + (" " if out else "") + "; ".join(missed).capitalize() + "." if missed else out).strip()
+    return _close_one(ctx)
+
+
+def _running_exe(name: str, procs: list[str]) -> str | None:
+    exe = PROCESS_ALIASES.get(name)
+    if exe and exe in procs:
+        return exe
+    key = name.translate(_TRANSLIT).replace(" ", "")
+    exe = next((p for p in procs if p.startswith(key)), None) if len(key) > 2 else None
+    if not exe:
+        finder = sys.modules.get("jarvis_plugin_appfinder")
+        exe = finder.find_running(name) if finder else None
+    return exe
+
+
+def _close_one(ctx: Ctx):
     name = JA_APPS.get(ctx.group(1).strip(), ctx.group(1)).strip()
     if ctx.lang == "uz":
         name = _strip_uz_suffix(name)
@@ -495,7 +565,8 @@ def close_app(ctx: Ctx):
                      f"I couldn't find a running program called \"{name}\".",
                      f"「{name}」という実行中のプログラムが見つかりません。")
     subprocess.run(["taskkill", "/IM", exe], capture_output=True, creationflags=NO_WINDOW)
-    return ctx.t(f"Закрываю {exe}.", f"{exe} yopilmoqda.", f"Closing {exe}.", f"{exe}を閉じます。")
+    nice = EXE_NAMES.get(exe, exe)
+    return ctx.t(f"Закрываю {nice}.", f"{nice} yopilmoqda.", f"Closing {nice}.", f"{nice}を閉じます。")
 
 
 @skill(
@@ -685,7 +756,7 @@ def browser(ctx: Ctx) -> str:
     title={"ru": "Найти в интернете", "uz": "Internetdan qidirish",
            "en": "Search the internet", "ja": "インターネットで検索"},
     patterns={
-        "ru": [r"^(?:джарвис )?(?:найди|поищи|загугли|погугли)(?: в интернете| в гугле| в яндексе)? (.+)$"],
+        "ru": [r"^(?:джарвис )?(?:найди|поищи|загугли|погугли)(?: мне| нам)?(?: в интернете| в гугле| в яндексе)?(?: мне)? (.+)$"],
         "uz": [r"^(?:jarvis )?(.+?) (?:ni )?(?:internetdan |googledan |guguldan )?(?:qidir|topib ber)\w*$",
                r"^(?:jarvis )?(?:internetdan |googledan )?qidir\w* (.+)$"],
         "en": [r"^(?:jarvis )?(?:search|google|look up|find)(?: for| on the internet| in google| in yandex)? (.+)$"],

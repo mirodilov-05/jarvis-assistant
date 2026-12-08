@@ -484,7 +484,7 @@ dialog .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1
 .pre-corners .hz-side .hp, .pre-left .hz-side .hp, .pre-right .hz-side .hp { flex: 0 0 auto; }
 
 /* ===== presentation 3D: depth, flips, an orbit of skills, windows that tile themselves ===== */
-.stage-bg { opacity: 0.8; }
+.stage-bg { opacity: 0.9; }
 .stage .body { perspective: 1600px; perspective-origin: 50% 40%; }
 .stage .lay { transform-style: preserve-3d; animation: lay-in 0.9s var(--ease) both; }
 @keyframes lay-in { from { opacity: 0; transform: rotateX(14deg) rotateY(-9deg) translateZ(-180px); } to { opacity: 1; transform: none; } }

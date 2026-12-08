@@ -8,9 +8,10 @@ import cloud
 import core
 from core import Ctx, skill
 
-SPOKEN = {"openrouter": r"опен ?роутер\w*|openrouter", "mistral": r"мистрал\w*|mistral", "deepseek": r"дип ?сик\w*|deepseek",
+SPOKEN = {"gemini": r"гемини|джемини|гемени|джеминай|gemini|гугл\w*",
+          "openrouter": r"опен ?роутер\w*|openrouter", "mistral": r"мистрал\w*|mistral", "deepseek": r"дип ?сик\w*|deepseek",
           "openai": r"опен ?аи|openai|чат ?гпт|chatgpt|гпт|gpt", "xai": r"грок\w*|grok|xai", "anthropic": r"клод\w*|claude|антропик\w*"}
-TITLE = {"openrouter": "OpenRouter", "mistral": "Mistral", "deepseek": "DeepSeek", "openai": "OpenAI", "xai": "Grok", "anthropic": "Claude"}
+TITLE = {"gemini": "Gemini", "openrouter": "OpenRouter", "mistral": "Mistral", "deepseek": "DeepSeek", "openai": "OpenAI", "xai": "Grok", "anthropic": "Claude"}
 
 
 def _which(text: str) -> str | None:
@@ -34,6 +35,8 @@ def prefer(ctx: Ctx):
     if not cloud.has(name):
         return f"Ключа {TITLE[name]} нет. Добавьте его: Настройки, Ключи и облако, «Другие мозги»."
     core.save_setting("cloud", "prefer", name)
+    if name == "gemini":
+        return "Теперь понимаю и отвечаю через Gemini. Если у него кончится бесплатный лимит, подхватит Groq."
     return f"Теперь отвечаю через {TITLE[name]}. Если он не ответит, подхватят бесплатные."
 
 
@@ -45,7 +48,7 @@ def which(ctx: Ctx) -> str:
     have = [TITLE[n] for n in cloud.EXTRA if cloud.has(n)]
     pref = core.setting("cloud", "prefer", "")
     last = cloud.STATS.get("model") or "ещё не отвечал"
-    main = TITLE.get(pref, "Groq (бесплатно), запасной Gemini")
+    main = f"{TITLE[pref]}, запасной Groq" if pref == "gemini" else TITLE.get(pref, "Groq (бесплатно), запасной Gemini")
     extra = f" Ключи есть ещё для: {', '.join(have)}." if have else ""
     return f"Сейчас первым отвечает {main}. Последний ответ дал: {last}.{extra}"
 

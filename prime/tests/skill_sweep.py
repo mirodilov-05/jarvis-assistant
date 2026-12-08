@@ -253,7 +253,9 @@ RAW_ERROR_MARKERS = ("Traceback", "Exception", "KeyError", "AttributeError", "Ty
                      "MagicMock", "<function", "<bound method", "<coroutine")
 
 
-ROUTE_SKIP = {"game.key"}
+# app.submit / app.ask действуют, только когда спереди поле или чат ИИ; без окна фраза честно уходит в облачный мозг
+# (в песочнице без сети он отвечает по-разному долго). Их маршрут проверяет стадия 63 на поддельных окнах.
+ROUTE_SKIP = {"game.key", "app.submit", "app.ask"}
 
 
 def _equivalent(want: str, got: str) -> bool:

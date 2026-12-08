@@ -11,6 +11,7 @@ so there is never a second client on the same session file, and no loop is ever 
 import asyncio
 import difflib
 import re
+import sys
 import threading
 import time
 from pathlib import Path
@@ -231,6 +232,11 @@ def summary(lang: str, detailed: bool = True) -> str:
 
 async def find_dialog(client, who: str):
     dialogs = await client.get_dialogs(limit=300)
+    smart = sys.modules.get("jarvis_plugin_tg_names")       # падежи, латиница, искажённые имена — один поиск на всё
+    if smart is not None:
+        named = [d for d in dialogs if d.name]
+        i = smart.best_match(who, [d.name for d in named])
+        return named[i] if i >= 0 else None
     names = {d.name.lower(): d for d in dialogs if d.name}
     key = who.lower().strip()
     variants = {key, re.sub(r"(е|у|ю|ой|ей|и|ga|ka|qa|ni)$", "", key), re.sub(r"(е|у|ю)$", "а", key)}

@@ -195,7 +195,8 @@ def test_youtube_keys_only_in_its_window():
     y.FILE = Path(tempfile.mkdtemp()) / "v.json"
     keys = []
     with mock.patch.object(y, "_keys", lambda k, n=1: keys.append((k, n))), mock.patch.object(y, "yt_window", return_value=0):
-        check("no YouTube window: the phrase is passed on", run("yt.seek", "Перемотай вперёд на 30 секунд") is None)
+        # окна YouTube нет: клавиши не жмутся, честный ответ вместо догадок ИИ (стадия 60)
+        check("no YouTube window: no keys, honest answer", run("yt.seek", "Перемотай вперёд на 30 секунд") == y.NO_VIDEO and not keys)
     with mock.patch.object(y, "_keys", lambda k, n=1: keys.append((k, n))), mock.patch.object(y, "yt_window", return_value=7), \
             mock.patch.object(plugin("windows_plus"), "focus", return_value=True):
         run("yt.seek", "Перемотай вперёд на 30 секунд")

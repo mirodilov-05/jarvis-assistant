@@ -15,8 +15,10 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -268,13 +270,28 @@ def _short(v: Any) -> str:
 
 
 def norm_name(s: str) -> str:
-    return " ".join((s or "").lower().replace("ё", "е").split())
+    """«Мама ❤️» → «мама»: эмодзи и знаки не мешают сравнению."""
+    return " ".join(re.sub(r"[^\w\s]", " ", (s or "").lower().replace("ё", "е")).split())
+
+
+def _word_fits(want: str, seen: str) -> bool:
+    """«мам» ~ «мама», «ахмада» ~ «ахмад» (падеж из голоса), но «ахмад» ≁ «ахмадали»: больше 2 лишних букв — другое имя."""
+    if want == seen:
+        return True
+    short, long_ = sorted((want, seen), key=len)
+    if len(short) >= 3 and long_.startswith(short) and len(long_) - len(short) <= 2:
+        return True
+    return len(short) >= 4 and difflib.SequenceMatcher(None, want, seen).ratio() >= 0.8
 
 
 def same_person(want: str, seen: str) -> bool:
-    """«Ахмад» совпадает с «Ахмад Каримов» и «ахмад», но не с «Ахмадали»: целые слова."""
+    """«Ахмад» совпадает с «Ахмад Каримов», «ахмада» и «Ахмад ✨», но не с «Ахмадали»; «оно жоним» — с «Онажоним»."""
     w, s = norm_name(want).split(), norm_name(seen).split()
-    return bool(w) and all(x in s for x in w)
+    if not w or not s:
+        return False
+    if all(any(_word_fits(x, y) for y in s) for x in w):
+        return True
+    return len(w) > 1 and any(_word_fits("".join(w), y) for y in s)    # распознавание разорвало одно имя на два слова
 
 
 # ---------------------------------------------------------------------------
@@ -316,7 +333,9 @@ def open_chat(ops: ChatOps, who: str, app: str = "Telegram", cancel: Optional[th
         names = ops.search_results(st["hwnd"])
         if names is None:
             return None
-        hit = next((n for n in names if same_person(who, n)), None)
+        exact = norm_name(who).split()                     # «Мама» раньше «Мамед», если сказали «мам…»
+        hit = next((n for n in names if exact and all(x in norm_name(n).split() for x in exact)), None) \
+            or next((n for n in names if same_person(who, n)), None)
         if hit:
             st["match"] = hit
         return bool(hit)

@@ -188,8 +188,8 @@ def remember_clip(text: str) -> None:
 def _watch_clipboard() -> None:
     while True:
         time.sleep(1.0)
-        if not core.setting("clipboard", "history", True):
-            continue
+        if not core.setting("clipboard", "history", True) or core.CONFIG.get("_game_mode"):
+            continue                     # в игре буфер обмена не трогаем: игре ничего не мешает
         try:
             remember_clip(clip_get())
         except Exception:  # noqa: BLE001 — another program may hold the clipboard

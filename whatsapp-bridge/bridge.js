@@ -1,6 +1,7 @@
 // Jarvis <-> WhatsApp bridge. Links to your WhatsApp as a "linked device" (like
 // WhatsApp Web) and exposes a tiny HTTP API on 127.0.0.1 only.
-//   GET  /status            -> { state: "starting"|"qr"|"connected"|"logged_out", qr: dataURL, me }
+//   GET  /status            -> { state: "starting"|"qr"|"idle"|"connected"|"logged_out", qr: dataURL, me }
+//                              idle = QR codes ran out unscanned; /status?wake=1 starts a fresh round
 //   GET  /unread            -> [{ name, jid, unread, last }]
 //   GET  /chat?name=...     -> { name, messages: [{ fromMe, text, ts }] }
 //   POST /send {to, text}   -> { ok, name }
@@ -83,6 +84,11 @@ async function start() {
         state = { state: "logged_out", qr: null, me: null };
         fs.rmSync(AUTH_DIR, { recursive: true, force: true });
         setTimeout(start, 2000);
+      } else if (code === DisconnectReason.timedOut && !auth.creds.registered) {
+        // nobody scanned the QR codes: stop asking WhatsApp for new ones (network and CPU every 20 s, forever)
+        // until someone opens the WhatsApp card again (GET /status?wake=1)
+        state = { state: "idle", qr: null, me: null };
+        console.log(new Date().toISOString(), "QR not scanned: idle until /status?wake=1");
       } else {
         state = { ...state, state: "starting", qr: null };   // the old code no longer works: don't show it
         setTimeout(start, 3000);
@@ -137,7 +143,10 @@ function json(res, code, body) {
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
   try {
-    if (req.method === "GET" && url.pathname === "/status") return json(res, 200, state);
+    if (req.method === "GET" && url.pathname === "/status") {
+      if (state.state === "idle" && url.searchParams.get("wake")) { state = { state: "starting", qr: null, me: null }; start(); }
+      return json(res, 200, state);
+    }
     if (req.method === "GET" && url.pathname === "/unread") {
       const list = Object.entries(store.chats).filter(([j, c]) => c.unread > 0 && !j.endsWith("@broadcast"))
         .map(([j, c]) => ({ jid: j, name: chatName(j), unread: c.unread, group: j.endsWith("@g.us"),

@@ -509,7 +509,7 @@ def chunks(name: str, size: int = 700) -> list[dict]:
             buf += s + " "
         if buf.strip():
             out.append({"text": buf.strip(), "src": src["label"]})
-    for fname, label in (("my_notes.md", "мои заметки"), ("notes.md", "конспект")):
+    for fname, label in (("my_notes.md", "мои заметки"), ("notes.md", "конспект"), ("deep.md", "разбор глубже")):
         try:
             t = (ROOT / name / fname).read_text(encoding="utf-8")
         except OSError:
@@ -1026,3 +1026,148 @@ def autopilot_report(res: dict) -> str:
     if res.get("stopped"):
         bits.insert(0, "Остановился по вашей команде.")
     return " ".join(bits)
+
+
+# ---------------------------------------------------------------------------
+# разбор глубже: Gemini объясняет урок подробнее (грамматика / IT), «объясни подробнее», «чем отличается X от Y»
+# ---------------------------------------------------------------------------
+
+DEEP_SYSTEM = (
+    "Ты опытный преподаватель. По материалам урока напиши «Разбор глубже» для студента, по-русски, в Markdown. "
+    "Сначала определи тип урока.\n"
+    "Если это грамматика языка (например японского): для КАЖДОЙ грамматической конструкции урока — заголовок ### с "
+    "конструкцией; **Форма** (как присоединяется: к какой форме глагола/прилагательного/существительного, схема); "
+    "**Смысл и нюанс** (когда говорят, вежливость, оттенок); **Чем отличается от похожих** (1-3 близкие конструкции, "
+    "коротко разница); **Новые примеры** — 3 НОВЫХ предложения (не из урока): оригинал (кана/кандзи), чтение в скобках, "
+    "перевод; **Частые ошибки** (2-3 пункта).\n"
+    "Если это IT/программирование: для каждого понятия — заголовок ###; **Суть**; **Зачем это нужно**; **Пример** — "
+    "маленький пример кода в блоке ```; **Подводные камни** (2-3 пункта).\n"
+    "Иначе — главные идеи урока, объяснение каждой, пример и типичные заблуждения.\n"
+    "Опирайся на материалы урока; что добавляешь от себя (новые примеры, сравнения) — пиши уверенно, но не противоречь "
+    "уроку. Без вступлений и без заключения.")
+
+EXPLAIN_SYSTEM = (
+    "Ты репетитор. Объясни студенту тему подробно, но для голоса: по-русски, 5-8 связных предложений, без списков, "
+    "без Markdown и без кода в блоках. Опирайся на материалы урока ниже. Если в материалах этого нет, объясни из общих "
+    "знаний и прямо скажи, что в уроке этого не было. Японские слова и примеры пиши японскими буквами, а рядом "
+    "чтение и перевод.")
+BEGINNER_SYSTEM = (
+    "Ты добрый репетитор и объясняешь новичку, который видит тему впервые: по-русски, 5-7 коротких предложений, "
+    "простыми словами, без терминов (а если термин нужен — сразу объясни его), с одной бытовой аналогией и одним "
+    "очень простым примером. Без списков и Markdown — ответ читается голосом. Опирайся на материалы урока ниже; "
+    "если в них этого нет, объясни из общих знаний и скажи, что в уроке этого не было.")
+COMPARE_SYSTEM = (
+    "Ты репетитор. Объясни, чем отличаются две вещи из урока: смысл, форма/как используется, когда выбрать одно, а когда "
+    "другое, и по одному короткому примеру на каждое (японские примеры — японскими буквами с чтением и переводом). "
+    "По-русски, 4-7 предложений, без списков и Markdown — ответ читается голосом. Опирайся на материалы урока; чего в "
+    "них нет — добавь из общих знаний и скажи об этом.")
+
+
+def ask_gemini(system: str, user: str, max_tokens: int = 2500) -> str:
+    """Длинное объяснение: сначала Gemini (облако, только модели Gemini), при неудаче — обычный мозг."""
+    try:
+        import cloud
+        if cloud.has("gemini"):
+            text, _ = cloud.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                 max_tokens=max_tokens, temperature=0.4, vision=True, timeout=90)
+            if text:
+                return text
+    except Exception:  # noqa: BLE001 — нет ключа, лимит, сеть: работает обычный мозг
+        core.log.warning("study: Gemini не ответил, беру обычный мозг", exc_info=True)
+    return ask_brain(system, user, max_tokens)
+
+
+def _voice(text: str) -> str:
+    """Ответ для голоса: без разметки и блоков кода, одной строкой."""
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.sub(r"[*#`_>|]+", "", text)
+    text = re.sub(r"^\s*[-•]\s*", "", text, flags=re.M)
+    return re.sub(r"\s*\n+\s*", " ", text).strip()
+
+
+def deep_dive(name: str, src: dict | None = None) -> str:
+    """«Разбор глубже» по источнику (по умолчанию — последнему) → deep.md в папке урока. Возвращает текст или ""."""
+    meta = _read(ROOT / name / "lesson.json", {})
+    if src is None:
+        src = (meta.get("sources") or [None])[-1]
+    if not src:
+        return ""
+    text = source_text(name, src)
+    if len(text) < 40:
+        return ""
+    title = meta.get("title", name)
+    user = (f"Урок: {title}" + (f" ({meta['subject']})" if meta.get("subject") else "") + f"\nМатериал «{src.get('label', '')}»:\n\n"
+            + text[:24000])
+    out = ask_gemini(DEEP_SYSTEM, user, 4000).strip()
+    out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
+    if len(out) < 80:
+        return ""
+    with LOCK:
+        p = ROOT / name / "deep.md"
+        cur = p.read_text(encoding="utf-8") if p.exists() else f"# Разбор глубже: {title}\n"
+        p.write_text(cur.rstrip() + f"\n\n## {src['id']}. {src.get('label', '')}  ({dt.date.today():%d.%m.%Y})\n\n{out}\n",
+                     encoding="utf-8")
+        meta = _read(ROOT / name / "lesson.json", {})
+        if meta:
+            meta["deep"] = sorted(set(meta.get("deep", [])) | {src["id"]})
+            meta["updated"] = _now()
+            _write(ROOT / name / "lesson.json", meta)
+    return out
+
+
+def lesson_context(name: str, topic: str = "", limit: int = 7000) -> str:
+    """Материалы урока к вопросу: подходящие куски (с разбором глубже) или, без темы, конспект и разбор целиком."""
+    if not name:
+        return ""
+    hits = retrieve(name, topic, 6) if topic else []
+    if hits:
+        return "\n\n".join(f"[{h['src']}] {h['text']}" for h in hits)[:limit]
+    parts = []
+    for fname in ("notes.md", "deep.md", "my_notes.md"):
+        try:
+            parts.append((ROOT / name / fname).read_text(encoding="utf-8"))
+        except OSError:
+            pass
+    return "\n\n".join(parts)[:limit]
+
+
+_NO_LESSON = "Урока по этой теме нет: объясняй из общих знаний и не упоминай урок.\n\n"
+
+
+def explain(name: str, topic: str, beginner: bool = False) -> str:
+    """«Объясни подробнее <тема>» / «объясни как новичку»: по материалам урока, голосом. Без мозга — кусок урока."""
+    topic = (topic or "").strip()
+    ctx = lesson_context(name, topic)
+    title = (get(name) or {}).get("title", "") if name else ""
+    user = ((f"Урок «{title}». Материалы:\n{ctx}\n\n" if ctx else _NO_LESSON)
+            + (f"Объясни: {topic}" if topic else "Объясни главное из этого урока."))
+    reply = _voice(ask_gemini(BEGINNER_SYSTEM if beginner else EXPLAIN_SYSTEM, user, 900))
+    if reply:
+        return reply
+    if name and topic:
+        hits = retrieve(name, topic, 2)
+        if hits:
+            return "Мозг сейчас недоступен, вот что есть в уроке: " + _voice(hits[0]["text"])[:500]
+    if name and not topic:
+        s = summary(name)
+        if s:
+            return "Мозг сейчас недоступен. Кратко урок: " + s
+    return ""
+
+
+def compare(name: str, a: str, b: str) -> str:
+    """«Чем отличается X от Y»: по материалам урока (оба понятия), голосом."""
+    ctx = lesson_context(name, f"{a} {b}")
+    if name:
+        extra = [h["text"] for h in retrieve(name, a, 2) + retrieve(name, b, 2) if h["text"] not in ctx]
+        ctx = (ctx + "\n\n" + "\n\n".join(dict.fromkeys(extra)))[:8000] if extra else ctx
+    user = (f"Материалы урока:\n{ctx}\n\n" if ctx else _NO_LESSON) + f"Чем отличается «{a}» от «{b}»?"
+    reply = _voice(ask_gemini(COMPARE_SYSTEM, user, 800))
+    if reply:
+        return reply
+    if name:
+        ha, hb = retrieve(name, a, 1), retrieve(name, b, 1)
+        if ha or hb:
+            return "Мозг сейчас недоступен. В уроке: " + " ".join(_voice(h[0]["text"])[:250] for h in (ha, hb) if h)
+    return ""

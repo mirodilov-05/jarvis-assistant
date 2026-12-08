@@ -1,5 +1,7 @@
-# Jarvis Cloud Core на VPS (Ubuntu): docker compose up -d --build
-# Панель слушает только 127.0.0.1:8787 — наружу её отдаёт Tailscale (tailscale serve 8787) или Caddy с HTTPS.
+# Облачный Джарвис на сервере: docker compose --profile https up -d --build
+#   * cloud — бот, память, Mini App, очередь для ноутбука (данные в томе jarvis_data — переживают перезапуск и обновление);
+#   * caddy — HTTPS для вашего домена (сертификат Let's Encrypt сам). Нужен для окна в Telegram (Mini App открывается только по https).
+# Без домена: docker compose up -d --build — бот в Telegram работает и так, окно появится, когда будет https.
 services:
   cloud:
     build: .
@@ -11,8 +13,23 @@ services:
       - jarvis_data:/data
     ports:
       - "127.0.0.1:8787:8787"
-    # Для Wake-on-LAN пакет должен дойти до домашней сети: через Tailscale subnet router (WOL_TARGET = адрес broadcast
-    # домашней подсети) нужен network_mode: host, иначе UDP уйдёт в docker-сеть.
+    # Для Wake-on-LAN через Tailscale subnet router нужен network_mode: host (см. README)
     # network_mode: host
+
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [cloud]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?в .env нужен DOMAIN, например jarvis.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
 volumes:
   jarvis_data:
+  caddy_data:

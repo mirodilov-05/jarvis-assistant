@@ -383,8 +383,10 @@
 
         const SPHERE_RADIUS = 2.65;
         const FLOOR_Y = -4.5;
-        const BG_INNER_COUNT = 720;
-        const BG_OUTER_COUNT = 130; // Total 850 background neurons + 36 hero = 886 nodes
+        const BG_INNER_COUNT = 1180;
+        const BG_OUTER_COUNT = 220; // 1400 фоновых нейронов + 36 главных
+        // чёткость: во встроенной сфере холст маленький, поэтому рисуем с запасом пикселей — линии и точки не мылятся
+        const PR = EMBED ? Math.min((window.devicePixelRatio || 1) * 1.75, 3) : Math.min(window.devicePixelRatio || 1, 2);
         const BG_MICRO_PULSE_COUNT = 120;
         const ACCRETION_SPARK_COUNT = 140;
         const MAX_COMETS = 48;
@@ -902,7 +904,7 @@
 
             // ~1,800 Ultra-Thin Architectural Neural Filaments
             const totalBg = bgPositions.length;
-            const maxEdges = 1800;
+            const maxEdges = 3000;
             for (let i = 0; i < totalBg && bgEdges.length < maxEdges; i++) {
                 let links = 0;
                 for (let j = i + 1; j < totalBg && links < 3 && bgEdges.length < maxEdges; j++) {
@@ -931,7 +933,7 @@
 
             renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
             renderer.setSize(w, h);
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setPixelRatio(PR);
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 0.92;
             container.appendChild(renderer.domElement);
@@ -964,12 +966,13 @@
 
             // Strict High-Threshold UnrealBloomPass + OutputPass
             composer = new EffectComposer(renderer);
+            composer.setPixelRatio(PR);
             composer.addPass(new RenderPass(scene, camera));
             bloomPass = new UnrealBloomPass(
                 new THREE.Vector2(w, h),
-                0.54,
-                0.35,
-                0.82
+                0.5,
+                0.22,   // узкое свечение — нейроны чёткие, не размытые
+                0.86
             );
             composer.addPass(bloomPass);
             composer.addPass(new OutputPass());
@@ -1697,7 +1700,7 @@
             bgPointsUniforms = {
                 uTime: { value: 0 },
                 uXray: { value: 0 },
-                uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) }
+                uPixelRatio: { value: PR }
             };
 
             const pMat = new THREE.ShaderMaterial({
@@ -2912,7 +2915,7 @@
             renderer.setSize(w, h);
             composer.setSize(w, h);
             if (bgPointsUniforms) {
-                bgPointsUniforms.uPixelRatio.value = Math.min(window.devicePixelRatio, 2);
+                bgPointsUniforms.uPixelRatio.value = PR;
             }
         }
 

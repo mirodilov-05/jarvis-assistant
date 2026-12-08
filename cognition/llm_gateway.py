@@ -229,6 +229,9 @@ def default_backends(tier: Tier) -> list[Backend]:
         if (n, m) not in seen:
             out.append(CloudBackend(n, b, m))
             seen.add((n, m))
+    pref = cloud.setting("prefer", "")
+    if pref:                                          # «отвечай через Gemini»: понимание команд тоже сначала через него
+        out.sort(key=lambda b: getattr(b, "name", "") != pref)
     local_ok = bool(cfg.get("local_fallback", True)) and not core.CONFIG.get("_game_mode")
     if local_ok:
         llm_cfg = core.CONFIG.get("llm", {}) or {}

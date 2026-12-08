@@ -95,7 +95,8 @@ def bright(ctx: Ctx) -> str:
         else:
             v = brightness(delta=20 if re.search(r"ярче|поярче|побольше", n) else -20)
     except Exception as e:  # noqa: BLE001
-        return f"Не получилось поменять яркость: {str(e)[:80]}"
+        core.log.warning("brightness failed: %s", e)
+        return "Не получилось поменять яркость: этот экран не даёт управлять яркостью из Windows."
     return f"Яркость {v}%."
 
 
@@ -111,7 +112,8 @@ def volume_level(ctx: Ctx) -> str:
     try:
         macros._master_volume(level)
     except Exception as e:  # noqa: BLE001
-        return f"Не получилось: {str(e)[:80]}"
+        core.log.warning("volume failed: %s", e)
+        return "Не получилось поменять громкость: нет доступа к звуковому устройству."
     return f"Громкость {min(100, level)}%."
 
 
@@ -220,8 +222,8 @@ def translate_phrase(ctx: Ctx) -> str:
     pro = sys.modules.get("jarvis_plugin_pro")
     extra = " Для японского добавь чтение хираганой в скобках." if lang == "японский" else ""
     out = pro._write(f"Переведи на {lang} язык фразу: «{phrase}». Ответ — только перевод, одна строка.{extra}", 120) if pro else ""
-    if not out:
-        return "Не получилось перевести, сэр."
+    if not out or out.startswith(("Нет связи", "Не получилось", "Ошибка")):
+        return "Не получилось перевести: нет связи с ИИ. Попробуйте чуть позже, сэр."
     pro.set_clipboard(out.split("(")[0].strip() if lang == "японский" else out)
     return f"{out} — уже в буфере, сэр."
 
@@ -251,7 +253,8 @@ def convert(ctx: Ctx) -> str:
         js = requests.get(f"https://open.er-api.com/v6/latest/{a}", timeout=6).json()
         rate = js["rates"][b]
     except Exception as e:  # noqa: BLE001
-        return f"Курсы сейчас недоступны: {str(e)[:60]}"
+        core.log.warning("rates failed: %s", e)
+        return "Курсы валют сейчас недоступны: нет связи с сервером курсов. Попробуйте чуть позже."
     res = amount * rate
     fmt = (f"{res:,.0f}" if res >= 100 else f"{res:,.2f}").replace(",", " ")
     return f"{ctx.group(1).strip()} {ctx.group(2)} — это {fmt} {MANY.get(b, b)}."

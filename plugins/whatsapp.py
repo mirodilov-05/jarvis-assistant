@@ -25,15 +25,21 @@ def enabled() -> bool:
     return bool(connections.load()["whatsapp"].get("enabled"))
 
 
-def status() -> dict:
+def status(wake: bool = False) -> dict:
+    """wake=True: QR-коды закончились несканированными (state «idle») — попросить у WhatsApp новые."""
     try:
-        return requests.get(URL + "/status", timeout=3).json()
+        return requests.get(URL + "/status", params={"wake": 1} if wake else None, timeout=3).json()
     except Exception:  # noqa: BLE001
         return {"state": "off" if not enabled() else "starting", "qr": None}
 
 
 def start_bridge() -> None:
-    if status().get("state") not in ("off", "starting") or (_proc.get("p") and _proc["p"].poll() is None):
+    _proc.pop("paused", None)
+    st = status().get("state")
+    if st == "idle":                  # мост работает, но уснул без сканирования: новый QR
+        status(wake=True)
+        return
+    if st not in ("off", "starting") or (_proc.get("p") and _proc["p"].poll() is None):
         return
     log = open(core.DATA / "whatsapp-bridge.log", "a", encoding="utf-8")
     _proc["p"] = subprocess.Popen(["node", "bridge.js"], cwd=BRIDGE_DIR, stdout=log, stderr=log,
@@ -44,6 +50,25 @@ def stop_bridge() -> None:
     p = _proc.pop("p", None)
     if p and p.poll() is None:
         p.terminate()
+    else:                             # мост мог остаться от прошлого запуска Джарвиса: найти его по bridge.js
+        try:
+            import psutil
+            for q in psutil.process_iter(["name", "cmdline", "cwd"]):
+                cl = q.info.get("cmdline") or []
+                if (q.info.get("name") or "").lower() == "node.exe" and "bridge.js" in cl and \
+                        Path(q.info.get("cwd") or "").resolve() == BRIDGE_DIR.resolve():
+                    q.terminate()
+        except Exception:  # noqa: BLE001
+            core.log.exception("whatsapp bridge stop")
+
+
+def pause_bridge() -> bool:
+    """Игра: мост без подключения (ждёт QR или спит) не нужен — выключить до конца игры. True, если выключен."""
+    if not enabled() or status().get("state") == "connected":
+        return False
+    _proc["paused"] = True
+    stop_bridge()
+    return True
 
 
 def connected() -> bool:
@@ -104,7 +129,7 @@ def autostart() -> None:
         start_bridge()
     while True:  # keep the bridge alive
         time.sleep(60)
-        if enabled() and _proc.get("p") and _proc["p"].poll() is not None:
+        if enabled() and not _proc.get("paused") and _proc.get("p") and _proc["p"].poll() is not None:
             start_bridge()
 
 

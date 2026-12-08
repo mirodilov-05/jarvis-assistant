@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Джарвис 2.0</title>
+<link rel="stylesheet" href="v2.css?v=9" />
+</head>
+<body>
+<div class="app-shell" id="appShell" data-state="starting">
+  <div class="dot-grid-bg" id="dotGridBg"></div>
+  <div class="focus-stage">
+    <header class="top-bar">
+      <div class="brand-area">
+        <span class="brand-title">ДЖАРВИС</span>
+        <span class="badge b-off" id="stateBadge" title="Что сейчас делает Джарвис"><span class="badge-dot"></span><span id="stateText">подключаюсь</span></span>
+        <span class="badge b-warn" id="gameBadge" hidden><span class="badge-dot"></span><span id="gameText">игровой режим</span></span>
+        <button class="btn btn-ghost btn-sm" id="onboardBtn" type="button">Первый запуск</button>
+        <button class="btn btn-ghost btn-sm" id="miniBtn" type="button" title="Маленькая плашка вместо окна (двойной клик по сфере)">Мини-режим</button>
+      </div>
+      <nav class="top-nav" aria-label="Разделы">
+        <button class="btn btn-secondary btn-sm" data-open="chat" type="button">Чат</button>
+        <button class="btn btn-secondary btn-sm" data-open="tasks" type="button">Дела</button>
+        <button class="btn btn-secondary btn-sm" data-open="progress" type="button">Прогресс</button>
+        <button class="btn btn-secondary btn-sm" data-open="api" type="button">API</button>
+        <button class="btn btn-secondary btn-icon btn-sm" data-open="sphere" type="button" aria-label="Настройки" title="Настройки: сфера, голос, службы, учёба, ошибки">
+          <span class="ico ico-sm" data-ico="gear"></span>
+        </button>
+      </nav>
+    </header>
+
+    <main class="center-stage">
+      <div class="sphere-zone">
+        <div id="jarvis-sphere" role="button" tabindex="0" aria-label="Сфера Джарвиса: нажмите, чтобы он начал слушать" title="Клик — слушать · двойной клик — мини-режим"></div>
+        <div class="state-bar" id="stateBar" role="status" aria-label="Состояние Джарвиса">
+          <span class="state-pill" data-st="idle">Жду</span>
+          <span class="state-pill" data-st="listening">Слушаю</span>
+          <span class="state-pill" data-st="thinking">Думаю</span>
+          <span class="state-pill" data-st="speaking">Говорю</span>
+          <span class="state-pill" data-st="done">Готово</span>
+          <span class="state-pill" data-st="error">Ошибка</span>
+          <span class="state-pill" data-st="gaming">Игра</span>
+          <span class="state-pill" data-st="offline">Офлайн</span>
+          <button class="state-pill state-stop" id="stopBtn" type="button" hidden title="Остановить ответ">Стоп</button>
+        </div>
+      </div>
+
+      <section class="understanding-box" aria-live="polite">
+        <div class="user-utterance" id="utterance">Скажите «Джарвис» или напишите команду</div>
+        <div class="gemini-parsed is-hidden" id="whoLine"><span class="ico ico-sm" data-ico="spark"></span><span id="whoText"></span></div>
+        <div class="reply-line" id="replyLine"></div>
+      </section>
+
+      <section class="mini-widgets" aria-label="Коротко">
+        <button class="mini-widget" data-open="tasks" type="button">
+          <span class="t-group">Дела и планы</span>
+          <span class="mini-widget-val" id="wTasks"><span class="skeleton" style="width:70%"></span></span>
+          <span class="mini-widget-sub" id="wTasksSub">&nbsp;</span>
+        </button>
+        <button class="mini-widget" data-open="progress" type="button">
+          <span class="t-group">Прогресс</span>
+          <span class="mini-widget-val" id="wProg"><span class="skeleton" style="width:60%"></span></span>
+          <span class="mini-widget-sub" id="wProgSub">&nbsp;</span>
+        </button>
+        <button class="mini-widget" data-open="study" type="button">
+          <span class="t-group">Учёба</span>
+          <span class="mini-widget-val" id="wStudy"><span class="skeleton" style="width:50%"></span></span>
+          <span class="mini-widget-sub" id="wStudySub">&nbsp;</span>
+        </button>
+        <button class="mini-widget" data-open="api" type="button">
+          <span class="t-group">ИИ и API</span>
+          <span class="mini-widget-val" id="wApi"><span class="skeleton" style="width:65%"></span></span>
+          <span class="mini-widget-sub" id="wApiSub">&nbsp;</span>
+        </button>
+      </section>
+
+      <div class="command-area">
+        <form class="command-dock" id="commandForm" autocomplete="off">
+          <input class="command-input" id="commandInput" type="text" placeholder="Напишите команду или вопрос…" aria-label="Команда Джарвису" />
+          <span class="hotkey-hint">Enter — отправить · Ctrl+Пробел — слушать</span>
+          <button class="btn btn-primary btn-icon" id="micBtn" type="button" aria-label="Говорить голосом" title="Джарвис начнёт слушать">
+            <span class="ico" data-ico="mic"></span>
+          </button>
+        </form>
+        <div class="context-chips" id="chips" aria-label="Частые команды"></div>
+      </div>
+    </main>
+  </div>
+
+  <aside class="side-drawer" id="drawer" aria-label="Панель раздела" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-head-top">
+        <div>
+          <h2 class="t-section" id="drawerTitle">Раздел</h2>
+          <div class="t-meta" id="drawerSub"></div>
+        </div>
+        <button class="btn btn-ghost btn-icon" id="closeDrawer" type="button" aria-label="Закрыть панель" title="Закрыть (Esc)">
+          <span class="ico" data-ico="x"></span>
+        </button>
+      </div>
+      <div class="drawer-subnav" id="subnav" aria-label="Настройки" hidden>
+        <button class="btn btn-ghost btn-sm" data-open="sphere" type="button">Сфера</button>
+        <button class="btn btn-ghost btn-sm" data-open="voice" type="button">Голос и функции</button>
+        <button class="btn btn-ghost btn-sm" data-open="services" type="button">Службы</button>
+        <button class="btn btn-ghost btn-sm" data-open="study" type="button">Учёба</button>
+        <button class="btn btn-ghost btn-sm" data-open="errors" type="button">Ошибки</button>
+      </div>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot" id="drawerFoot" hidden></div>
+  </aside>
+</div>
+
+<div class="mini-hud" id="miniHud" role="region" aria-label="Мини-режим Джарвиса">
+  <div class="mini-hud-sphere" id="miniSphere"></div>
+  <div class="mini-hud-info">
+    <div class="mini-hud-state" id="miniState">ЖДУ</div>
+    <div class="mini-hud-phrase" id="miniPhrase">Скажите «Джарвис»</div>
+  </div>
+  <button class="btn btn-secondary btn-sm btn-icon" id="miniMic" type="button" aria-label="Слушать" title="Слушать"><span class="ico ico-sm" data-ico="mic"></span></button>
+  <button class="btn btn-primary btn-sm" id="miniExpand" type="button">Развернуть</button>
+</div>
+
+<div class="modal-backdrop" id="modal" role="dialog" aria-modal="true"><div class="modal-card" id="modalCard"></div></div>
+<div class="toast-stack" id="toasts" aria-live="polite"></div>
+
+<script src="sphere.js?v=8"></script>
+<script src="v2.js?v=9"></script>
+</body>
+</html>

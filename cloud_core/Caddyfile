@@ -1,0 +1,5 @@
+# HTTPS для облачного Джарвиса: Caddy сам получает и продлевает сертификат для DOMAIN из .env.
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy cloud:8787
+}

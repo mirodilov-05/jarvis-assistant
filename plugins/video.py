@@ -127,7 +127,8 @@ def speed(ctx: Ctx):
     if a in ("быстрее", "медленнее") and "видео" not in ctx.norm and not _alive():
         return None                              # голое «быстрее» без видео никому не мешаем
     if not _in_video(ctx):
-        return None
+        y = _yt()
+        return y._no_video(ctx) if y and "видео" in ctx.norm else None
     if a.startswith(("ускор", "быстр")):
         _keys("shift+.")
     elif a.startswith(("замедл", "медленн")):

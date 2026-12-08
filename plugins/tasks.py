@@ -315,8 +315,10 @@ def clear(ctx: Ctx) -> str:
 def summary(lang: str) -> str:
     """Short spoken summary used by the greeting and periodic nudges."""
     items = open_tasks()
+    if lang not in ("ru", "uz", "en"):
+        lang = "ru"                      # японский и прочие: русский, а не узбекский по умолчанию
     if not items:
-        return "Открытых дел нет." if lang == "ru" else "Ochiq vazifalar yo'q."
+        return core.pick(lang, ru="Открытых дел нет.", uz="Ochiq vazifalar yo'q.", en="No open tasks.")
     n = len(items)
     today = core.now().date()
     due_today = [t for t in items if t.get("due") and dt.datetime.fromisoformat(t["due"]).date() <= today]
@@ -326,6 +328,11 @@ def summary(lang: str) -> str:
         if due_today:
             s += f", из них на сегодня {len(due_today)}"
         return s + f". Ближайшее: {first}."
+    if lang == "en":
+        s = f"You have {n} open task{'s' if n != 1 else ''}"
+        if due_today:
+            s += f", {len(due_today)} due today"
+        return s + f". Next: {first}."
     s = f"Sizda {n} ta ochiq vazifa bor"
     if due_today:
         s += f", bugun uchun {len(due_today)} ta"

@@ -66,4 +66,4 @@ def loop() -> None:
 def status(ctx: Ctx) -> str:
     up = ctypes.windll.kernel32.GetTickCount64() / 1000 / 60
     h, m = divmod(int(up), 60)
-    return f"Ноутбук включён {h} ч {m} мин." if h else f"Ноутбук включён {m} минут."
+    return f"Ноутбук включён {h} {core.plural_ru(h, 'час', 'часа', 'часов')} {m} {core.plural_ru(m, 'минуту', 'минуты', 'минут')}." if h else f"Ноутбук включён {m} {core.plural_ru(m, 'минуту', 'минуты', 'минут')}."

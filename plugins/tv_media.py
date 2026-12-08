@@ -5,11 +5,13 @@ as the TV's last search, so «запусти первое видео» afterward
 """
 import json
 import re
+import time
 import urllib.request
 
 import core
 from core import Ctx, skill
 
+LAST = {"at": 0.0}                             # когда Джарвис последний раз поставил музыку/видео на телевизор
 TV = r"(?:телев[ие]?з\w*|телеиз\w*|телик\w*|телек\w*|тв)"
 _UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
        "Accept-Language": "ru-RU,ru;q=0.9"}
@@ -79,4 +81,5 @@ def tv_media(ctx: Ctx) -> str | None:
         return ctx.t(f"Не нашёл «{q}» на YouTube. Скажите другое название.", "YouTube'da topilmadi.")
     core.set_results("youtube_tv", items)
     reply = _prime(f"открой видео {items[0]['id']} на телевизоре")
+    LAST["at"] = time.time()                   # «стоп музыка» потом относится к телевизору, если ноутбук молчит
     return ctx.t(f"Ставлю на телевизоре: {items[0]['title']}. {reply}", f"Televizorda: {items[0]['title']}.")

@@ -42,26 +42,31 @@ def _keys(seq: str) -> None:
     keyboard.send(seq)
 
 
-def _deep_link(who: str) -> str:
-    """tg://resolve for the contact, if your Telegram account is connected (username or phone)."""
+def _deep_link(who: str) -> tuple[str, str]:
+    """(ссылка tg://resolve, имя чата как оно записано) через подключённый аккаунт Telegram. Ссылки нет у групп
+    без @username — тогда хотя бы точное имя для поиска в приложении. ("", "") — аккаунта нет или чат не найден."""
     tg = sys.modules.get("jarvis_plugin_telegram")
     if not tg or not tg.connected():
-        return ""
+        return "", ""
 
     async def go(c):
         d = await tg.find_dialog(c, who)
         if not d:
-            return ""
+            return "", ""
         e = d.entity
-        if getattr(e, "username", None):
-            return f"tg://resolve?domain={e.username}"
+        if getattr(e, "is_self", False):
+            return "", "Избранное"
+        user = getattr(e, "username", None) or next((u.username for u in (getattr(e, "usernames", None) or [])
+                                                     if getattr(u, "active", False)), None)
+        if user:
+            return f"tg://resolve?domain={user}", d.name
         if getattr(e, "phone", None):
-            return f"tg://resolve?phone={e.phone}"
-        return ""
+            return f"tg://resolve?phone={e.phone}", d.name
+        return "", d.name
     try:
-        return tg.run(go) or ""
-    except Exception:  # noqa: BLE001
-        return ""
+        return tg.run(go, timeout=10) or ("", "")
+    except Exception:  # noqa: BLE001 — офлайн: ищем в приложении по сказанному
+        return "", ""
 
 
 def open_chat(who: str) -> str:
@@ -128,7 +133,11 @@ def open_chat_in(app: str, who: str) -> str:
     import winops
     if not wp():
         return "Нет модуля окон."
-    link = _deep_link(who) if app == "telegram" else ""
+    link = ""
+    if app == "telegram":
+        got = _deep_link(who)
+        link, real = got if isinstance(got, tuple) else (got or "", "")    # старый вид — только ссылка
+        who = real or who                    # «с мамой» → «Мама ❤️»: проверяем открытый чат по настоящему имени
     if app == "whatsapp":
         phone = _wa_phone(who)
         link = f"whatsapp://send?phone={phone}" if phone else ""
@@ -169,9 +178,42 @@ def end() -> None:
     DICT.update(on=False, who="", hwnd=0, typed=0)
 
 
+ASK_WHO: dict = {"until": 0.0}         # «Открой чат» без имени: следующая короткая фраза — это имя
+_COMMAND_HEAD = re.compile(r"^(?:открой|закрой|запусти|включи|выключи|поставь|найди|покажи|сделай|напиши|какая|какой|сколько|"
+                           r"что|почему|зачем|нет|не надо|отмена|стоп|хватит)\b")
+
+
+def _who_answer(text: str):
+    """Ответ на «С кем открыть чат?»: «с Ахмадом», «Оножоним», «маму» — 1–3 слова и не новая команда."""
+    if time.time() > ASK_WHO["until"]:
+        return None
+    ASK_WHO["until"] = 0.0
+    n = core.normalize(text, "ru").strip(" .!?,")
+    if not n or len(n.split()) > 3 or _COMMAND_HEAD.match(n):
+        return None
+    names = sys.modules.get("jarvis_plugin_tg_names")
+    who = re.sub(r"^(?:с|со|чат|к)\s+", "", n)
+    if names is not None:
+        who = " ".join(names.base(w) for w in who.split())
+    who = " ".join(w[:1].upper() + w[1:] for w in who.split())
+    why = open_chat_in("telegram", who)
+    if why:
+        return why
+    core.FOLLOWUP.set()
+    name = (LAST["outcome"].data.get("match") if LAST["outcome"] is not None else "") or who
+    return f"Чат «{name}» открыт. Говорите текст, затем «отправь»."
+
+
+SEND_TEXT = re.compile(r"^(?:джарвис[,!]?\s*)?(?:отправь|отправьте|отправить|напиши и отправь)"
+                       r"(?:\s+(?:ему|ей|им|сообщение|в чат|чат|чек|это))?[\s,.:!—-]+(.+)$", re.I | re.S)
+_TO_JARVIS = re.compile(r"^(?:(?:эй )?(?:джарвис|джарис|джарри|jarvis)\w*\s*|я (?:же )?(?:сказал|говорю|просил)\w*\s*|"
+                        r"(?:открой|закрой|запусти|включи|выключи|сверни|разверни|переключи|сделай (?:громче|тише|погромче|потише)|"
+                        r"громче|тише|поставь|найди|покажи|перейди|выйди|отмени|останови|заверши)\b)")
+
+
 def _intercept(text: str, lang: str, source: str):
     if not DICT["on"]:
-        return None
+        return _who_answer(text) if ASK_WHO["until"] else None
     if time.time() - DICT["last"] > IDLE:
         end()
         return None
@@ -188,6 +230,14 @@ def _intercept(text: str, lang: str, source: str):
         DICT["typed"] = 0
         core.FOLLOWUP.set()
         return "Отправил. Продолжайте или скажите «закончи диктовку»."
+    m = SEND_TEXT.match(text.strip())
+    if m and m.group(1).strip(" .,!?:"):
+        # «Отправь: Ассаламу алейкум. Как вы?» — текст и сразу отправить (07.12: такая фраза целиком печаталась в чат)
+        type_phrase(m.group(1).strip())
+        _keys("enter")
+        DICT["typed"] = 0
+        core.FOLLOWUP.set()
+        return f"Отправил: «{m.group(1).strip()[:60]}»."
     if UNDO.match(n):
         _keys("ctrl+backspace")
         core.FOLLOWUP.set()
@@ -198,6 +248,12 @@ def _intercept(text: str, lang: str, source: str):
         DICT["typed"] = 0
         core.FOLLOWUP.set()
         return "Стёр."
+    if _TO_JARVIS.match(n):
+        # «Закрой калькулятор», «Я сказал, закрой…», «Джарвис, открой чат…» — это команда Джарвису, а не текст сообщения
+        # (07.12: три команды подряд напечатались в чат WhatsApp, Джарвис молчал)
+        end()
+        core.log.info("Dictation ended by a command: %r", text)
+        return None
     type_phrase(text)
     core.FOLLOWUP.set()                           # the next phrase comes without the name
     return ""
@@ -206,7 +262,7 @@ def _intercept(text: str, lang: str, source: str):
 core.INTERCEPTS.append(_intercept)
 
 
-APP_RX = r"(?P<app>телеграм\w*|тг|ватсап\w*|вотсап\w*|вацап\w*|whatsapp|дискорд\w*|discord)"
+APP_RX = r"(?P<app>телеграм\w*|telegram|тг|ватсап\w*|вотсап\w*|вацап\w*|whatsapp|дискорд\w*|discord)"
 WHO = r"(?P<w>[а-яёa-z0-9]+(?: [а-яёa-z0-9]+){0,2}?)"
 
 
@@ -215,20 +271,34 @@ WHO = r"(?P<w>[а-яёa-z0-9]+(?: [а-яёa-z0-9]+){0,2}?)"
            # «открой в телеграме чат Ахмад», «зайди в ватсап в чат с мамой»
            rf"^(?:джарвис )?(?:открой|зайди|перейди|покажи)(?: в| во)? {APP_RX}(?: и| и открой| в)? (?:чат|переписку|диалог|беседу|сообщения)(?: с| со)? {WHO}$",
            # «открой чат с Ахмадом в ватсапе», «открой чат мамы»
-           rf"^(?:джарвис )?(?:открой|зайди в|покажи) (?:чат|переписку|диалог|беседу)(?: с| со)? {WHO}(?:(?: в| во)? {APP_RX})?$",
+           rf"^(?:джарвис )?(?:открой|зайди в|перейди в|покажи) (?:чат|переписку|диалог|беседу)(?: с| со)? {WHO}(?:(?: в| во)? {APP_RX})?$",
+           # «открой чат, Telegram, Анвар» — распознавание вставило название приложения посередине
+           rf"^(?:джарвис )?(?:открой|зайди в|перейди в|покажи) (?:чат|переписку|диалог|беседу)(?: в| во)? {APP_RX}(?: с| со)? {WHO}$",
            # «продиктуй Ахмаду», «продиктуй в ватсап маме», «напиши Ахмаду в телеграм»
            rf"^(?:джарвис )?(?:продиктуй|диктовка|диктуй|начни диктовку)(?: в| во)?(?: {APP_RX})?(?: для| сообщение)? {WHO}$",
            rf"^(?:джарвис )?(?:напиши|ответь) {WHO} (?:в|во) {APP_RX}$",
+           # «открой маму в телеграме», «открой в телеграм Ахмада»
+           rf"^(?:джарвис )?(?:открой|найди) {WHO} (?:в|во) {APP_RX}$",
+           rf"^(?:джарвис )?(?:открой|найди) (?:в|во) {APP_RX} {WHO}$",
        ]},
        examples={"ru": ["Открой в телеграме чат Ахмад", "Открой чат с мамой в ватсапе", "Продиктуй Ахмаду"]}, priority=5)
-def dictate(ctx: Ctx) -> str:
+def dictate(ctx: Ctx):
     g = ctx.match.groupdict()
     app = app_of(g.get("app") or "")
     who = (g.get("w") or "").strip()
     if not who:
         return "С кем открыть чат?"
-    if len(who) > 4 and " " not in who:
-        who = re.sub(r"(?:у|е|ом|ем|ой|ей)$", "", who)            # «Ахмаду» → «Ахмад»
+    who = re.sub(r"^(?:чат|переписк\w*|диалог|с|со)\s+", "", who)
+    lead = re.match(r"(?:в |во )?(телеграм\w*|telegram|тг|ватсап\w*|вотсап\w*|вацап\w*|whatsapp|дискорд\w*|discord)\s+(?:с |со )?", who)
+    if lead:                                                      # «открой чат, Telegram, Анвар» — приложение, а не имя
+        app, who = app_of(lead.group(1)), who[lead.end():].strip()
+    names = sys.modules.get("jarvis_plugin_tg_names")
+    if names is not None and (names.NOT_PERSON.search(who) or re.search(r"настройк|ютуб|youtube", who)):
+        return None                                               # «открой чат GPT» — это ChatGPT, не человек
+    if names is not None:                                         # «Ахмаду» → «Ахмад», «с мамой» → «Мам»: поиск Telegram ищет по началу
+        who = " ".join(names.base(w) for w in who.split())
+    elif len(who) > 4 and " " not in who:
+        who = re.sub(r"(?:у|е|ом|ем|ой|ей)$", "", who)
     who = " ".join(w[:1].upper() + w[1:] for w in who.split())
     why = open_chat_in(app, who)
     if why:
@@ -243,3 +313,18 @@ def dictate(ctx: Ctx) -> str:
 
 
 core._LONG_OK.update({"tg.dictate"})
+
+
+@skill("tg.open_app", title={"ru": "«Открой чат» — Telegram Desktop и вопрос «с кем?»"},
+       patterns={"ru": [r"^(?:джарвис )?(?:открой|зайди в|покажи) (?:чат|чаты|переписку|переписки|мессенджер|сообщения)"
+                        r"(?: в (?:телеграм\w*|telegram|тг))?$"]},
+       examples={"ru": ["Открой чат"]}, priority=5)
+def open_app_ask(ctx: Ctx) -> str:
+    """Раньше «открой чат» открывало веб-Telegram в браузере; у вас стоит Telegram Desktop — открываем его и спрашиваем имя."""
+    hwnd = _wait_window("telegram", start=True, secs=8.0)
+    w = wp()
+    if hwnd and w:
+        w.focus(hwnd)
+    ASK_WHO["until"] = time.time() + 40
+    core.FOLLOWUP.set()
+    return "Открыл Телеграм. С кем открыть чат?" if hwnd else "Запускаю Телеграм. С кем открыть чат?"

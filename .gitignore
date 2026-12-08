@@ -69,3 +69,4 @@ prime.log
 # voice packs that Jarvis builds himself from Piper voices (style_voice)
 voices/packs/*_*/
 
+cloud_core/.env

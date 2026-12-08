@@ -25,9 +25,10 @@ def check(name, ok):
 
 def setup():
     t = Path(tempfile.mkdtemp())
+    import sandbox_data
+    sandbox_data.isolate(t)                          # история, память, уроки и журнал Nova — во временной папке
     core.DATA, core.SETTINGS_FILE, core.PROFILES_FILE = t, t / "s.json", t / "p.json"
     core._profile_cache.clear()
-    (t / "log").mkdir()
     (t / "dictations").mkdir()
     core.load_config()
     core.CONFIG["engine"] = {"enabled": False}      # старые тесты проверяют классический путь, не новый движок
@@ -48,9 +49,11 @@ def ctx_for(skill_name, text, source="текст"):
 
 
 # skills that pass a phrase on (return None) unless their condition holds: a static match on them is not a conflict
-PASS_ON = {"game.key", "rec.play", "brain.prefer", "modes.action_add", "modes.action_list", "modes.action_clear"}
+PASS_ON = {"game.key", "rec.play", "brain.prefer", "modes.action_add", "modes.action_list", "modes.action_clear",
+           "app.submit", "app.ask"}
 # examples that an earlier skill matches first and then hands on at run time (found 2026-11-28, all older skills)
-KNOWN = {("show.say", "Повтори слайд"), ("show.play", "Пауза"), ("modes.toggle", "Включи режим не беспокоить"),
+KNOWN = {("app.press", "Нажми кнопку Сохранить"),     # assist.keys видит не клавиши и передаёт дальше (2026-12-07)
+         ("show.say", "Повтори слайд"), ("show.play", "Пауза"), ("modes.toggle", "Включи режим не беспокоить"),
          ("system.volume_down", "Тише"), ("system.media", "Пауза"), ("reminders.timer", "Поставь таймер на 5 минут"),
          ("notes.recall", "Что я говорил про Ахмада?"), ("music.play", "Включи Imagine Dragons"),
          ("apps.music", "Включи музыку"), ("apps.music", "Включи песню Шахзода"),

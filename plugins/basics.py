@@ -157,6 +157,9 @@ def calc_skill(ctx: Ctx):
     raw = re.search(r"(?:будет|посчитай|вычисли)\s+(.+)$", ctx.text, re.I)   # normalised text has lost * / ( )
     if raw and re.search(r"[*/×÷()]", raw.group(1)):
         expr = raw.group(1).strip(" ?!.=").replace("×", "*").replace("÷", "/").lower()
+    # «15 процентов от 2000», «20% от 300» → (2000 * 15 / 100)
+    expr = re.sub(r"(\d+(?:[.,]\d+)?)\s*(?:%|процент\w*|percent)\s*(?:от|из|of)\s*(\d+(?:[.,]\d+)?)",
+                  r"(\2 * \1 / 100)", expr)
     for word, op in sorted(_OPS.items(), key=lambda kv: -len(kv[0])):
         expr = re.sub(rf"\b{word}\b", f" {op} ", expr)
     expr = expr.replace(",", ".")

@@ -324,7 +324,7 @@
     const loop = (t) => {
       const el = $("#stage"); if (!el || el.hidden) { SL.raf = 0; return; }
       SL.raf = requestAnimationFrame(loop);
-      const c = el.querySelector(".stage-bg"), dpr = Math.min(1.5, devicePixelRatio || 1), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+      const c = el.querySelector(".stage-bg"), dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
       if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
       if (window.Stage3D) Stage3D.draw(c, t, JV.accent().rgb, SL.st?.slide?.kind || "title");
       else if (t - (SL.bgT || 0) > 40 && window.JarvisCore?.earth) { SL.bgT = t; JarvisCore.earth(c, t, JV.accent().rgb); }

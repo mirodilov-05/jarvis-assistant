@@ -145,7 +145,7 @@ def transcribe_long(pcm: np.ndarray, lang: str | None = "ru", piece_s: int = 600
 # Language model (Groq first, Gemini as backup) — OpenAI chat format with tools
 # ---------------------------------------------------------------------------
 
-def _providers(vision: bool) -> list[tuple[str, str, str]]:
+def _providers(vision: bool, prefer: str = "") -> list[tuple[str, str, str]]:
     """[(name, base_url, model)] in the order to try."""
     out = []
     if not vision and has("groq"):
@@ -167,8 +167,10 @@ def _providers(vision: bool) -> list[tuple[str, str, str]]:
                 m = setting(f"{name}_model", model)
                 if m and m not in _DEAD:
                     out.append((name, base, m))
-    if setting("prefer", "") in EXTRA:        # «отвечай через DeepSeek»: that brain first, the free ones as backup
-        out.sort(key=lambda x: x[0] != setting("prefer"))
+    prefer = prefer or setting("prefer", "")
+    if prefer in EXTRA or prefer == "gemini":
+        # «отвечай через DeepSeek» / «через Gemini»: that brain first, the others as backup (sort is stable: models keep their order)
+        out.sort(key=lambda x: x[0] != prefer)
     return out
 
 
@@ -194,10 +196,11 @@ def _body(model: str, messages: list[dict], tools: list[dict] | None, max_tokens
 
 
 def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int = 400, temperature: float = 0.3,
-         vision: bool = False, timeout: float = 12) -> tuple[str, list[tuple[str, dict]]]:
-    """-> (text, [(tool_name, args), ...]). Tries the providers in order; raises CloudError if all fail."""
+         vision: bool = False, timeout: float = 12, prefer: str = "") -> tuple[str, list[tuple[str, dict]]]:
+    """-> (text, [(tool_name, args), ...]). Tries the providers in order; raises CloudError if all fail.
+    prefer="gemini": Gemini first for this call only (Gemini-агент), the others stay as backup."""
     errors = []
-    for name, base, model in _providers(vision):
+    for name, base, model in _providers(vision, prefer):
         t0 = time.time()
         try:
             body = _body(model, messages, tools, max_tokens, temperature)

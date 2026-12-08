@@ -15,17 +15,34 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 HOME = Path(os.environ.get("USERPROFILE", str(Path.home())))
 _EN_FOLDERS = {"downloads": "загрузки", "documents": "документы", "pictures": "картинки", "photos": "фото", "music": "музыку",
                "videos": "видео", "screenshots": "скриншоты"}
-FOLDERS = {"рабочий стол": HOME / "Desktop", "загрузки": HOME / "Downloads", "документы": HOME / "Documents",
-           "фото": HOME / "Pictures", "картинки": HOME / "Pictures", "музыку": HOME / "Music",
-           "видео": HOME / "Videos", "скриншоты": HOME / "Pictures" / "Screenshots"}
+def _shell_folder(value: str, fallback: Path) -> Path:
+    """Настоящая папка из настроек Windows: у владельца «Изображения», «Документы» и «Рабочий стол» лежат в OneDrive."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            raw = winreg.QueryValueEx(k, value)[0]
+        path = Path(os.path.expandvars(str(raw)))
+        return path if str(raw).strip() else fallback
+    except (OSError, ImportError):
+        return fallback
+
+
+_PICS = _shell_folder("My Pictures", HOME / "Pictures")
+FOLDERS = {"рабочий стол": _shell_folder("Desktop", HOME / "Desktop"),
+           "загрузки": _shell_folder("{374DE290-123F-4565-9164-39C4925E467B}", HOME / "Downloads"),
+           "документы": _shell_folder("Personal", HOME / "Documents"),
+           "фото": _PICS, "картинки": _PICS, "изображения": _PICS, "музыку": _shell_folder("My Music", HOME / "Music"),
+           "видео": _shell_folder("My Video", HOME / "Videos"),
+           "скриншоты": _shell_folder("{B7BEDE81-DF94-4682-A7D8-57A52620B86F}", _PICS / "Screenshots")}
 
 
 @skill("batch3.folder", title={"ru": "Открыть папку (рабочий стол, загрузки, документы, фото, музыка, видео)"},
-       patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) (?:мою |мои |мой )?(загрузки|документы|фото|картинки|музыку|видео|скриншоты)$"],
+       patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) (?:мою |мои |мой |папку )?(загрузки|документы|фото|фотки|фотографии|картинки|изображения|музыку|видео|скриншоты|скрины)$"],
                  "en": [r"^(?:jarvis )?(?:open|show)(?: my| the)? (downloads|documents|pictures|photos|music|videos|screenshots)(?: folder)?$"]},
        examples={"ru": ["Открой загрузки", "Покажи скриншоты"], "en": ["Open the downloads folder"]}, priority=3)
 def open_folder(ctx: Ctx) -> str:
     name = _EN_FOLDERS.get(ctx.group(1), ctx.group(1))
+    name = {"фотки": "фото", "фотографии": "фото", "скрины": "скриншоты"}.get(name, name)
     path = FOLDERS[name]
     if not path.exists():
         return ctx.t(f"Папки «{name}» нет.", f"{name} papkasi yo'q.")
@@ -53,7 +70,7 @@ def newest_file(ctx: Ctx) -> str:
        patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) последний (?:скриншот|скрин)$"]},
        examples={"ru": ["Открой последний скриншот"]}, priority=3)
 def last_screenshot(ctx: Ctx) -> str:
-    folders = [FOLDERS["скриншоты"], HOME / "Pictures"]
+    folders = [FOLDERS["скриншоты"], _PICS]
     shots = [p for f in folders if f.exists() for p in f.glob("*.png")]
     if not shots:
         return ctx.t("Скриншотов не нашёл.", "Skrinshot topilmadi.")
@@ -110,7 +127,7 @@ def days_to_weekend(ctx: Ctx) -> str:
         return ctx.t("Сегодня уже выходной.", "Bugun dam olish kuni.")
     if days == 0:
         days = 5
-    return ctx.t(f"До выходных {days} дн.", f"Dam olish kunigacha {days} kun.")
+    return ctx.t(f"До выходных {days} {core.plural_ru(days, 'день', 'дня', 'дней')}.", f"Dam olish kunigacha {days} kun.")
 
 
 _UNITS = {

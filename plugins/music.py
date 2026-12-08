@@ -31,6 +31,8 @@ MOODS = {
     "для игры": "music for gaming mix", "для спорта": "музыка для тренировки mix", "для сна": "музыка для сна",
     "грустн": "грустная музыка mix", "энергичн": "энергичная музыка mix", "lofi": "lofi hip hop mix",
     "лофи": "lofi hip hop mix", "русск": "русские хиты mix", "узбекск": "o'zbek qo'shiqlari mix",
+    "приятн": "приятная спокойная музыка mix", "красив": "красивая музыка mix", "хорош": "лучшие хиты mix",
+    "романтич": "романтическая музыка mix", "расслаб": "расслабляющая музыка mix", "бодр": "бодрая музыка mix",
 }
 _last = {"title": "", "url": ""}
 
@@ -265,7 +267,8 @@ def choice(ctx: Ctx):
         _await["until"] = 0.0    # a real command for another skill («включи телик», «открой ютуб»): drop the question
         return None
     _await["until"] = 0.0
-    if re.match(r"^(?:нет|не надо|ничего|отмена|стоп|не нужно)$", ctx.norm):
+    if re.match(r"^(?:джарвис )?(?:нет|не надо|ничего|отмена|стоп|не нужно|ничего не надо|не включай|хватит)(?: музык\w*| ничего| спасибо)?$"
+                r"|^(?:джарвис )?(?:выключи|останови|убери) музык\w*$", ctx.norm):
         return "Хорошо, без музыки."
     return play(ctx.group(1))
 
@@ -338,6 +341,20 @@ def _playing() -> bool:
         return True      # can't tell: behave like the plain media key
 
 
+TV_WINDOW = 3 * 3600                         # музыку на телевизоре ставили за последние 3 часа
+
+
+def _tv_recent() -> bool:
+    import sys
+    tvm = sys.modules.get("jarvis_plugin_tv_media")
+    return bool(tvm and time.time() - tvm.LAST["at"] < TV_WINDOW)
+
+
+def _tv_cmd(text: str) -> str:
+    import sys
+    return sys.modules["jarvis_plugin_tv_media"]._prime(text)
+
+
 @skill("music.pause", title={"ru": "Пауза / продолжить — умно (не включает музыку, если ничего не играет)"},
        patterns={"ru": [r"^(?:джарвис )?(?:пауза|поставь на паузу|стоп музыка|останови музыку|выключи музыку|выключи песню|хватит музыки)$",
                         r"^(?:джарвис )?(?:продолжи|продолжай|играй|сними с паузы|верни музыку)$"]},
@@ -363,6 +380,12 @@ def pause(ctx: Ctx) -> str:
     playing = any(_playing() or time.sleep(0.25) for _ in range(3))      # one quiet moment is not silence
     if resume and playing:
         return "Уже играет, сэр."
+    if not playing and _tv_recent():
+        # ноутбук молчит, а музыку недавно ставили на телевизор: «стоп музыка» — про него
+        reply = _tv_cmd("продолжи телевизор" if resume else "пауза телевизор")
+        if reply.startswith("Система управления"):
+            return reply
+        return "Продолжаю на телевизоре." if resume else "Пауза на телевизоре."
     if not resume and not playing:
         return "Сейчас ничего не играет, сэр."
     keyboard.send("play/pause media")

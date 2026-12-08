@@ -166,10 +166,25 @@ def keys_from_words(text: str) -> str:
     return keys
 
 
+def only_keys(text: str) -> bool:
+    """Каждое слово — клавиша? «нажми кнопку сохранить» — нет: это кнопка в окне программы (app.press)."""
+    t = text.lower().strip(" .")
+    if re.fullmatch(r"[a-z0-9+ ]+", t):
+        return True
+    for ru, en in sorted(KEY_WORDS.items(), key=lambda kv: -len(kv[0])):
+        t = re.sub(rf"\b{ru}\b", f" {en} ", t)
+    words = [w for w in re.split(r"[\s+]+", t) if w and w not in ("клавишу", "клавиши", "сочетание", "и")]
+    return bool(words) and all(
+        re.fullmatch(r"f\d{1,2}|[a-z]|\d|ctrl|shift|alt|enter|space|esc|tab|windows|delete|backspace|up|down|left|right|print|screen", w)
+        or w in ("эс", "си", "ви", "икс", "зет", "эф", "эн", "ти", "вэ", "эр") for w in words)
+
+
 @skill("assist.keys", title={"ru": "Нажать клавиши («нажми контрол эс», «нажми энтер»)"},
        patterns={"ru": [r"^(?:джарвис )?(?:нажми|жми|нажать)(?: на)?(?: клавиш[уи])?\s+(.+)$"]},
        examples={"ru": ["Нажми контрол эс", "Нажми alt tab", "Нажми энтер"]}, priority=6)
 def press(ctx: Ctx) -> str:
+    if not only_keys(ctx.group(1)):
+        return None                       # не клавиши: кнопка/меню в окне программы (plugins/app_control.py)
     keys = keys_from_words(ctx.group(1))
     if not keys:
         return "Не понял, какие клавиши, сэр. Например: «нажми контрол эс»."

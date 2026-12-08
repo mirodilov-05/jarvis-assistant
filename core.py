@@ -273,6 +273,7 @@ FEATURES = {
     "conversation":     ("Продолжать разговор без имени", "Можно отвечать, не говоря «Джарвис» снова", True),
     "chat":             ("Свободный разговор с ИИ", "Вопросы, болтовня, советы", True),
     "smart_understanding": ("Понимать свободные фразы", "ИИ переводит любую формулировку в команду", True),
+    "ai_interpreter":   ("Gemini слушает первым", "Gemini понимает каждую голосовую фразу и даёт Джарвису точную команду", True),
     "greeting":         ("Приветствие при включении", "", True),
     "briefing":         ("Полный отчёт при включении", "Дела, почта, сообщения, YouTube, советы", True),
     "due_reminders":    ("Напоминать о сроках дел", "За 10 минут и в сам срок", True),
@@ -591,6 +592,11 @@ def skill_failed(sk: "Skill", ctx: "Ctx", e: BaseException) -> str:
     if any(c.__name__ in _NET_ERRORS for c in type(e).__mro__):
         return ctx.t("Нет связи с интернетом, попробуйте чуть позже.", "Internet aloqasi yo'q, birozdan keyin urinib ko'ring.",
                      "No internet connection right now, please try again in a moment.", "今はインターネットにつながっていません。少し後でもう一度お試しください。")
+    try:                                          # настоящая ошибка в коде — в отчёт для Claude (claude_bridge.py)
+        import claude_bridge
+        claude_bridge.crash(sk.name, ctx.text, e)
+    except Exception:  # noqa: BLE001
+        log.exception("claude bridge")
     return ctx.t(f"Ошибка в навыке {sk.name}: {e}", f"{sk.name} ko'nikmasida xato: {e}")
 
 
@@ -857,9 +863,22 @@ def add_history(source: str, user: str, reply: str, lang: str, engine: str) -> N
     rec = {"time": now().strftime("%Y-%m-%d %H:%M:%S"), "source": source, "lang": lang, "user": user,
            "reply": reply, "skill": LAST_ACTION.get("skill", ""), "tools": LAST_ACTION.get("tools", ""),
            "engine": engine, "secs": LAST_ACTION.get("secs")}
+    try:                                          # фразу сначала понял Gemini — запомнить, кто и как (окно показывает «кто думал»)
+        import interpreter
+        li = interpreter._fresh()
+        if li.get("kind") == "command" and li.get("command") and li.get("heard") and source == "голос":
+            rec["ai"] = {"model": li.get("model", ""), "command": li["command"], "why": li.get("why", ""),
+                         "ms": li.get("ms")}
+    except Exception:  # noqa: BLE001
+        log.exception("history ai")
     with file_lock:
         with HISTORY_FILE.open("a", encoding="utf-8") as f:
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    try:                                          # голосовая команда не выполнена — в архив ошибок (interpreter.py)
+        import interpreter
+        interpreter.check(source, user, reply)
+    except Exception:  # noqa: BLE001
+        log.exception("failure archive")
 
 
 def read_history(limit: int = 200) -> list[dict]:
@@ -922,7 +941,7 @@ def process(text: str, lang: str, source: str) -> str:
     """
     import time as _time
     t0 = _time.perf_counter()
-    LAST_ACTION.update(skill="", tools="", secs=None)
+    LAST_ACTION.update(skill="", tools="", secs=None, turn="", verdict="")
     corrected = _note_correction(text)
     try:
         reply = styled(route(text, lang, source, CONFIG), user_lang(lang))
@@ -938,6 +957,16 @@ def process(text: str, lang: str, source: str) -> str:
     except Exception:  # noqa: BLE001
         log.exception("emotion failed")
     LAST_ACTION["secs"] = round(_time.perf_counter() - t0, 2)       # how long the answer took, shown under it
+    try:   # журнал событий nova: каждая команда любого канала, кто ответил и сколько это заняло (метрики)
+        from nova import journal as _nj
+        sk = LAST_ACTION.get("skill", "")
+        by = "nova" if LAST_ACTION.get("turn") else "brain" if LAST_ACTION.get("tools") else "skill" if sk else "rules"
+        row = dict(turn=LAST_ACTION.get("turn") or _nj.Journal.new_turn(), text=text[:300], source=source, by=by, skill=sk,
+                   failed=bool(LAST_ACTION.get("failed")), secs=LAST_ACTION["secs"], reply=reply[:300])
+        _nj.get().add(row["turn"], "turn", **{k: v for k, v in row.items() if k != "turn"})
+        emit({"type": "turn", "turn": {**row, "kind": "turn", "verdict": LAST_ACTION.get("verdict", "")}})
+    except Exception:  # noqa: BLE001
+        log.exception("nova journal not written")
     _after_turn(text, reply, source, corrected)
     try:
         log_exchange(source, lang, text, reply)
@@ -1003,6 +1032,11 @@ def _handle_pending(text: str, lang: str) -> Optional[str]:
         if _on_no:
             _on_no()
         return pick(rl, ru="Хорошо, отменил.", uz="Xo'p, bekor qilindi.", en="Alright, cancelled.", ja="わかりました。キャンセルしました。")
+    now_action = PENDING.get("now")
+    if now_action and re.search(r"\b(?:сразу|сейчас|немедленно|не жди\w*)\b", norm) \
+            and not re.search(r"\b(?:нет|не надо|отмена)\b", norm):
+        PENDING.clear()                                  # «сразу выключи» в ответ на «выключить через минуту?» — да, и без ожидания
+        return now_action()
     if _YES.search(norm) or _YES.search(normalize(text, "uz")):
         action = PENDING["action"]
         PENDING.clear()
@@ -1017,6 +1051,8 @@ def _handle_pending(text: str, lang: str) -> Optional[str]:
         if _on_no:
             _on_no()
         return pick(rl, ru="Хорошо, отменил.", uz="Xo'p, bekor qilindi.", en="Alright, cancelled.", ja="わかりました。キャンセルしました。")
+    if re.fullmatch(r"(?:джарвис )?(?:спасибо|благодарю|ок|окей|хорошо|понял|ясно)(?: джарвис)?", norm):
+        return None      # «спасибо» между вопросом и «да» — вопрос ещё в силе
     _on_no = PENDING.get("on_no")
     PENDING.clear()  # something else was said: forget the question
     if _on_no:
@@ -1035,13 +1071,19 @@ _LONG_OK = {"vision.look", "tasks.add", "notes.add", "notes.search", "notes.reca
             "dayplan.add", "dayplan.suggest", "autoreply.trust", "autoreply.never",
             "inbox.teach_important", "inbox.teach_unimportant", "classroom.done",
             # fixed full-sentence queries (no free text) that are naturally longer than five words
-            "inbox.important", "langs.status", "langs.list", "basics.calc"}
+            "inbox.important", "langs.status", "langs.list", "basics.calc",
+            "wellbeing.status", "tasks.move", "notes.photo", "shots.paste", "shield.unblock", "shield.locate",
+            # «открой Яндекс Музыку и поставь какую-нибудь музыку для учёбы» — хвост с настроением бывает длинным
+            "music.play"}
 # never run these from an AI guess — they change or delete things / talk to other people
 _NO_SMART = {"system.shutdown", "tasks.clear", "tasks.delete", "notes.delete", "notes.clear", "messaging.send",
              "apps.close", "reminders.cancel", "basics.reload", "recorder.start"}
 
 
 _POLITE = re.compile(r"(?:,\s*)?\b(?:пожалуйста|плиз|please|будь добр|будь другом)\b,?", re.I)
+# «Найди мне фильм …» = «найди фильм …»: «мне» после глагола мешало навыкам узнать команду (07.12: ушло в поиск в интернете)
+_FOR_ME = re.compile(r"^((?:(?:эй,?\s*)?джарвис[,!]?\s*)?(?:найди|поищи|открой|включи|поставь|покажи|запусти|найдите|включите))"
+                     r"\s+мне\b,?", re.I)
 
 
 LAST_QUESTION: dict = {"user": "", "question": "", "source": "", "at": None}
@@ -1084,15 +1126,168 @@ def fix_hearing(text: str) -> str:
 
 
 def _ask_brain(text: str, source: str) -> Optional[str]:
-    import agent
-    reply = agent.run(text, source)
+    reply = None
+    try:                                       # Gemini-агент (gemini_agent.py): думает Gemini, руки — навыки Джарвиса
+        import gemini_agent
+        if gemini_agent.INSIDE["on"]:          # шаг агента не узнал ни один навык: агенту — честное «нет», не новый круг
+            LAST_ACTION.update(skill="", tools="", failed=True)
+            return gemini_agent.NO_SKILL
+        if gemini_agent.wanted(text):
+            reply = gemini_agent.run(text, source)
+    except Exception:  # noqa: BLE001 — сбой агента = прежний мозг
+        log.exception("gemini agent failed, using the classic brain")
+        reply = None
+    if reply is None:
+        import agent
+        reply = agent.run(text, source)
     if reply and reply.rstrip().endswith("?") and not PENDING:
         LAST_QUESTION.update(user=text, question=reply.strip()[-300:], source=source, at=now())
     return reply
 
 
+# Старые навыки, которые новое ядро (nova/) заменяет. Nova берёт фразу, только когда маршрут дошёл до одного из них
+# (или ни до какого): навыки с более ранним приоритетом («открой первое видео», «закрой вкладку») остаются у себя.
+NOVA_REPLACES = {"apps.open", "apps.open_turn_on", "apps.close", "system.volume_up", "system.volume_down", "system.mute",
+                 "desktop.volume_level", "music.artist", "llm.chat", "reminders.timer", "reminders.in",
+                 "more.timer", "more.louder_max"}
+
+
+# Условные навыки: шаблон ловит почти всё, но берут фразу только при своём условии (ждут ответа, есть макрос/режим)
+PASS_ON_SKILLS = {"music.choice", "macros.run", "modes.toggle", "multi.already_on", "game.key", "rec.play", "brain.prefer",
+                  "modes.action_add", "modes.action_list", "modes.action_clear", "v3.quieter",
+                  "app.submit", "app.ask"}      # только если Джарвис писал в поле / открыта нейросеть
+
+
+_LIST_CMD = re.compile(r"^(?:(?:эй,?\s*)?джарвис[,!\s]+)?(?:открой|запусти|закрой|заверши)(?:[-\s]ка)?(?:\s+мне)?[\s,]+(.+)$", re.I)
+
+
+def _is_list_cmd(text: str) -> bool:
+    """«Запусти Faceit Anticheat, Discord, CS, Faceit» — перечень программ, а не свободная фраза: длина не важна."""
+    m = _LIST_CMD.match(text.strip(" .!?"))
+    if not m or text.count(",") < 1:
+        return False
+    items = [i for i in re.split(r"\s*,\s*|\s+и\s+", m.group(1).strip(" .!?")) if i]
+    return 2 <= len(items) <= 6 and all(len(i.split()) <= 3 for i in items)
+
+
+def _long(text: str, lang: str) -> bool:
+    return len(normalize(text, lang).split()) > 5 and feature("smart_understanding") and not _is_list_cmd(text)
+
+
+def first_skill(text: str, lang: str) -> str:
+    """Имя навыка, который старый маршрут вероятнее всего запустит ('' — ни один шаблон не подошёл).
+    Условные навыки пропускаются: для сухого прогона и объяснений, сам маршрут их по-прежнему пробует."""
+    long_phrase = _long(text, lang)
+    for try_lang in [lang, *[lg for lg in LANGS if lg != lang]]:
+        norm = normalize(text, try_lang)
+        for sk in SKILLS:
+            if (long_phrase and sk.name not in _LONG_OK) or sk.name in PASS_ON_SKILLS:
+                continue
+            if any(pat.search(norm) for pat in sk.patterns.get(try_lang, [])):
+                return sk.name
+    return ""
+
+
+NOVA_LIVE = False      # ставит plugins/nova_link.py при старте настоящего Джарвиса; тесты включают явно (реальная Windows)
+
+
+def _nova(text: str, lang: str, source: str) -> Optional[str]:
+    if not NOVA_LIVE or not (CONFIG.get("nova", {}) or {}).get("enabled", True):
+        return None
+    try:
+        from nova import pipeline
+        if user_lang(lang) != "ru":              # ответы nova пока только по-русски: другие языки — старый путь
+            return None
+        r = pipeline.handle(text, "ru", source)
+    except Exception:  # noqa: BLE001 — сбой нового ядра = старый путь, а не молчание
+        log.exception("nova failed, using the classic path")
+        return None
+    if r is None:
+        return None
+    LAST_ACTION.update(skill="nova." + ",".join(r.tools), tools="", failed=not r.ok, turn=r.turn, verdict=r.verdict)
+    log.info("Nova %s (%s): %s", r.rule, r.verdict, text)
+    return r.text
+
+
+def _needs_interpreter(text: str, lang: str) -> bool:
+    """Звать Gemini, только если навыки сами не узнают фразу: чёткую команду ИИ лишь портил бы («в интернете» → «на ютубе»)
+    и добавлял секунду. Одно слово («Включи.») — половина команды, её ждёт склейка со следующей фразой."""
+    try:
+        import interpreter
+        if not interpreter.LIVE:                      # тесты и скрипты: ответы живого ИИ непредсказуемы
+            return False
+    except Exception:  # noqa: BLE001
+        return False
+    norm = normalize(text, lang)
+    if len(norm.split()) < 2:
+        return False
+    if re.match(r"^(?:почему|зачем|не то|нет[, ]|я же|я сказал|ты не|ты опять|не так|не в )", norm):
+        return True                                   # жалоба на прошлое действие: пусть ИИ поймёт, что исправить
+    sk = _taker(text, lang)
+    if sk in FREE_TEXT_SKILLS:
+        return True                                   # «найди фильм Куанчико»: команда ясна, но название могло исказиться
+    return sk is None
+
+
+# Навыки, где после команды идёт свободный текст — название, имя, запрос. Распознавание искажает именно его
+# («Куанчико» вместо «Квантико»); Gemini поправляет название, но команда обязана остаться той же (см. route).
+FREE_TEXT_SKILLS = {"apps.search", "apps.youtube", "music.artist", "yt.play_saved", "v3.movie"}
+# Навыки, чей шаблон ловит шире, чем они берут: без этих слов навык фразу отдаёт дальше («найди …» → поиск в интернете)
+_TAKES_ONLY = {"notes.search": re.compile(r"заметк|запис")}
+
+
+_PLACES = re.compile(r"на ютуб\w*|в ютуб\w*|в интернете|в гугле|в яндексе|на телевиз\w*|в заметках|в документах|"
+                     r"в телеграм\w*|в ватсап\w*|в яндекс музык\w*|на компьютере|на ноутбуке")
+
+
+def _fix_title(text: str, lang: str, interpreter) -> Optional[str]:
+    """Команда со свободным текстом («найди фильм куанчико»): Gemini правит ТОЛЬКО название, команда остаётся дословно.
+    None — это не такая команда (её понимает обычный интерпретатор); иначе исправленная фраза (или та же)."""
+    norm = normalize(text, lang)
+    name = _taker(text, lang)
+    if name not in FREE_TEXT_SKILLS:
+        return None
+    sk = next(s for s in SKILLS if s.name == name)
+    m = next((m for m in (p.search(norm) for p in sk.patterns.get(lang, [])) if m and m.lastindex), None)
+    if not m:
+        return norm
+    query = (m.group(m.lastindex) or "").strip()
+    if not query:
+        return norm
+    fixed = interpreter.fix_title(text, query)
+    if not fixed or fixed.lower() == query.lower():
+        return norm
+    return norm[:m.start(m.lastindex)] + fixed + norm[m.end(m.lastindex):]
+
+
+def _same_command(text: str, cmd: str, lang: str) -> bool:
+    """Тот же глагол и то же место («найди … на ютубе»): Gemini поправил только название."""
+    a, b = normalize(text, lang), normalize(cmd, lang)
+    return a.split()[:1] == b.split()[:1] and set(_PLACES.findall(a)) == set(_PLACES.findall(b))
+
+
+def _taker(text: str, lang: str) -> Optional[str]:
+    """Какой навык возьмёт фразу (без запуска). None — ни один: фраза уйдёт мозгу."""
+    norm = normalize(text, lang)
+    long_phrase = _long(text, lang)
+    for sk in SKILLS:
+        if sk.name in PASS_ON_SKILLS or sk.name.startswith("llm.") or (long_phrase and sk.name not in _LONG_OK):
+            continue
+        if sk.name in _TAKES_ONLY and not _TAKES_ONLY[sk.name].search(norm):
+            continue
+        if any(pat.search(norm) for pat in sk.patterns.get(lang, [])):
+            if sk.name in ("apps.open", "apps.open_turn_on"):     # «открой …» ловит любое имя: узнана, только если имя известно
+                apps = sys.modules.get("jarvis_plugin_apps")
+                if apps is None or apps.recognizes(norm):
+                    return sk.name
+                continue
+            return sk.name
+    return None
+
+
 def route(text: str, lang: str, source: str, config: dict) -> str:
     text = re.sub(r"\s{2,}", " ", _POLITE.sub("", text)).strip(" ,")   # «открой, пожалуйста, телеграм» = «открой телеграм»
+    text = _FOR_ME.sub(r"\1", text)
     if not text:
         return ""
     LAST_ACTION["failed"] = False              # skill_failed() ставит True: цепочка шагов видит, что навык упал
@@ -1116,6 +1311,35 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
             return taken
     if source == "голос":
         text = fix_hearing(text)
+    if source == "голос" and not _rerouting.get("interp") and feature("ai_interpreter") and _needs_interpreter(text, lang):
+        # Gemini понимает то, что навыки сами не узнали: искажённое, свободное, жалобы, шум (interpreter.py)
+        got = None
+        try:
+            import interpreter
+            fixed_cmd = _fix_title(text, lang, interpreter)
+            if fixed_cmd is None:
+                got = interpreter.interpret(text, lang)
+            elif fixed_cmd != normalize(text, lang):
+                got = {"kind": "command", "command": fixed_cmd, "confidence": 1.0}
+        except Exception:  # noqa: BLE001 — любой сбой понимания = прежний путь
+            log.exception("interpreter failed")
+            got = None
+        if got:
+            if got["kind"] == "noise" and got["confidence"] >= 0.8:
+                LAST_ACTION.update(skill="interpreter.noise", tools="")
+                log.info("Gemini: не обращение к Джарвису, молчу: %r", text)
+                return ""
+            cmd = got["command"].strip()
+            if _taker(text, lang) in FREE_TEXT_SKILLS and not _same_command(text, cmd, lang):
+                # поправить можно только название: «найди в интернете …» не должно стать поиском на ютубе
+                log.info("Gemini сменил саму команду, оставляю сказанное: %r → %r", text, cmd)
+                cmd = text
+            if got["kind"] == "command" and cmd and cmd.lower().strip(" .!?") != text.lower().strip(" .!?"):
+                _rerouting["interp"] = True
+                try:
+                    return route(cmd, lang, source, config)
+                finally:
+                    _rerouting["interp"] = False
     if not _rerouting.get("alias"):
         # a wording Jarvis learned himself: earlier it failed, then you said it in other words and that worked
         try:
@@ -1160,8 +1384,9 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
         finally:
             _rerouting["chain"] = False
         return " ".join(r for r in replies if r)
+    nova_tried = False
     other = [lg for lg in LANGS if lg != lang]
-    long_phrase = len(normalize(text, lang).split()) > 5 and feature("smart_understanding")
+    long_phrase = _long(text, lang)
     # 1st pass: patterns of the detected language; 2nd pass: the other language
     for try_lang in [lang, *other]:
         norm = normalize(text, try_lang)
@@ -1173,6 +1398,13 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                 m = pat.search(norm)
                 if not m:
                     continue
+                if sk.name in NOVA_REPLACES and not nova_tried:
+                    # новое ядро вступает ровно там, где старый путь запустил бы заменяемый навык: условные навыки
+                    # раньше него (макросы, режимы, ответ на вопрос музыки, «тише» в игре) уже получили свою очередь
+                    nova_tried = True
+                    nova_reply = _nova(text, lang, source)
+                    if nova_reply is not None:
+                        return nova_reply
                 ctx = Ctx(text=text, lang=user_lang(lang), source=source, config=config, match=m, norm=norm)
                 try:
                     reply = sk.handler(ctx)
@@ -1193,7 +1425,15 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
         else:
             log.info("Voice: %r is a stray word, ignored", text)
         return ""
+    if not nova_tried:                       # ни один навык не взял фразу: у нового ядра свой шанс до ИИ
+        nova_reply = _nova(text, lang, source)
+        if nova_reply is not None:
+            return nova_reply
     # Anything else: the brain decides — call tools (any wording, chains) or just talk.
+    ga = sys.modules.get("gemini_agent")
+    if ga is not None and ga.INSIDE["on"]:      # шаг Gemini-агента не узнал ни один навык — так агенту и сказать
+        LAST_ACTION.update(skill="", tools="", failed=True)
+        return ga.NO_SKILL
     if (CONFIG.get("engine", {}) or {}).get("enabled", False):      # новое ядро (cognition/intent_engine.py), выключено по умолчанию
         try:
             from cognition import intent_engine

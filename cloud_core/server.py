@@ -432,12 +432,17 @@ class LLMRelay:
 # ---------------------------------------------------------------------------
 
 class TelegramBridge:
-    """Отдельный бот облака (не тот же токен, что у бота на ноутбуке: два getUpdates на один токен конфликтуют).
-    Слушает только владельца. Текст -> задача; опасное -> карточка с кнопками «Да» / «Нет»."""
+    """Облачный бот Джарвиса (отдельный токен: бот на ноутбуке и облачный не могут читать один токен — 409 Conflict).
+    Слушает только владельца. С мозгом (brain) отвечает сам: заметки, дела, напоминания, разговор с ИИ, голосовые;
+    команды для компьютера — в очередь ноутбуку, опасное — карточка «Да / Нет». Без мозга — как раньше: текст -> задача."""
 
-    def __init__(self, store: Store, token: str, owner: int, call: Optional[Callable[..., Awaitable[dict]]] = None):
+    def __init__(self, store: Store, token: str, owner: int, call: Optional[Callable[..., Awaitable[dict]]] = None,
+                 brain=None, public_url: str = "", transcribe: Optional[Callable[[bytes, str], Awaitable[str]]] = None,
+                 download: Optional[Callable[[str], Awaitable[bytes]]] = None):
         self.store, self.token, self.owner = store, token, int(owner)
         self._call = call or self._http_call
+        self.brain, self.public_url = brain, public_url.rstrip("/")
+        self._transcribe, self._download = transcribe, download or self._http_download
         self.offset = 0
         self.outbox: asyncio.Queue = asyncio.Queue()
         store.listeners.append(self._on_event)
@@ -448,10 +453,20 @@ class TelegramBridge:
             async with s.post(f"https://api.telegram.org/bot{self.token}/{method}", json=params) as r:
                 return await r.json(content_type=None)
 
+    async def _http_download(self, file_id: str) -> bytes:
+        import aiohttp
+        info = await self._call("getFile", file_id=file_id)
+        path = (info.get("result") or {}).get("file_path")
+        if not path:
+            raise ValueError("Telegram не отдал файл")
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+            async with s.get(f"https://api.telegram.org/file/bot{self.token}/{path}") as r:
+                return await r.read()
+
     def _on_event(self, kind: str, data: dict) -> None:
         if kind == "approval" and data and data.get("status") == "pending":
             self.outbox.put_nowait(("card", data))
-        elif kind == "task" and data and data.get("source") == "telegram" and data.get("status") in FINAL:
+        elif kind == "task" and data and data.get("source") in ("telegram", "app") and data.get("status") in FINAL:
             self.outbox.put_nowait(("result", data))
 
     @staticmethod
@@ -470,6 +485,15 @@ class TelegramBridge:
         extra += f"\nЧто сделать: {d.get('fix_hint')}" if d.get("fix_hint") else ""
         return ("✖ " if t["status"] == "failed" else "⏹ ") + (t["result"] or "Не выполнено.") + extra
 
+    def app_button(self) -> Optional[dict]:
+        if not self.public_url.startswith("https://"):
+            return None              # Telegram открывает Mini App только по https
+        return {"inline_keyboard": [[{"text": "🔵 Открыть Джарвиса", "web_app": {"url": self.public_url + "/app"}}]]}
+
+    async def say(self, text: str, **extra) -> None:
+        for i in range(0, max(1, len(text)), 4000):          # лимит Telegram — 4096 символов
+            await self._call("sendMessage", chat_id=self.owner, text=text[i:i + 4000] or "…", **extra)
+
     async def flush(self) -> int:
         n = 0
         while not self.outbox.empty():
@@ -477,13 +501,31 @@ class TelegramBridge:
             if kind == "card":
                 text, kb = self.card(data)
                 await self._call("sendMessage", chat_id=self.owner, text=text, reply_markup=kb)
+            elif kind == "remind":
+                await self._call("sendMessage", chat_id=self.owner, text=data)
             else:
                 await self._call("sendMessage", chat_id=self.owner, text=self.result_text(data))
             n += 1
         return n
 
+    async def setup(self) -> None:
+        """Меню бота: команды и кнопка Mini App слева от поля ввода."""
+        await self._call("setMyCommands", commands=[
+            {"command": "app", "description": "Открыть окно Джарвиса"}, {"command": "todo", "description": "Мои дела"},
+            {"command": "notes", "description": "Мои заметки"}, {"command": "remind", "description": "Мои напоминания"},
+            {"command": "me", "description": "Что Джарвис помнит обо мне"}, {"command": "status", "description": "Ноутбук на связи?"}])
+        if self.app_button():
+            await self._call("setChatMenuButton", chat_id=self.owner,
+                             menu_button={"type": "web_app", "text": "Джарвис", "web_app": {"url": self.public_url + "/app"}})
+
+    SLASH = {"/todo": "мои дела", "/notes": "мои заметки", "/remind": "мои напоминания", "/me": "что ты знаешь обо мне",
+             "/status": "статус"}
+
     async def handle(self, u: dict) -> None:
-        self.offset = max(self.offset, u.get("update_id", 0) + 1)
+        uid_ = u.get("update_id", 0)
+        if uid_ and uid_ < self.offset:
+            return                  # Telegram прислал то же обновление повторно — второй раз не выполняем
+        self.offset = max(self.offset, uid_ + 1)
         if "callback_query" in u:
             q = u["callback_query"]
             if (q.get("from") or {}).get("id") != self.owner:
@@ -494,9 +536,43 @@ class TelegramBridge:
             await self._call("answerCallbackQuery", callback_query_id=q.get("id"), text=note)
             return
         m = u.get("message") or {}
-        if (m.get("from") or {}).get("id") != self.owner or not m.get("text"):
+        if (m.get("from") or {}).get("id") != self.owner:
             return
-        text = m["text"].strip()
+        text = (m.get("text") or m.get("caption") or "").strip()
+        voice = m.get("voice") or m.get("audio") or m.get("video_note")
+        if voice and self.brain:
+            if not self._transcribe:
+                await self.say("Голосовые я пойму, когда в облаке будет ключ Groq (GROQ_API_KEY).")
+                return
+            await self._call("sendChatAction", chat_id=self.owner, action="typing")
+            try:
+                text = (await self._transcribe(await self._download(voice["file_id"]), "voice.ogg")).strip()
+            except Exception:  # noqa: BLE001 — сеть или лимит распознавания
+                log.exception("распознавание голоса")
+                await self.say("Не смог распознать голосовое. Попробуйте ещё раз или напишите текстом.")
+                return
+            if not text:
+                await self.say("В голосовом не услышал слов.")
+                return
+            await self.say(f"🎙 «{text}»")
+        if not text:
+            return
+        if text.split()[0].split("@")[0] in ("/start", "/app", "/help"):
+            kb = self.app_button()
+            intro = ("Я Джарвис — работаю здесь круглосуточно, даже когда ноутбук выключен.\n"
+                     "Пишите или говорите голосовым: «запиши…», «добавь дело…», «напомни через 20 минут…», "
+                     "«запомни, что я…», «мои дела», или просто спрашивайте. Команды для компьютера выполню, когда он включится.")
+            await self.say(intro if kb else intro + "\n\n(Окно-приложение появится, когда у облака будет https-адрес: PUBLIC_URL.)",
+                           **({"reply_markup": kb} if kb else {}))
+            return
+        if text.split()[0].split("@")[0] in self.SLASH:
+            text = self.SLASH[text.split()[0].split("@")[0]]
+        if self.brain:
+            await self._call("sendChatAction", chat_id=self.owner, action="typing")
+            out = await self.brain.handle(text, source="telegram", chat=str(self.owner), idem=f"tg:{m.get('message_id')}")
+            await self.say(out["text"])
+            return
+        # без мозга: как раньше — каждое сообщение становится задачей для ноутбука
         if text in ("/status", "статус"):
             on = self.store.node_online()
             await self._call("sendMessage", chat_id=self.owner, text="Ноутбук на связи." if on else "Ноутбук не на связи.")
@@ -507,20 +583,49 @@ class TelegramBridge:
                "failed": t["result"]}.get(t["status"], "Принял.")
         await self._call("sendMessage", chat_id=self.owner, text=msg)
 
+    def remind(self, text: str) -> None:
+        self.outbox.put_nowait(("remind", text))
+
     async def run(self, stop: asyncio.Event) -> None:
         backoff = 2.0
+        try:
+            await self.setup()
+        except Exception:  # noqa: BLE001 — меню не критично
+            log.warning("Telegram: не удалось настроить меню бота")
+        await self._call("deleteWebhook")       # опрос и вебхук вместе не работают
         while not stop.is_set():
             try:
                 await self.flush()
                 r = await self._call("getUpdates", offset=self.offset, timeout=20, allowed_updates=["message", "callback_query"])
                 for u in r.get("result") or []:
-                    await self.handle(u)
+                    try:
+                        await self.handle(u)
+                    except Exception:  # noqa: BLE001 — одна плохая фраза не роняет бота
+                        log.exception("Telegram: сообщение не обработано")
+                        await self.say("Что-то пошло не так с этой фразой. Попробуйте сказать иначе.")
                 await self.flush()
                 backoff = 2.0
             except Exception:  # noqa: BLE001 — сеть: подождать и продолжить, а не умереть
                 log.exception("Telegram: сбой, повтор через %.0f c", backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, 60)
+
+
+async def groq_transcribe(data: bytes, filename: str) -> str:
+    """Голосовое -> текст через Groq Whisper (тот же ключ, что у ИИ)."""
+    import aiohttp
+    key = os.environ.get("GROQ_API_KEY", "")
+    form = aiohttp.FormData()
+    form.add_field("file", data, filename=filename, content_type="audio/ogg")
+    form.add_field("model", os.environ.get("WHISPER_MODEL", "whisper-large-v3-turbo"))
+    form.add_field("response_format", "json")
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+        async with s.post("https://api.groq.com/openai/v1/audio/transcriptions", data=form,
+                          headers={"Authorization": f"Bearer {key}"}) as r:
+            d = await r.json(content_type=None)
+            if r.status != 200:
+                raise RuntimeError(f"распознавание: {r.status}")
+            return str(d.get("text") or "")
 
 
 # ---------------------------------------------------------------------------
@@ -534,11 +639,13 @@ def _json(data: Any, status: int = 200) -> web.Response:
 class CloudCore:
     def __init__(self, store: Store, admin_token: str, node_token: str, wol: Optional[Callable[[str], None]] = None,
                  wol_mac: str = "", llm: Optional[LLMRelay] = None, telegram: Optional[TelegramBridge] = None,
-                 wake_timeout: float = 120.0):
+                 wake_timeout: float = 120.0, brain=None, miniapp=None):
         if len(admin_token) < 16 or len(node_token) < 16 or admin_token == node_token:
             raise ValueError("ADMIN_TOKEN и NODE_TOKEN: разные, не короче 16 символов")
         self.store, self.admin_token, self.node_token = store, admin_token, node_token
         self.wol, self.wol_mac, self.llm, self.telegram, self.wake_timeout = wol, wol_mac, llm, telegram, wake_timeout
+        self.brain, self.miniapp = brain, miniapp
+        self.json = _json
         self._new = asyncio.Event()
         store.listeners.append(lambda k, d: self._new.set() if k == "task" and d and d.get("status") == "queued" else None)
 
@@ -676,6 +783,26 @@ class CloudCore:
         ok = self.store.extend(str(b.get("id", "")), self._node_name(b))
         return _json({"ok": ok}, 200 if ok else 409)
 
+    async def sync(self, r):
+        """Ноутбук присылает свои заметки/дела/напоминания/факты/историю и забирает облачные новее своего курсора."""
+        self._auth(r, "node")
+        if not self.brain:
+            return _json({"error": "память облака выключена"}, 503)
+        b = await self._body(r)
+        push = b.get("push") if isinstance(b.get("push"), dict) else {}
+        applied: dict = {}
+        for kind in ("notes", "todos", "reminders", "facts", "chat"):
+            rows = push.get(kind) if isinstance(push.get(kind), list) else []
+            for row in rows[:2000]:
+                if isinstance(row, dict):
+                    res = self.brain.m.apply(kind, row)
+                    applied[res] = applied.get(res, 0) + 1
+        try:
+            cursor = float(b.get("cursor") or 0)
+        except (TypeError, ValueError):
+            return _json({"error": "cursor — число"}, 400)
+        return _json({"applied": applied, "changes": self.brain.m.changes_since(cursor)})
+
     async def health(self, _r):
         return _json({"ok": True, "node_online": self.store.node_online()})
 
@@ -683,7 +810,7 @@ class CloudCore:
         return web.FileResponse(HERE / "static" / "index.html")
 
     def app(self) -> web.Application:
-        a = web.Application(client_max_size=256 * 1024)
+        a = web.Application(client_max_size=4 * 1024 * 1024)
         a.add_routes([
             web.get("/", self.panel), web.get("/health", self.health),
             web.post("/api/tasks", self.add_task), web.get("/api/tasks", self.list_tasks),
@@ -693,13 +820,22 @@ class CloudCore:
             web.post("/api/wake", self.wake), web.post("/api/llm/chat", self.llm_chat),
             web.post("/api/node/heartbeat", self.heartbeat), web.post("/api/node/claim", self.claim),
             web.post("/api/node/result", self.result), web.post("/api/node/extend", self.extend),
+            web.post("/api/node/sync", self.sync),
         ])
+        if self.miniapp:
+            a.add_routes(self.miniapp.routes())
+        a.router.add_static("/static", HERE / "static")
         a.on_startup.append(self._start_bg)
         a.on_cleanup.append(self._stop_bg)
         return a
 
     async def tick(self) -> None:
         self.store.reap()
+        if self.brain:
+            for rem in self.brain.m.due_reminders():      # напоминания приходят в Telegram, даже когда ноутбук выключен
+                self.brain.m.say("jarvis", self.brain.reminder_text(rem), "напоминание")
+                if self.telegram:
+                    self.telegram.remind(self.brain.reminder_text(rem))
         if self.store.due():
             self._new.set()
 
@@ -728,14 +864,30 @@ class CloudCore:
 
 
 def from_env() -> CloudCore:
+    from .brain import Brain, Clock
+    from .memory import Memory
+    from .webapp import MiniApp
     env = os.environ
     store = Store(env.get("DB_PATH", "/data/jarvis_cloud.db"))
     providers = json.loads(env.get("LLM_PROVIDERS", "[]") or "[]")
-    tg = TelegramBridge(store, env["TG_TOKEN"], int(env["TG_OWNER_ID"])) if env.get("TG_TOKEN") and env.get("TG_OWNER_ID") else None
+    if not providers and env.get("GROQ_API_KEY"):        # достаточно одного ключа Groq
+        providers = [{"name": "groq", "base": "https://api.groq.com/openai/v1", "model": env.get("GROQ_MODEL", "openai/gpt-oss-120b"),
+                      "key_env": "GROQ_API_KEY"},
+                     {"name": "groq-fast", "base": "https://api.groq.com/openai/v1", "model": "llama-3.1-8b-instant", "key_env": "GROQ_API_KEY"}]
+    if env.get("GEMINI_API_KEY"):
+        providers.append({"name": "gemini", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+                          "model": env.get("GEMINI_MODEL", "gemini-2.5-flash"), "key_env": "GEMINI_API_KEY"})
+    llm = LLMRelay(providers) if providers else None
+    brain = Brain(Memory(store.db, store.lock), store, llm, Clock(env.get("USER_TZ", "Asia/Tashkent")), env.get("BOT_NAME", "Джарвис"))
+    public = env.get("PUBLIC_URL", "").rstrip("/")
+    tg_token, owner = env.get("TG_TOKEN", ""), int(env.get("TG_OWNER_ID", "0") or 0)
+    tg = TelegramBridge(store, tg_token, owner, brain=brain, public_url=public,
+                        transcribe=groq_transcribe if env.get("GROQ_API_KEY") else None) if tg_token and owner else None
     wol = udp_wol_sender(env["WOL_TARGET"], int(env.get("WOL_PORT", "9"))) if env.get("WOL_TARGET") else None
-    return CloudCore(store, env.get("ADMIN_TOKEN", ""), env.get("NODE_TOKEN", ""), wol=wol, wol_mac=env.get("WOL_MAC", ""),
-                     llm=LLMRelay(providers) if providers else None, telegram=tg,
-                     wake_timeout=float(env.get("WAKE_TIMEOUT", "120")))
+    core = CloudCore(store, env.get("ADMIN_TOKEN", ""), env.get("NODE_TOKEN", ""), wol=wol, wol_mac=env.get("WOL_MAC", ""),
+                     llm=llm, telegram=tg, wake_timeout=float(env.get("WAKE_TIMEOUT", "120")), brain=brain)
+    core.miniapp = MiniApp(core, tg_token, owner)
+    return core
 
 
 if __name__ == "__main__":

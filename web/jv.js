@@ -132,7 +132,7 @@
   let current = "";
 
   async function pollHud() {
-    if (document.hidden) return;
+    if (document.hidden || QUIET.on || QUIET.away) return;   // /api/hud запускает nvidia-smi: в игре и в фоне не нужно
     try { S.hud = await api("/api/hud"); } catch { return; }
     if (window.JarvisCore) JarvisCore.set({ sys: S.hud.sys || null, gpu: S.hud.gpu || null, cloud: S.v3?.cloud || {} });
     topbar();
@@ -140,12 +140,13 @@
     if (t && t.onHud) t.onHud($("#view"));
   }
   async function pollSlow() {
-    if (document.hidden) return;
+    if (document.hidden || S.game) return;                  // конец игры придёт событием game
     const [v3, st, plus] = await Promise.allSettled([api("/api/v3"), api("/api/state?lite=1"), api("/api/plus")]).then((r) => r.map((x) => (x.status === "fulfilled" ? x.value : null)));
-    if (v3) S.v3 = v3; if (st) { S.state = st; S.game = !!st.game?.on; } if (plus) { S.plus = plus; applyFx(plus.fx || ""); }
+    if (v3) S.v3 = v3; if (st) { S.state = st; S.game = !!st.game?.on; quiet(); } if (plus) { S.plus = plus; applyFx(plus.fx || ""); }
     topbar();
   }
   async function pollGroq() {
+    if (document.hidden || QUIET.on || QUIET.away) return;
     try { S.groq = await api("/api/groq"); topbar(); } catch { /* no plugin or no key */ }
   }
 
@@ -162,7 +163,7 @@
         case "status": setStatus(ev.state); break;
         case "message": addMsg(ev.role === "user" ? "me" : "jv", ev.text, { source: ev.source, secs: ev.secs }); break;
         case "heard": if (!ev.ok) { const h = $("#heard"); if (h) h.textContent = "Не разобрал: " + ev.text; } break;
-        case "game": S.game = !!ev.on; topbar(); break;
+        case "game": S.game = !!ev.on; topbar(); quiet(); if (!S.game) pollSlow(); break;
         case "sleep": S.asleep = !!ev.on; topbar(); break;
         case "fx": applyFx(ev.v || ""); break;
         case "show": window.JVStage && JVStage.sync(); break;
@@ -186,7 +187,24 @@
     if (window.JarvisCore) JarvisCore.set({ status: s });
     topbar();
     const c = $("#coreState"); if (c) c.textContent = stateText();
+    quiet();
   }
+
+  /* ---------- тихий фон: в игре или когда окно минуту в фоне — сфера не рисуется, видеокарта не опрашивается ---------- */
+  const QUIET = { on: false, away: false, t: 0 };
+  function quiet() {
+    const on = S.game || (QUIET.away && S.status === "listening");   // заговорили с Джарвисом — сфера сразу оживает
+    if (on === QUIET.on) return;
+    QUIET.on = on;
+    const f = NEURAL.frame;
+    if (f && f.isConnected) {
+      if (on) { NEURAL.ready = false; clearTimeout(NEURAL.timer); f.src = "about:blank"; }
+      else f.src = "/neural?embed=1";
+    }
+    if (PREFS.core !== "neural" && window.JarvisCore) JarvisCore.setVisible(!on);
+  }
+  addEventListener("blur", () => { clearTimeout(QUIET.t); QUIET.t = setTimeout(() => { QUIET.away = true; quiet(); }, 60000); });
+  addEventListener("focus", () => { clearTimeout(QUIET.t); if (QUIET.away) { QUIET.away = false; quiet(); pollHud(); } });
   const stateText = () => (S.asleep ? "Сплю · «Джарвис, просыпайся»" : S.game && S.status === "listening" ? "Игровой режим" : (STATUS[S.status] || STATUS.listening)[0]);
 
   /* ---------- the shell ---------- */
@@ -590,11 +608,11 @@
   addEventListener("message", (e) => { if (e.origin === location.origin && e.data && e.data.jv === "ready" && NEURAL.frame && e.source === NEURAL.frame.contentWindow) { NEURAL.ready = true; clearTimeout(NEURAL.timer); } });
   function neuralCore() {
     const f = document.createElement("iframe");
-    f.className = "neural-frame"; f.title = "Нейро-сфера Джарвиса"; f.src = "/neural?embed=1";
+    f.className = "neural-frame"; f.title = "Нейро-сфера Джарвиса"; f.src = QUIET.on ? "about:blank" : "/neural?embed=1";
     Object.assign(NEURAL, { frame: f, ready: false });
     clearTimeout(NEURAL.timer);
     NEURAL.timer = setTimeout(() => {                 // the page needs the internet for its 3D library: without it the old globe is shown
-      if (NEURAL.ready || !f.isConnected) return;
+      if (NEURAL.ready || !f.isConnected || QUIET.on) return;
       const wrap = f.parentElement; if (!wrap) return;
       wrap.classList.remove("neural"); wrap.replaceChildren(globeCanvas());
       toast("Нейро-сфера не загрузилась (нужен интернет). Показываю глобус.");

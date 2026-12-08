@@ -38,7 +38,9 @@
 
   /* ---------------- состояние центра ---------------- */
   const C = { tasks: new Map(), trace: [], defects: [], stats: null, approvals: new Map(), engine: null, level: 0,
-    pulses: [], lastHit: {}, timer: 0, raf: 0 };
+    pulses: [], lastHit: {}, timer: 0, raf: 0, nova: null, turns: [] };
+  const BY_RU = { nova: "ядро Nova", skill: "навык", brain: "ИИ", rules: "правила" };
+  const VERDICT_RU = { verified: "проверено", pending: "проверяю", failed: "не вышло", unchecked: "не проверить", asked: "ждёт «Да»" };
 
   function stateKey() {
     if (S.asleep) return "sleep";
@@ -180,7 +182,10 @@
 
   /* ---------------- данные ---------------- */
   async function refresh(el) {
-    const [st, tr, df] = await Promise.allSettled([api("/api/engine/state"), api("/api/engine/trace?limit=40"), api("/api/engine/defects?limit=30")]);
+    const [st, tr, df, nv, ev] = await Promise.allSettled([api("/api/engine/state"), api("/api/engine/trace?limit=40"), api("/api/engine/defects?limit=30"),
+      api("/api/nova/status?days=7"), api("/api/nova/events?limit=120")]);
+    if (nv.status === "fulfilled") C.nova = nv.value;
+    if (ev.status === "fulfilled") C.turns = turnsFrom(ev.value.events || []);
     if (st.status === "fulfilled") {
       C.engine = st.value;
       C.tasks = new Map((st.value.tasks || []).map((x) => [x.id, x]));
@@ -191,8 +196,17 @@
     paint(el);
   }
 
+  /** Журнал nova (новые сверху) -> последние команды: текст, кто ответил, вердикт проверки (поздний вердикт побеждает). */
+  function turnsFrom(events) {
+    const verdict = {};
+    [...events].reverse().forEach((e) => { if (e.kind === "verdict") verdict[e.turn] = e.verdict; });
+    return events.filter((e) => e.kind === "turn").slice(0, 10).map((e) => ({ ...e, verdict: verdict[e.turn] || "" }));
+  }
+
   function onEvent(ev, el) {
     switch (ev.type) {
+      case "turn": { if (ev.turn) { C.turns = [ev.turn, ...C.turns.filter((t) => t.turn !== ev.turn.turn)].slice(0, 10); if (ev.turn.by === "nova") hit("windows"); } break; }
+      case "nova_verdict": { const t = C.turns.find((x) => x.turn === ev.turn); if (t) t.verdict = ev.verdict; break; }
       case "task": { const t = ev.task; if (!t) break; C.tasks.set(t.id, t); if (t.status === "running") hit(DOMAIN_NODE[t.domain] || "llm"); break; }
       case "trace": { const e = ev.trace; if (!e) break; C.trace.push(e); C.trace = C.trace.slice(-40); (e.nodes || []).forEach(hit); break; }
       case "approval": { const a = ev.approval; if (!a) break; if (a.decision === "pending") C.approvals.set(a.id, a); else C.approvals.delete(a.id); break; }
@@ -251,6 +265,19 @@
       <p class="ck-dim">Деньги, пароли и сдача экзаменов запрещены на любом уровне, даже в автопилоте.</p>`;
   }
 
+  function novaInfo() {
+    const m = C.nova && C.nova.metrics;
+    if (!m) return `<p class="ck-dim">Журнал ядра недоступен.</p>`;
+    const nv = m.nova, done = nv.verified + nv.failed;
+    const pct = done ? Math.round((nv.verified / done) * 100) : null;
+    const head = `<div class="ck-kv"><span>Команд за неделю</span><b>${m.turns}</b></div>
+      <div class="ck-kv"><span>Через ядро Nova</span><b>${nv.turns}${pct != null ? ` · проверено ${pct}%` : ""}</b></div>
+      <div class="ck-kv"><span>Ответ: обычно / медленные</span><b>${m.latency.p50 ?? "—"} с / ${m.latency.p95 ?? "—"} с</b></div>`;
+    const rows = C.turns.map((t) => `<div class="ck-tr ${t.failed || t.verdict === "failed" ? "bad" : ""}"><span>${esc(BY_RU[t.by] || t.by || "")}</span>
+      <em>${esc(t.text || "")}</em><small>${t.verdict ? esc(VERDICT_RU[t.verdict] || t.verdict) + " · " : ""}${t.secs != null ? t.secs + " с" : ""}</small></div>`).join("");
+    return head + (rows || `<p class="ck-dim">Команд ещё не было.</p>`);
+  }
+
   /** Заменить содержимое, только если оно изменилось: кнопки и поля не пересоздаются у пользователя под курсором. */
   const put = (node, html) => { if (node && node.dataset.html !== html) { node.innerHTML = html; node.dataset.html = html; } };
 
@@ -259,7 +286,7 @@
     if (state) { const s = STATES[stateKey()]; state.textContent = s.t; state.style.color = `rgb(${s.c.join(",")})`; }
     put(card, approvalCard());
     const box = (title, icon, body) => `<section class="ck-w"><h3>${svg(icon)}${esc(title)}</h3>${body}</section>`;
-    put(live, box("Задачи", "check", taskList()) + box("Косяки и причины", "bolt", defectList())
+    put(live, box("Задачи", "check", taskList()) + box("Ядро Nova: команды и проверка", "cpu", novaInfo()) + box("Косяки и причины", "bolt", defectList())
       + (P.layout === "command" ? box("Трасса шагов", "brain", traceList()) + box("Движок", "cpu", gatewayInfo()) : ""));
   }
 
@@ -299,6 +326,8 @@
       const text = $("#ckPlanIn", el).value.trim(), out = $("#ckPlanOut", el); if (!text) return;
       out.textContent = "Строю план (ничего не выполняется)…";
       try {
+        const nv = await api("/api/nova/dryrun", "POST", { text }).catch(() => null);
+        if (nv && nv.nova) { out.innerHTML = `<b>ядро Nova</b> · ${esc(nv.rule)}<br>${esc(nv.text)}`; return; }
         const r = await api("/api/engine/plan", "POST", { text, lang: "ru" });
         if (!r.ok) { out.textContent = r.error || "План не построен."; return; }
         const p = r.plan || {}, V = { run: "выполнил бы сразу", confirm: "спросил бы «Да?»", deny_forbidden: "отказал бы: запрещено", deny_readonly: "отказал бы: режим только чтения" };

@@ -84,6 +84,12 @@ def weather(ctx: Ctx) -> str:
             if exact and exact[2].lower().replace("ё", "е") == variant:
                 place = exact
                 break
+    note = ""
+    home = ctx.cfg("weather").get("city", "Tashkent")
+    if not place and city != home:
+        # «погода втошнить» — распознавание исказило «в Ташкенте»: погода дома, а не «не нашёл»
+        place = _geocode(home, ctx.lang)
+        note = ctx.t(f"Город «{city}» не нашёл, говорю про ваш. ", f"{city} topilmadi, o'z shahringiz: ")
     if not place:
         return ctx.t(f"Не нашёл город {city}.", f"{city} shahri topilmadi.")
     lat, lon, name = place
@@ -92,7 +98,8 @@ def weather(ctx: Ctx) -> str:
     t, code = round(cur["temperature_2m"]), cur["weather_code"]
     tmax, tmin, tcode = round(daily["temperature_2m_max"][1]), round(daily["temperature_2m_min"][1]), daily["weather_code"][1]
     if ctx.lang == "uz":
-        return (f"{name}da hozir {t} daraja, {_CODES_UZ.get(code, '')}. "
+        return (f"{note}{name}da hozir {t} daraja, {_CODES_UZ.get(code, '')}. "
                 f"Ertaga {tmin} dan {tmax} darajagacha, {_CODES_UZ.get(tcode, '')}.")
-    return (f"В городе {name} сейчас {t} градусов, {_CODES_RU.get(code, '')}. "
+    deg = core.plural_ru(abs(t), "градус", "градуса", "градусов")
+    return (f"{note}В городе {name} сейчас {t} {deg}, {_CODES_RU.get(code, '')}. "
             f"Завтра от {tmin} до {tmax}, {_CODES_RU.get(tcode, '')}.")

@@ -23,8 +23,8 @@ def _mod(name: str):
 def _part_of_day(lang: str) -> str:
     h = core.now().hour
     if lang == "ru":
-        return "Доброе утро" if 5 <= h < 12 else "Добрый день" if h < 17 else "Добрый вечер" if h < 23 else "Доброй ночи"
-    return "Xayrli tong" if 5 <= h < 12 else "Xayrli kun" if h < 17 else "Xayrli kech" if h < 23 else "Xayrli tun"
+        return "Доброй ночи" if h < 5 or h >= 23 else "Доброе утро" if h < 12 else "Добрый день" if h < 17 else "Добрый вечер"
+    return "Xayrli tun" if h < 5 or h >= 23 else "Xayrli tong" if h < 12 else "Xayrli kun" if h < 17 else "Xayrli kech"
 
 
 def collect(lang: str) -> dict:
@@ -72,6 +72,8 @@ def rule_advice(lang: str) -> str:
 
 
 def build(lang: str, greet: bool = True) -> str:
+    if lang != "uz":
+        lang = "ru"            # сводка написана по-русски и по-узбекски: английский/японский — русский, а не узбекский
     a = core.CONFIG.get("assistant", {})
     honor = a.get("honorific_ru", "сэр") if lang == "ru" else a.get("honorific_uz", "janob")
     data = collect(lang)

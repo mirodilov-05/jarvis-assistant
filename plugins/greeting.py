@@ -13,12 +13,12 @@ from core import Ctx, skill
 def _part_of_day(lang: str) -> str:
     h = core.now().hour
     if lang == "ru":
-        return "Доброе утро" if 5 <= h < 12 else "Добрый день" if h < 17 else "Добрый вечер" if h < 23 else "Доброй ночи"
+        return "Доброй ночи" if h < 5 or h >= 23 else "Доброе утро" if h < 12 else "Добрый день" if h < 17 else "Добрый вечер"
     if lang == "en":
-        return "Good morning" if 5 <= h < 12 else "Good afternoon" if h < 17 else "Good evening" if h < 23 else "Good night"
+        return "Good night" if h < 5 or h >= 23 else "Good morning" if h < 12 else "Good afternoon" if h < 17 else "Good evening"
     if lang == "ja":
-        return "おはようございます" if 5 <= h < 12 else "こんにちは" if h < 17 else "こんばんは" if h < 23 else "おやすみなさい"
-    return "Xayrli tong" if 5 <= h < 12 else "Xayrli kun" if h < 17 else "Xayrli kech" if h < 23 else "Xayrli tun"
+        return "おやすみなさい" if h < 5 or h >= 23 else "おはようございます" if h < 12 else "こんにちは" if h < 17 else "こんばんは"
+    return "Xayrli tun" if h < 5 or h >= 23 else "Xayrli tong" if h < 12 else "Xayrli kun" if h < 17 else "Xayrli kech"
 
 
 def _weather_line(lang: str) -> str:

@@ -193,8 +193,22 @@ def delete(ctx: Ctx):
 
 # ---------------------------------------------------------------- материал: текст, буфер, файл, экран, видео
 
+def _deep_later(l: dict, r: dict) -> dict:
+    """После того как материал выучен — «разбор глубже» тихо в фоне (study.auto_deep, по умолчанию да)."""
+    if r.get("duplicate") or not r.get("source") or not core.setting("study", "auto_deep", True):
+        return r
+
+    def run():
+        try:
+            study.deep_dive(l["folder"], r["source"])
+        except Exception:  # noqa: BLE001
+            core.log.warning("study: разбор глубже не получился", exc_info=True)
+    threading.Thread(target=run, daemon=True, name="study-deep").start()
+    return r
+
+
 def _learn(l: dict, text: str, label: str, kind: str, url: str = "") -> str:
-    return _bg(lambda: _report(study.learn(l["folder"], text, label, kind, url)),
+    return _bg(lambda: _report(_deep_later(l, study.learn(l["folder"], text, label, kind, url))),
                f"Принял, разбираю материал для урока «{l['title']}». Скажу, когда конспект будет готов.")
 
 
@@ -277,7 +291,7 @@ def add_screen(ctx: Ctx) -> str:
 def _video(l: dict, url: str) -> str:
     def job() -> str:
         title, text = study.video_transcript(url)
-        return f"Видео «{title[:60]}». " + _report(study.learn(l["folder"], text, title, "video", url))
+        return f"Видео «{title[:60]}». " + _report(_deep_later(l, study.learn(l["folder"], text, title, "video", url)))
     return _bg(job, f"Смотрю видео и конспектирую в урок «{l['title']}». Это займёт меньше минуты.")
 
 
@@ -578,6 +592,189 @@ def slides(ctx: Ctx) -> str:
     return _bg(job, f"Делаю слайды по уроку «{l['title']}».")
 
 
+# ---------------------------------------------------------------- запись урока с любого сайта (звук + слайды)
+
+import lesson_capture  # noqa: E402
+
+_RECENT = {"at": 0.0, "lesson": ""}          # когда учились в последний раз: «объясни подробнее» без темы — про этот урок
+
+
+def _touch(l: dict | None) -> None:
+    _RECENT.update(at=time.time(), lesson=(l or {}).get("folder", ""))
+
+
+def _say(text: str) -> None:
+    _RECENT["at"] = time.time()
+    core.speak(text, "ru")
+
+
+@skill("study.capture_start", title={"ru": "Записать онлайн-урок с любого сайта: звук компьютера и слайды"},
+       patterns={"ru": [r"^(?:джарвис )?(?:запиши|записывай|слушай|послушай|запоминай|законспектируй|конспектируй) "
+                        r"(?:этот |мой |онлайн |онлайн-)?(?:видео ?)?урок(?: с экрана| со звуком| из видео| с видео| с сайта)?"
+                        r"(?: (?:по|про) (?P<n>.+))?$",
+                        r"^(?:джарвис )?(?:начни|включи|запусти) (?:запись|прослушивание) (?:урока|видеоурока|лекции с экрана)"
+                        r"(?: (?:по|про) (?P<n2>.+))?$"]},
+       examples={"ru": ["Запиши урок", "Слушай урок по японскому"]}, priority=3)
+def capture_start(ctx: Ctx) -> str:
+    g = ctx.match.groupdict()
+    n = (g.get("n") or g.get("n2") or "").strip()
+    if lesson_capture.STATE["running"]:
+        return lesson_capture.status() + " Чтобы закончить, скажите «стоп, урок закончился»."
+    if lesson_capture.STATE["busy"]:
+        return "Я ещё разбираю прошлую запись, подождите немного."
+    if n:
+        name = nominative(n)
+        l = study.find(name) or study.create(name[:1].upper() + name[1:])
+    else:
+        l = study.active() or study.create(f"Урок {time.strftime('%d.%m %H-%M')}")
+    study.set_active(l["folder"])
+    _touch(l)
+    lesson_capture.start(l, say=_say)
+    mx = int(core.setting("study", "capture_max_min", 20) or 20)
+    return (f"Записываю урок «{l['title']}»: слушаю звук компьютера и смотрю на слайды. Включайте видео. "
+            f"Когда закончится, скажите «стоп, урок закончился»; сам остановлюсь после долгой тишины или через {mx} минут.")
+
+
+@skill("study.capture_stop", title={"ru": "Закончить запись урока и выучить его"},
+       patterns={"ru": [r"^(?:джарвис )?(?:(?:стоп|хватит|все|так|ну все) )?урок (?:закончился|кончился|окончен|окончился|завершен|закончен|все)$",
+                        r"^(?:джарвис )?(?:стоп|останови|закончи|заверши|хватит|прекрати|выключи) (?:запись урока|записывать урок|слушать урок|запись)$",
+                        r"^(?:джарвис )?запись урока (?:стоп|хватит|все|закончи)$"]},
+       examples={"ru": ["Стоп, урок закончился", "Останови запись урока"]}, priority=2)
+def capture_stop(ctx: Ctx):
+    if not lesson_capture.STATE["running"]:
+        if re.search(r"запись$", ctx.norm) and "урок" not in ctx.norm:
+            return None                    # «останови запись» без урока — это другой записи (голос, экран)
+        return "Я сейчас не записываю урок." if not lesson_capture.STATE["busy"] else lesson_capture.status()
+    lesson_capture.stop("по команде")
+    _touch(study.active())
+    return "Понял, урок закончился. Расшифрую речь, прочитаю слайды и составлю конспект, скажу, когда будет готово."
+
+
+@skill("study.capture_status", title={"ru": "Как идёт запись урока"},
+       patterns={"ru": [r"^(?:джарвис )?(?:как идет|что с|как там) (?:запись урока|записью урока|записи урока)$",
+                        r"^(?:джарвис )?(?:ты )?(?:еще )?(?:записываешь|слушаешь) урок$"]},
+       examples={"ru": ["Как идёт запись урока"]}, priority=3)
+def capture_status(ctx: Ctx) -> str:
+    return lesson_capture.status()
+
+
+@skill("study.capture_retry", title={"ru": "Расшифровать запись урока заново (если не было интернета)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:перепиши|расшифруй|обработай|разбери)(?: заново| еще раз| снова)? (?:запись урока|урок из записи)(?: заново| еще раз| снова)?$"]},
+       examples={"ru": ["Перепиши запись урока"]}, priority=3)
+def capture_retry(ctx: Ctx) -> str:
+    l = study.active()
+    if not l:
+        return NEED
+    if lesson_capture.STATE["running"] or lesson_capture.STATE["busy"]:
+        return lesson_capture.status()
+    d = lesson_capture.latest_capture(l["folder"])
+    if not d or not (d / "audio.wav").exists():
+        return "Нет записи урока, которую надо расшифровать заново: прошлые расшифровались."
+    return _bg(lambda: _report_capture(l, lesson_capture.reprocess(l["folder"])), "Расшифровываю запись урока заново.")
+
+
+def _report_capture(l: dict, res: dict) -> str:
+    _touch(l)
+    if res.get("learned"):
+        _deep_later(l, res["learned"])
+    return res["say"]
+
+
+@skill("study.capture_open", title={"ru": "Открыть расшифровку и слайды записанного урока"},
+       patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) (?:запись|расшифровку|транскрипт|транскрипцию) урока(?: (?P<n>.+))?$"]},
+       examples={"ru": ["Открой расшифровку урока"]}, priority=3)
+def capture_open(ctx: Ctx) -> str:
+    l = _lesson(ctx, ctx.match.groupdict().get("n") or "")
+    if not l:
+        return NEED
+    d = lesson_capture.latest_capture(l["folder"])
+    if not d:
+        return f"В уроке «{l['title']}» записей ещё нет. Скажите «запиши урок», когда включите видео."
+    f = d / "lesson.md" if (d / "lesson.md").exists() else d
+    try:
+        os.startfile(str(f))      # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        return "Не получилось открыть запись урока."
+    return f"Открываю расшифровку урока «{l['title']}». Слайды рядом, в папке slides."
+
+
+# ---------------------------------------------------------------- разбор глубже и объяснения
+
+@skill("study.deep", title={"ru": "Разбор урока глубже (Gemini): форма, нюансы, новые примеры, ошибки"},
+       patterns={"ru": [r"^(?:джарвис )?(?:сделай|напиши|составь|подготовь) (?:разбор глубже|глубокий разбор|подробный разбор)(?: урока)?(?: (?P<n>.+))?$",
+                        r"^(?:джарвис )?разбери (?:урок|тему|материал) (?:глубже|подробнее|подробно|поглубже)$",
+                        r"^(?:джарвис )?(?P<o>открой|покажи) (?:разбор глубже|глубокий разбор|подробный разбор)(?: урока)?$"]},
+       examples={"ru": ["Сделай разбор глубже", "Открой разбор глубже"]}, priority=3)
+def deep(ctx: Ctx) -> str:
+    g = ctx.match.groupdict()
+    l = _lesson(ctx, g.get("n") or "")
+    if not l:
+        return NEED
+    p = study.folder(l["folder"]) / "deep.md"
+    if g.get("o"):
+        if not p.exists():
+            return f"Разбора глубже для урока «{l['title']}» ещё нет. Скажите «сделай разбор глубже»."
+        try:
+            os.startfile(str(p))      # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            return "Не получилось открыть разбор."
+        return f"Открываю разбор глубже урока «{l['title']}»."
+    if not study.get(l["folder"]).get("sources"):
+        return f"В уроке «{l['title']}» пока нет материалов. Добавьте видео, файл или запишите урок."
+    _touch(l)
+
+    def job() -> str:
+        text = study.deep_dive(l["folder"])
+        if not text:
+            return "Разбор не получился: мозг сейчас недоступен. Попробуйте позже."
+        return "Разбор глубже готов, он в папке урока, файл deep.md. Спрашивайте: «объясни подробнее …» или «чем отличается … от …»."
+    return _bg(job, f"Делаю подробный разбор урока «{l['title']}».")
+
+
+_SIMPLE = r"как новичку|как для новичка|как для чайника|как чайнику|попроще|проще|простыми словами|как ребенку|как для ребенка|как начинающему|как для начинающего"
+
+
+@skill("study.explain", title={"ru": "Объясни подробнее / как новичку (по материалам урока)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:объясни|расскажи|разбери)(?: мне)?(?: еще)? (?:подробнее|подробно|глубже|поглубже|детальнее|детально)"
+                        r"(?: (?:про|о|об|тему|что такое|что значит))?(?: (?P<t>.+))?$",
+                        r"^(?:джарвис )?(?:объясни|расскажи)(?: мне)?(?: еще)? (?P<b>" + _SIMPLE + r")"
+                        r"(?: (?:про|о|об|тему|что такое|что значит))?(?: (?P<t2>.+))?$"]},
+       examples={"ru": ["Объясни подробнее частицу ва", "Объясни как новичку что такое рекурсия"]}, priority=3)
+def explain(ctx: Ctx):
+    g = ctx.match.groupdict()
+    topic = (g.get("t") or g.get("t2") or "").strip()
+    beginner = bool(g.get("b"))
+    l = study.active()
+    if not topic:
+        # «объясни подробнее» без темы — про урок, только если учились только что; иначе это продолжение разговора
+        if not l or time.time() - _RECENT["at"] > 1800:
+            return None
+    _touch(l)
+    name = l["folder"] if l else ""
+
+    def job() -> str:
+        return study.explain(name, topic, beginner) or "Не получилось объяснить: мозг сейчас недоступен."
+    return _bg(job, "")
+
+
+@skill("study.compare", title={"ru": "Чем отличается X от Y (по материалам урока)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:а )?(?:чем|в чем) (?:отличается|отличаются|отличие) (?P<a>.+?) (?:от|и) (?P<b>.+)$",
+                        r"^(?:джарвис )?(?:а )?(?:какая|в чем) разница между (?P<a2>.+?) и (?P<b2>.+)$"]},
+       examples={"ru": ["Чем отличается ва от га", "В чём разница между списком и кортежем"]}, priority=3)
+def compare(ctx: Ctx) -> str:
+    g = ctx.match.groupdict()
+    a, b = (g.get("a") or g.get("a2") or "").strip(), (g.get("b") or g.get("b2") or "").strip()
+    l = study.active()
+    _touch(l)
+    name = l["folder"] if l else ""
+
+    def job() -> str:
+        return study.compare(name, a, b) or "Не получилось сравнить: мозг сейчас недоступен."
+    return _bg(job, "")
+
+
 core._LONG_OK.update({"study.create", "study.add_text", "study.ask", "study.recall", "study.rename", "study.open",
                       "study.delete", "study.add_file", "study.quiz", "study.summary", "study.notes_open", "study.folder",
-                      "study.solve", "study.video", "study.autopilot", "study.slides", "study.add_clip", "study.add_screen"})
+                      "study.solve", "study.video", "study.autopilot", "study.slides", "study.add_clip", "study.add_screen",
+                      "study.capture_start", "study.capture_stop", "study.capture_status", "study.capture_retry",
+                      "study.capture_open", "study.deep", "study.explain", "study.compare"})

@@ -126,11 +126,18 @@ def shutdown(ctx: Ctx) -> str:
         return ctx.t("Выключу компьютер через минуту. Чтобы отменить, скажите: отмени выключение.",
                      "Bir daqiqadan keyin o'chiriladi. Bekor qilish uchun: o'chirishni bekor qil.")
 
+    def _now() -> str:                       # «сразу выключи» в ответ на вопрос: 10 секунд, чтобы успеть отменить
+        subprocess.run(["shutdown", "/r" if restart else "/s", "/t", "10"], creationflags=NO_WINDOW)
+        return ("Перезагружаю через 10 секунд." if restart else "Выключаю через 10 секунд.") + \
+            " Отменить: «отмени выключение»."
+
     # never power off on one phrase: the user must say «да»
     import core
-    return core.ask_confirm(ctx, ctx.t(
+    reply = core.ask_confirm(ctx, ctx.t(
         "Перезагрузить компьютер через минуту?" if restart else "Выключить компьютер через минуту?",
         "Kompyuterni qayta yoqaymi?" if restart else "Kompyuterni o'chiraymi?"), _do)
+    core.PENDING["now"] = _now
+    return reply
 
 
 @skill(

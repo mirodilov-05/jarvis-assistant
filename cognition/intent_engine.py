@@ -368,10 +368,36 @@ RESOLVER_SYSTEM = """Ты — модуль понимания намерений
 добавь его в missing_slots и задай ОДИН короткий вопрос на языке пользователя ({lang}). confidence ставь честно: если фраза
 двусмысленна, меньше 0.75. risk_level=confirm_required для удаления, отправки сообщений другим людям, изменения системы;
 forbidden — деньги, пароли, коды, сдача экзаменов. Для обычного разговора domain=chat, tool=null, ответ в reply (коротко).
+Речь распознаётся с ошибками: «Оно Жоним» может быть именем «Онажоним», «контур страйк» — Counter-Strike. Понимай смысл, а
+не буквы, и в arguments.text пиши команду так, как её сказал бы человек без ошибок («открой в телеграме чат Онажоним»).
+Если пользователь недоволен прошлым действием («почему ты открыл…», «не то», «я же сказал…», «не в браузере, а в
+приложении») — НЕ извиняйся пустыми словами. По последним командам ниже пойми, чего он хотел, и выбери инструмент, который
+сделает это правильно; в reply коротко скажи, что исправляешь. Только если исправить нечем — честно объясни почему.
 Контекст: активное окно «{window}», режим ассистента «{mode}», язык {lang}.
+{recent}
 {prefs}
 Инструменты:
 {catalog}"""
+
+
+def recent_turns(limit: int = 4, minutes: float = 10.0) -> str:
+    """Последние команды и что Джарвис сделал — чтобы «почему ты открыл это в браузере?» было понятно, о чём речь."""
+    try:
+        import core
+        rows = core.read_history(40)
+    except Exception:  # noqa: BLE001 — без истории понимание всё равно работает
+        return ""
+    cutoff = dt.datetime.now() - dt.timedelta(minutes=minutes)
+    out = []
+    for r in rows[-limit:]:
+        try:
+            if dt.datetime.strptime(r.get("time", ""), "%Y-%m-%d %H:%M:%S") < cutoff:
+                continue
+        except ValueError:
+            continue
+        what = r.get("skill") or r.get("engine") or ""
+        out.append(f"- «{str(r.get('user', ''))[:120]}» → «{str(r.get('reply', ''))[:140]}» ({what})")
+    return ("Последние команды (старые сверху):\n" + "\n".join(out)) if out else ""
 
 
 class IntentResolver:
@@ -390,7 +416,7 @@ class IntentResolver:
                 history: Optional[list[dict]] = None) -> Optional[IntentPlan]:
         """IntentPlan или None, если ИИ недоступен (тогда вызывающий уходит на офлайн-правила)."""
         system = RESOLVER_SYSTEM.format(lang=ctx.lang, window=ctx.window_title or "неизвестно", mode=ctx.assistant_mode or "обычный",
-                                        prefs=self.prefs.as_text(), catalog=self._catalog_text(text))
+                                        prefs=self.prefs.as_text(), catalog=self._catalog_text(text), recent=recent_turns())
         user = text
         if clarification:
             user = (f"Ранее ты уточнял: «{clarification.get('question', '')}». Пользователь ответил: «{text}». "

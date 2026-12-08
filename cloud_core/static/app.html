@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+<title>Джарвис</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root { --bg:#06080c; --panel:#0e131b; --panel2:#141b26; --line:#1f2a38; --text:#e9eef5; --muted:#95a2b4; --faint:#5f6b7c;
+  --accent:#36d6ff; --violet:#8b7bff; --ok:#3ddc97; --warn:#ffb547; --bad:#ff5c74; --r:16px; --ease:cubic-bezier(.2,.8,.2,1); }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:15px/1.4 -apple-system,"Segoe UI",Roboto,Inter,sans-serif; }
+body { display:flex; flex-direction:column; overflow:hidden; background-image:radial-gradient(rgba(255,255,255,.035) 1px,transparent 1px); background-size:22px 22px; }
+button,input,textarea { font:inherit; color:inherit; }
+.top { display:flex; align-items:center; justify-content:space-between; padding:12px 16px 4px; }
+.brand { font-weight:800; letter-spacing:.14em; font-size:15px; }
+.pill { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); background:var(--panel); color:var(--muted); }
+.pill i { width:7px; height:7px; border-radius:50%; background:var(--faint); }
+.pill.on i { background:var(--ok); box-shadow:0 0 8px var(--ok); } .pill.on { color:#c6f6e2; }
+.hero { display:flex; flex-direction:column; align-items:center; gap:6px; padding:2px 16px 6px; transition:all .3s var(--ease); }
+#sphere { width:min(46vw,190px); height:min(46vw,190px); cursor:pointer; transition:all .3s var(--ease); }
+body.compact #sphere { width:84px; height:84px; }
+body.compact .hero { flex-direction:row; justify-content:center; }
+.state { font-size:12px; letter-spacing:.1em; text-transform:uppercase; color:var(--accent); }
+.stats { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+.stats span { font-size:12px; color:var(--muted); background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:3px 9px; }
+.stats b { color:var(--text); font-weight:600; }
+main { flex:1; min-height:0; overflow:auto; padding:6px 14px 12px; }
+.view { display:none; flex-direction:column; gap:8px; } .view.on { display:flex; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:12px 14px; }
+.row { display:flex; align-items:center; gap:10px; }
+.item { display:flex; align-items:flex-start; gap:10px; padding:11px 12px; background:var(--panel); border:1px solid var(--line); border-radius:14px; animation:in .25s var(--ease); }
+@keyframes in { from { opacity:0; transform:translateY(6px); } }
+.item .t { flex:1; min-width:0; word-wrap:break-word; }
+.item .s { font-size:12px; color:var(--muted); margin-top:2px; }
+.item.done .t { color:var(--faint); text-decoration:line-through; }
+.chk { width:22px; height:22px; flex:none; border-radius:7px; border:1.5px solid var(--faint); background:none; display:grid; place-items:center; margin-top:1px; }
+.chk.on { background:var(--ok); border-color:var(--ok); } .chk.on::after { content:"✓"; color:#06080c; font-weight:800; font-size:13px; }
+.x { background:none; border:0; color:var(--faint); font-size:18px; padding:0 2px; line-height:1; }
+.add { display:flex; gap:8px; position:sticky; top:0; z-index:2; padding-bottom:4px; background:linear-gradient(var(--bg) 80%,transparent); }
+.add input { flex:1; min-width:0; background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:11px 12px; outline:none; }
+.add input:focus { border-color:var(--accent); }
+.btn { border:0; border-radius:12px; padding:0 14px; min-height:42px; background:var(--accent); color:#04121c; font-weight:700; }
+.btn.ghost { background:var(--panel2); color:var(--text); border:1px solid var(--line); font-weight:500; }
+.btn.bad { background:rgba(255,92,116,.16); color:#ffc2cc; border:1px solid rgba(255,92,116,.4); }
+.empty { text-align:center; color:var(--faint); padding:26px 10px; font-size:14px; }
+.h { font-size:11.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); margin:8px 2px 0; }
+/* чат */
+#chatList { display:flex; flex-direction:column; gap:8px; padding-bottom:6px; }
+.msg { max-width:86%; padding:9px 13px; border-radius:16px; white-space:pre-wrap; word-wrap:break-word; animation:in .25s var(--ease); }
+.msg.u { align-self:flex-end; background:rgba(54,214,255,.14); border:1px solid rgba(54,214,255,.32); border-bottom-right-radius:5px; }
+.msg.j { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:5px; }
+.msg .m { display:block; font-size:11px; color:var(--faint); margin-top:4px; }
+.msg.ai { border-color:rgba(139,123,255,.4); }
+.typing { align-self:flex-start; color:var(--muted); font-size:13px; padding:4px 6px; }
+.dock { display:flex; gap:8px; padding:8px 12px calc(8px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:rgba(10,14,20,.92); backdrop-filter:blur(16px); }
+.dock input { flex:1; min-width:0; background:var(--panel2); border:1px solid var(--line); border-radius:999px; padding:11px 16px; outline:none; }
+.dock input:focus { border-color:var(--accent); }
+.dock .btn { border-radius:999px; width:44px; padding:0; font-size:18px; }
+.chips { display:flex; gap:6px; overflow-x:auto; padding:0 12px 6px; scrollbar-width:none; }
+.chips button { flex:none; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:6px 11px; font-size:12.5px; color:var(--muted); }
+nav { display:grid; grid-template-columns:repeat(5,1fr); border-top:1px solid var(--line); background:rgba(10,14,20,.96); padding-bottom:env(safe-area-inset-bottom); }
+nav button { background:none; border:0; padding:8px 0 9px; display:flex; flex-direction:column; align-items:center; gap:3px; color:var(--faint); font-size:11px; }
+nav button .ic { font-size:18px; line-height:1; filter:grayscale(1) opacity(.7); }
+nav button.on { color:var(--accent); } nav button.on .ic { filter:none; }
+nav button .n { position:absolute; margin-left:22px; margin-top:-4px; min-width:16px; height:16px; border-radius:8px; background:var(--accent); color:#04121c; font-size:10px; font-weight:700; display:grid; place-items:center; padding:0 4px; }
+.lap { display:flex; justify-content:space-between; gap:10px; }
+.task { font-size:13.5px; padding:8px 0; border-top:1px solid var(--line); } .task:first-child { border-top:0; }
+.tag { font-size:11px; padding:2px 7px; border-radius:999px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
+.tag.done { color:var(--ok); border-color:rgba(61,220,151,.4); } .tag.failed { color:var(--bad); border-color:rgba(255,92,116,.4); }
+.tag.queued,.tag.running { color:var(--warn); border-color:rgba(255,181,71,.4); }
+.toast { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); background:var(--panel2); border:1px solid var(--line); padding:9px 14px; border-radius:12px; font-size:13.5px; z-index:9; animation:in .2s var(--ease); }
+.login { margin:auto; max-width:340px; padding:20px; display:flex; flex-direction:column; gap:10px; text-align:center; }
+.login input { background:var(--panel2); border:1px solid var(--line); border-radius:12px; padding:11px; }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="top"><span class="brand">ДЖАРВИС</span><span class="pill" id="lap"><i></i><span id="lapText">…</span></span></div>
+<section class="hero">
+  <div id="sphere" title="Нажмите и говорите голосовым в чате бота"></div>
+  <div><div class="state" id="state">готов</div></div>
+  <div class="stats" id="stats"></div>
+</section>
+<main>
+  <section class="view on" id="v-chat"><div id="chatList"></div></section>
+  <section class="view" id="v-todos">
+    <form class="add" data-add="todos"><input placeholder="Новое дело… (можно «завтра в 10»)" maxlength="500"><button class="btn">+</button></form>
+    <div id="todosList"></div>
+  </section>
+  <section class="view" id="v-notes">
+    <form class="add" data-add="notes"><input placeholder="Новая заметка…" maxlength="2000"><button class="btn">+</button></form>
+    <div id="notesList"></div>
+  </section>
+  <section class="view" id="v-reminders">
+    <form class="add" data-add="reminders"><input placeholder="Напомнить… «через 20 минут чайник»" maxlength="500"><button class="btn">+</button></form>
+    <div id="remindersList"></div>
+  </section>
+  <section class="view" id="v-me">
+    <div class="card"><div class="lap"><b>Ноутбук</b><span id="lapState" class="tag"></span></div>
+      <div class="s" style="color:var(--muted);font-size:13px;margin-top:6px" id="lapHint"></div></div>
+    <div id="approvals"></div>
+    <div class="h">Команды для компьютера</div><div class="card" id="tasks"></div>
+    <div class="h">Что я о вас помню</div>
+    <form class="add" data-add="facts"><input placeholder="Например: «я учу японский»" maxlength="500"><button class="btn">+</button></form>
+    <div id="factsList"></div>
+  </section>
+  <div class="login" id="login" hidden>
+    <b>Окно открывается из Telegram-бота</b>
+    <span style="color:var(--muted);font-size:13.5px">В браузере для проверки вставьте ADMIN_TOKEN — он хранится только в этой вкладке.</span>
+    <input id="tok" type="password" placeholder="ADMIN_TOKEN"><button class="btn" id="tokGo">Войти</button>
+  </div>
+</main>
+<div class="chips" id="chips"></div>
+<form class="dock" id="dock"><input id="say" placeholder="Напишите Джарвису…" autocomplete="off" maxlength="2000"><button class="btn" aria-label="Отправить">➤</button></form>
+<nav id="nav">
+  <button data-v="chat" class="on"><span class="ic">💬</span>Чат</button>
+  <button data-v="todos"><span class="ic">✅</span>Дела</button>
+  <button data-v="notes"><span class="ic">📝</span>Заметки</button>
+  <button data-v="reminders"><span class="ic">⏰</span>Напомин.</button>
+  <button data-v="me"><span class="ic">🧠</span>Память</button>
+</nav>
+<script src="/static/sphere.js?v=1"></script>
+<script>
+(() => {
+  "use strict";
+  const tg = window.Telegram && Telegram.WebApp;
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const S = { data: null, view: "chat", busy: false };
+  const haptic = (k) => { try { tg?.HapticFeedback?.[k === "ok" || k === "error" ? "notificationOccurred" : "impactOccurred"](k === "ok" ? "success" : k === "error" ? "error" : "light"); } catch {} };
+  if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor("#06080c"); tg.setBackgroundColor("#06080c"); tg.disableVerticalSwipes?.(); } catch {} }
+
+  function headers() {
+    const h = { "Content-Type": "application/json" };
+    if (tg?.initData) h["X-Tg-Init"] = tg.initData;
+    else if (sessionStorage.getItem("jv.tok")) h.Authorization = "Bearer " + sessionStorage.getItem("jv.tok");
+    return h;
+  }
+  async function api(path, body) {
+    const r = await fetch(path, body ? { method: "POST", headers: headers(), body: JSON.stringify(body) } : { headers: headers() });
+    if (r.status === 401) { showLogin(); throw new Error("нет доступа"); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || d.human || "ошибка " + r.status);
+    return d;
+  }
+  function toast(t) { const el = document.createElement("div"); el.className = "toast"; el.textContent = t; document.body.appendChild(el); setTimeout(() => el.remove(), 2600); }
+  function showLogin() { $("#login").hidden = false; document.querySelectorAll(".view").forEach((v) => v.classList.remove("on")); }
+  $("#tokGo").onclick = () => { sessionStorage.setItem("jv.tok", $("#tok").value.trim()); $("#login").hidden = true; show(S.view); load(); };
+
+  // сфера: та же, что в окне Джарвиса на ноутбуке
+  if (window.JVSphere) { JVSphere.cfg.quality = "Высокое"; JVSphere.mount($("#sphere")); JVSphere.state("idle"); }
+  const STATE = { idle: "готов", thinking: "думаю…", speaking: "отвечаю", done: "готово", error: "не вышло", offline: "нет связи" };
+  function state(s) { $("#state").textContent = STATE[s] || s; window.JVSphere && JVSphere.state(s); }
+
+  const fmtTime = (ts) => { const d = new Date(ts * 1000), n = new Date(), t = d.toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+    const day = Math.round((new Date(d.toDateString()) - new Date(n.toDateString())) / 864e5);
+    return (day === 0 ? "сегодня" : day === 1 ? "завтра" : day === -1 ? "вчера" : d.toLocaleDateString("ru", { day: "numeric", month: "short" })) + " в " + t; };
+
+  function paint() {
+    const d = S.data; if (!d) return;
+    const on = d.laptop.online, st = d.stats;
+    $("#lap").classList.toggle("on", on); $("#lapText").textContent = on ? "ноутбук на связи" : "ноутбук выключен";
+    $("#stats").innerHTML = `<span><b>${st.todos_open}</b> дел</span><span><b>${st.reminders}</b> напомин.</span><span><b>${st.notes}</b> заметок</span><span><b>${st.facts}</b> фактов</span>`;
+    // чат
+    if (!S.busy) {
+      $("#chatList").innerHTML = d.chat.length ? d.chat.map((m) => `<div class="msg ${m.role === "user" ? "u" : "j"} ${m.who === "ai" ? "ai" : ""}">${esc(m.text)}<span class="m">${esc(srcName(m.source))} · ${fmtTime(m.ts)}${m.who === "ai" ? " · ИИ" : ""}</span></div>`).join("")
+        : `<div class="empty">Напишите «мои дела», «запиши …» или просто спросите что-нибудь.</div>`;
+      if (S.view === "chat") scrollEnd();
+    }
+    const mem = d.memory;
+    list("todos", mem.todos.sort((a, b) => a.done - b.done || b.created - a.created), (r) =>
+      `<button class="chk ${r.done ? "on" : ""}" data-act="${r.done ? "undone" : "done"}" aria-label="Сделано"></button><div class="t">${esc(r.text)}${r.due ? `<div class="s">срок: ${fmtTime(r.due)}</div>` : ""}</div>`,
+      "Дел нет. Добавьте сверху или скажите боту «добавь дело …»", (r) => r.done);
+    list("notes", mem.notes, (r) => `<div class="t">${esc(r.text)}<div class="s">${fmtTime(r.created)}</div></div>`, "Заметок нет");
+    list("reminders", mem.reminders, (r) => `<div class="t">${esc(r.text)}<div class="s">⏰ ${fmtTime(r.at)}${r.repeat_s ? " · повтор" : ""}</div></div>`, "Напоминаний нет. Они придут в Telegram, даже если ноутбук выключен.");
+    list("facts", mem.facts, (r) => `<div class="t">${esc(r.text)}</div>`, "Пока пусто");
+    $("#lapState").textContent = on ? "на связи" : "выключен"; $("#lapState").className = "tag " + (on ? "done" : "");
+    $("#lapHint").textContent = on ? "Команды для компьютера выполняются сразу." : "Команды для компьютера ждут в очереди и выполнятся, когда ноутбук включится. Всё остальное я делаю сам.";
+    $("#approvals").innerHTML = d.approvals.map((a) => `<div class="card"><b>Подтвердите:</b> ${esc(a.title)}<div class="row" style="margin-top:10px"><button class="btn" data-ap="${a.id}">Да</button><button class="btn bad" data-dn="${a.id}">Нет</button></div></div>`).join("");
+    const TS = { queued: "в очереди", running: "выполняется", done: "готово", failed: "не вышло", cancelled: "отменено", awaiting_approval: "ждёт «Да»" };
+    $("#tasks").innerHTML = d.tasks.length ? d.tasks.map((t) => `<div class="task"><div class="row" style="justify-content:space-between"><span>${esc(t.text)}</span><span class="tag ${t.status}">${TS[t.status] || t.status}</span></div>${t.result ? `<div class="s" style="color:var(--muted);font-size:12.5px;margin-top:3px">${esc(t.result)}</div>` : ""}</div>`).join("")
+      : `<div class="empty" style="padding:8px">Пока не было</div>`;
+    const badge = (v, n) => { const b = document.querySelector(`nav [data-v="${v}"]`); b.querySelector(".n")?.remove(); if (n) b.insertAdjacentHTML("beforeend", `<span class="n">${n}</span>`); };
+    badge("todos", st.todos_open); badge("reminders", st.reminders); badge("me", d.approvals.length);
+  }
+  const srcName = (s) => ({ telegram: "Telegram", app: "окно", "голос": "голос", "окно": "окно", "напоминание": "напоминание", "ноутбук": "ноутбук", "текст": "ноутбук" }[s] || s || "");
+  function list(kind, rows, tpl, empty, isDone) {
+    $(`#${kind}List`).innerHTML = rows.length ? rows.map((r) => `<div class="item ${isDone && isDone(r) ? "done" : ""}" data-kind="${kind}" data-uid="${r.uid}">${tpl(r)}<button class="x" data-act="delete" aria-label="Удалить">×</button></div>`).join("")
+      : `<div class="empty">${empty}</div>`;
+  }
+  const scrollEnd = () => { const m = $("main"); m.scrollTop = m.scrollHeight; };
+
+  async function load() {
+    try { S.data = await api("/api/app/state?n=60"); paint(); if (!S.busy) state("idle"); }
+    catch (e) { if (e.message !== "нет доступа") state("offline"); }
+  }
+
+  function show(v) {
+    S.view = v;
+    document.querySelectorAll(".view").forEach((x) => x.classList.toggle("on", x.id === "v-" + v));
+    document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+    document.body.classList.toggle("compact", v !== "chat");
+    $("#dock").hidden = $("#chips").hidden = v !== "chat";
+    if (v === "chat") scrollEnd();
+  }
+  $("#nav").onclick = (e) => { const b = e.target.closest("button[data-v]"); if (b) { haptic(); show(b.dataset.v); } };
+
+  async function say(text) {
+    text = text.trim(); if (!text || S.busy) return;
+    S.busy = true; state("thinking"); haptic();
+    $("#chatList").querySelector(".empty")?.remove();
+    $("#chatList").insertAdjacentHTML("beforeend", `<div class="msg u">${esc(text)}</div><div class="typing" id="typing">Джарвис думает…</div>`); scrollEnd();
+    try {
+      const r = await api("/api/app/say", { text, idem: "app:" + Date.now() });
+      $("#typing")?.remove();
+      $("#chatList").insertAdjacentHTML("beforeend", `<div class="msg j ${r.who === "ai" ? "ai" : ""}">${esc(r.text)}</div>`); scrollEnd();
+      state("done"); window.JVSphere && JVSphere.flash("done"); haptic("ok");
+    } catch (e) { $("#typing")?.remove(); toast(e.message); state("error"); window.JVSphere && JVSphere.flash("error"); haptic("error"); }
+    S.busy = false; setTimeout(load, 400);
+  }
+  $("#dock").onsubmit = (e) => { e.preventDefault(); const v = $("#say").value; $("#say").value = ""; say(v); };
+  $("#sphere").onclick = () => { show("chat"); $("#say").focus(); };
+  const CHIPS = ["Мои дела", "Что у меня сегодня?", "Мои напоминания", "Что ты обо мне знаешь?", "Ноутбук на связи?"];
+  $("#chips").innerHTML = CHIPS.map((c) => `<button>${c}</button>`).join("");
+  $("#chips").onclick = (e) => { const b = e.target.closest("button"); if (b) say(b.textContent); };
+
+  document.querySelectorAll("form[data-add]").forEach((f) => f.onsubmit = async (e) => {
+    e.preventDefault();
+    const inp = f.querySelector("input"), text = inp.value.trim(), kind = f.dataset.add; if (!text) return;
+    try {
+      if (kind === "reminders" || kind === "todos") {          // «через 20 минут…», «завтра в 10…» — время поймёт мозг
+        const r = await api("/api/app/say", { text: (kind === "reminders" ? "напомни " : "добавь дело ") + text });
+        toast(r.text);
+      } else await api("/api/app/item", { kind, action: "add", text });
+      inp.value = ""; haptic("ok"); load();
+    } catch (er) { toast(er.message); haptic("error"); }
+  });
+  $("main").onclick = async (e) => {
+    const b = e.target.closest("[data-act]"), item = e.target.closest(".item");
+    if (b && item) {
+      if (b.dataset.act === "delete" && tg?.showConfirm) { const ok = await new Promise((r) => tg.showConfirm("Удалить?", r)); if (!ok) return; }
+      try { await api("/api/app/item", { kind: item.dataset.kind, action: b.dataset.act, uid: item.dataset.uid }); haptic("ok"); load(); } catch (er) { toast(er.message); }
+      return;
+    }
+    const ap = e.target.closest("[data-ap],[data-dn]");
+    if (ap) { try { await api("/api/app/decide", { id: ap.dataset.ap || ap.dataset.dn, decision: ap.dataset.ap ? "approve" : "deny" }); toast(ap.dataset.ap ? "Подтверждено" : "Отменено"); load(); } catch (er) { toast(er.message); } }
+  };
+
+  if (!tg?.initData && !sessionStorage.getItem("jv.tok")) showLogin(); else load();
+  setInterval(() => { if (!document.hidden && !S.busy) load(); }, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+})();
+</script>
+</body>
+</html>

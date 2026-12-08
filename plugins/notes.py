@@ -179,3 +179,15 @@ def clear(ctx: Ctx) -> str:
         return ctx.t("Все заметки удалены.", "Barcha qaydlar o'chirildi.")
 
     return ask_confirm(ctx, ctx.t(f"Удалить все {n} заметок? Скажите да или нет.", f"{n} ta qaydni o'chiraymi? Ha yoki yo'q."), do)
+
+
+@core.on_start
+def _warm_memory() -> None:
+    """Модель поиска по смыслу грузится ~2,5 с: делаем это при старте в фоне, а не на первой «найди в заметках …»."""
+    import time
+    time.sleep(20)                       # сначала голос и окно; модель — следом, когда Джарвис уже слушает
+    try:
+        import memory
+        memory.available()
+    except Exception:  # noqa: BLE001
+        core.log.exception("memory warm-up failed")

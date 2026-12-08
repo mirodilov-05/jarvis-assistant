@@ -111,6 +111,14 @@ def _in_video(ctx: Ctx):
     return hwnd
 
 
+NO_VIDEO = "Не вижу открытого видео на YouTube. Откройте ролик — и повторите."
+
+
+def _no_video(ctx: Ctx):
+    """Команда точно про видео, а окна YouTube нет: честный ответ вместо догадок ИИ (фраза про ТВ идёт дальше)."""
+    return None if TV.search(ctx.norm) else NO_VIDEO
+
+
 @skill("yt.control", title={"ru": "YouTube: следующее видео, на весь экран, субтитры"},
        patterns={"ru": [r"^(?:джарвис )?(?P<a>следующее видео|следующий ролик|дальше видео|предыдущее видео|видео на весь экран|"
                         r"на весь экран|выйди из полного экрана|включи субтитры|выключи субтитры|субтитры)$"]},
@@ -119,9 +127,9 @@ def yt_control(ctx: Ctx):
     v = sys.modules.get("jarvis_plugin_video")
     if v and v._alive() and re.search(r"следующ|предыдущ|дальше", ctx.match.group("a")):
         return None                                   # идёт очередь найденных видео: переключает plugins/video.py
-    if not _in_video(ctx):
-        return None
     a = ctx.match.group("a")
+    if not _in_video(ctx):
+        return _no_video(ctx) if re.search(r"видео|субтитр", a) and not re.search(r"следующ|предыдущ|дальше", a) else None
     if "следующ" in a or "дальше" in a:
         _keys("shift+n")
         return "Следующее видео."
@@ -141,7 +149,7 @@ def yt_control(ctx: Ctx):
        examples={"ru": ["Перемотай вперёд на 30 секунд", "Перемотай назад на минуту"]}, priority=4)
 def yt_seek(ctx: Ctx):
     if not _in_video(ctx):
-        return None
+        return _no_video(ctx)
     g = ctx.match.groupdict()
     d, n, u = g.get("d") or g.get("d2"), g.get("n") or g.get("n2") or "10", g.get("u") or g.get("u2") or "секунд"
     secs = 60 if n == "минуту" else 30 if n == "полминуты" else 120 if n == "пару минут" else int(n) * (60 if u.startswith("мин") else 1)

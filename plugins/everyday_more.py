@@ -57,7 +57,7 @@ def until_day_end(ctx: Ctx) -> str:
     now = core.now()
     end = now.replace(hour=23, minute=59, second=0, microsecond=0)
     mins = max(0, int((end - now).total_seconds() // 60))
-    return ctx.t(f"До конца дня {mins // 60} ч {mins % 60} мин.", f"Kun oxirigacha {mins // 60} soat {mins % 60} daqiqa.")
+    return ctx.t(f"До конца дня {mins // 60} {core.plural_ru(mins // 60, 'час', 'часа', 'часов')} {mins % 60} {core.plural_ru(mins % 60, 'минута', 'минуты', 'минут')}.", f"Kun oxirigacha {mins // 60} soat {mins % 60} daqiqa.")
 
 
 @skill("more.days_to_new_year", title={"ru": "Сколько дней до Нового года"},
@@ -66,7 +66,7 @@ def until_day_end(ctx: Ctx) -> str:
 def days_to_new_year(ctx: Ctx) -> str:
     today = core.now().date()
     ny = dt.date(today.year + 1, 1, 1)
-    return ctx.t(f"До Нового года {(ny - today).days} дн.", f"Yangi yilgacha {(ny - today).days} kun.")
+    return ctx.t(f"До Нового года {(ny - today).days} {core.plural_ru((ny - today).days, 'день', 'дня', 'дней')}.", f"Yangi yilgacha {(ny - today).days} kun.")
 
 
 # ---- notes and tasks ----------------------------------------------------------------------------------------

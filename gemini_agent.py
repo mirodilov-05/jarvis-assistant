@@ -192,21 +192,33 @@ def look(question: str) -> str:
         return f"Не удалось посмотреть на экран: {e.__class__.__name__}"
 
 
-def run(text: str, source: str = "голос") -> Optional[str]:
-    """Просьба целиком. None — Gemini и запасные модели недоступны: пусть отвечает прежний мозг."""
+def run(text: str, source: str = "голос", resume: Optional[dict] = None) -> Optional[str]:
+    """Просьба целиком. None — Gemini и запасные модели недоступны: пусть отвечает прежний мозг.
+
+    resume — прерванный план (interrupted()): та же задача, а шаги-действия, которые уже прошли до перезапуска,
+    второй раз не выполняются (модель о них знает, а повторный вызов возвращает «уже сделано»)."""
     t0 = time.time()
     m = _EXPLICIT.match(text.strip())
-    task = m.group(1).strip() if m else text
+    task = (resume or {}).get("task") or (m.group(1).strip() if m else text)
     if forbidden(task):
         core.LAST_ACTION.update(skill="gemini.agent", tools="", failed=True)
         return FORBIDDEN_REPLY
     STOP.clear()
     turn = _journal_turn()
-    messages = [{"role": "system", "content": _system(task)}, {"role": "user", "content": task}]
+    done_before = _done_actions(resume)
+    user_msg = task
+    if done_before:
+        user_msg += ("\n\nЗадачу прервал перезапуск Джарвиса. Уже выполнено до перезапуска — НЕ повторяй эти команды: "
+                     + "; ".join(f"«{c}»" for c in done_before) + ". Продолжи с того, что ещё не сделано.")
+    messages = [{"role": "system", "content": _system(task)}, {"role": "user", "content": user_msg}]
     steps: list[dict] = []
     final = ""
     LAST.clear()
     LAST.update(text=task, steps=steps, at=time.time(), turn=turn)
+    plan = {"turn": turn, "task": task, "source": source, "started": time.time(), "status": "running",
+            "resumed_from": (resume or {}).get("turn", ""), "steps": steps,
+            "done_before": sorted(done_before)}
+    _plan_save(plan)
     for n in range(MAX_STEPS):
         if STOP.is_set():
             final = _stopped(steps)
@@ -216,6 +228,7 @@ def run(text: str, source: str = "голос") -> Optional[str]:
         except Exception as e:  # noqa: BLE001 — сеть, лимиты: прежний мозг
             log.info("gemini agent unavailable: %s", e)
             if not steps:
+                _plan_save({**plan, "status": "unavailable"})
                 return None
             final = ""
             break
@@ -234,11 +247,16 @@ def run(text: str, source: str = "голос") -> Optional[str]:
                 cmd = str(args.get("command") or "").strip()
                 if not cmd:
                     continue
-                res = execute(cmd, source)
+                if _key(cmd) in done_before:          # после перезапуска: действие уже было — не повторять
+                    res = execution.ExecutionResult("success", f"Уже сделано до перезапуска: «{cmd}».",
+                                                    {"resumed": True}, "", "")
+                else:
+                    res = execute(cmd, source)
                 reply = res.summary
                 steps.append({"tool": "jarvis", "command": cmd, "reply": reply[:300], "ok": res.ok,
                               "asked": res.status == "needs_user", "status": res.status, "evidence": res.evidence})
                 _journal_step(turn, steps[-1], res.error_code)
+                _plan_save(plan)
                 results.append(f"jarvis(«{cmd}») → {res.for_model()} ответ Джарвиса: "
                                + execution.untrusted(reply, 300))
                 if res.status == "needs_user" or res.error_code == "forbidden":
@@ -271,6 +289,9 @@ def run(text: str, source: str = "голос") -> Optional[str]:
             and not any(s.get("status") == "needs_user" for s in tried):
         report(task, steps, "Gemini-агент не смог выполнить просьбу: ни один шаг не удался")
     final = honest(final, tried)
+    status = ("stopped" if STOP.is_set() else
+              "needs_user" if any(s.get("status") == "needs_user" for s in tried) else "done")
+    _plan_save({**plan, "status": status, "reply": final[:300], "finished": time.time()})
     core.LAST_ACTION.update(skill="gemini.agent", tools=", ".join(s["command"][:40] for s in tried),
                             failed=bool(tried) and not any(s["ok"] for s in tried))
     import cloud
@@ -333,6 +354,62 @@ def _journal_step(turn: str, step: dict, error_code: str) -> None:
                           evidence=step.get("evidence", {}))
     except Exception:  # noqa: BLE001
         log.exception("agent journal")
+
+
+# --- сохранённый план: переживает аварийный перезапуск ---------------------------------------------------------------
+PLAN_FILE = core.DATA / "agent_plan.json"
+PLAN_MAX_AGE = 6 * 3600          # старше — не предлагаем продолжать: мир уже другой
+
+
+def _key(command: str) -> str:
+    return " ".join(core.normalize(command or "", "ru").split())
+
+
+def _plan_save(plan: dict) -> None:
+    """Атомарно: сначала во временный файл, потом подмена — после сбоя на диске целый план, а не половина."""
+    try:
+        import json
+        import os
+        tmp = PLAN_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(plan, ensure_ascii=False, default=str), encoding="utf-8")
+        os.replace(tmp, PLAN_FILE)
+    except Exception:  # noqa: BLE001 — план не должен ломать работу агента
+        log.exception("agent plan save")
+
+
+def interrupted() -> Optional[dict]:
+    """План, который оборвался посреди работы (Джарвис упал или перезапущен), и не слишком старый."""
+    try:
+        import json
+        plan = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — нет файла или он испорчен: прерванного плана нет
+        return None
+    if plan.get("status") != "running" or time.time() - float(plan.get("started") or 0) > PLAN_MAX_AGE:
+        return None
+    if LAST.get("turn") == plan.get("turn") and "ms" not in LAST:
+        return None                    # это не прерванный, а идущий прямо сейчас
+    return plan
+
+
+def _done_actions(plan: Optional[dict]) -> set[str]:
+    """Действия (не чтение), которые прошли до перезапуска, — их нельзя повторять (сообщение, громкость, файл)."""
+    if not plan:
+        return set()
+    out = set(plan.get("done_before") or [])
+    for s in plan.get("steps") or []:
+        if s.get("tool") == "jarvis" and s.get("status") in ("success", "partial", "unknown") \
+                and (s.get("evidence") or {}).get("risk") != "R0":
+            out.add(_key(s.get("command", "")))
+    return out
+
+
+def abandon() -> bool:
+    """«Не продолжай»: прерванный план закрывается без выполнения."""
+    plan = interrupted()
+    if not plan:
+        return False
+    _plan_save({**plan, "status": "abandoned", "finished": time.time()})
+    return True
 
 
 def report(task: str, steps: list[dict], problem: str) -> dict:

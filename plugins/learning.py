@@ -57,5 +57,58 @@ def aliases_say(ctx: Ctx) -> str:
     priority=4,
 )
 def forget_alias(ctx: Ctx) -> str:
+    from learning import rules
+    rule = rules.rollback_last()                   # проверенное правило — откат с отметкой в истории версий
+    if rule:
+        return f"Откатил правило №{rule['id']}: «{rule['phrase']}» больше не значит «{rule['means']}»."
     row = autolearn.forget_last()
     return f"Забыл: «{row['phrase']}»." if row else "Выученных фраз нет."
+
+
+@skill(
+    "learning.rules",
+    title={"ru": "Какие правила Джарвис выучил и проверил (и что ждёт «да»)"},
+    patterns={"ru": [r"^(?:джарвис )?(?:какие|мои) (?:выученные )?правила$", r"^(?:джарвис )?что ты выучил по поправкам$"]},
+    examples={"ru": ["Какие правила"]},
+    priority=4,
+)
+def rules_list(ctx: Ctx) -> str:
+    from learning import rules
+    rows = rules.rules(limit=8)
+    if not rows:
+        return "Проверенных правил пока нет. Поправьте меня: «ты ошибся, надо было …»."
+    names = {"active": "включено", "candidate": "ждёт «да»", "rejected": "отклонено", "rolled_back": "откачено",
+             "broken": "сломалось"}
+    return "Правила: " + "; ".join(f"№{r['id']} «{r['phrase']}» → «{r['means']}» — {names.get(r['status'], r['status'])}"
+                                   + (f" ({r['reason']})" if r['status'] != "active" and r['reason'] else "")
+                                   for r in rows) + "."
+
+
+@skill(
+    "learning.approve",
+    title={"ru": "Включить правило, которое ждёт «да»"},
+    patterns={"ru": [r"^(?:джарвис )?включи правило (?:номер |№ ?)?(?P<n>\d+)$"]},
+    examples={"ru": ["Включи правило 3"]},
+    priority=4,
+)
+def rules_approve(ctx: Ctx) -> str:
+    from learning import rules
+    n = int(ctx.group("n"))
+    return f"Правило №{n} включено." if rules.approve(n) else f"Правила №{n}, ждущего «да», нет."
+
+
+@skill(
+    "learning.verify",
+    title={"ru": "Перепроверить выученные правила на текущих навыках"},
+    patterns={"ru": [r"^(?:джарвис )?(?:проверь|перепроверь) (?:выученные |мои )?правила$"]},
+    examples={"ru": ["Проверь выученные правила"]},
+    priority=4,
+)
+def rules_verify(ctx: Ctx) -> str:
+    from learning import rules
+    broken = rules.verify_all()
+    n = len(rules.rules("active", 500))
+    if not broken:
+        return f"Все включённые правила ({n}) проверены и работают."
+    return (f"Выключил {len(broken)} сломанных правил: " + "; ".join(f"«{b['phrase']}» ({b['reason']})" for b in broken[:4])
+            + f". Работают: {n}.")

@@ -39,6 +39,40 @@ def store_lesson(trigger: str, wrong: str, right: str) -> int:
     return store.add_lesson(trigger, wrong, right, context="поправка владельца", severity=0.7)
 
 
+_INF = (("ить", ("и", "ь")), ("ать", ("ай",)), ("ять", ("яй",)), ("ыть", ("ой",)), ("еть", ("и",)), ("уть", ("и",)))
+
+
+def command_forms(right: str) -> list[str]:
+    """«включить яндекс музыку» → [«включи …», «включь …», «включить …»]: поправку говорят инфинитивом, команды —
+    повелительным наклонением."""
+    words = right.strip().split()
+    out = []
+    if words:
+        w = words[0].lower()
+        for end, subs in _INF:
+            if w.endswith(end):
+                out += [" ".join([w[: -len(end)] + sub] + words[1:]) for sub in subs]
+    return out + [right.strip()]                 # повелительная форма — первой: так звучат команды
+
+
+def teach_rule(trigger: str, right: str, lang: str = "ru") -> str:
+    """Поправка → проверенное правило (learning/rules): фраза сразу делает правильное, если проверки прошли."""
+    if not trigger or lang != "ru":
+        return ""
+    try:
+        import tool_registry
+        from learning import rules
+        forms = command_forms(right)
+        means = next((f for f in forms if tool_registry.match(f)), forms[0])
+        h = core.read_history(1)
+        wrong_skill = h[-1].get("skill", "") if h else ""
+        return rules.say(rules.propose(trigger, means, wrong_skill=wrong_skill, source="correction"))
+    except Exception:  # noqa: BLE001 — урок уже сохранён; правило — дополнительно
+        import logging
+        logging.getLogger("jarvis.corrections").exception("rule from correction")
+        return ""
+
+
 def forget_lesson(word: str) -> bool:
     """Закрыть урок, в котором встречается слово. Вернуло ли что-то."""
     from learning import store
@@ -100,7 +134,7 @@ def wrong_skill(ctx: Ctx) -> str:
     _AWAIT.clear()
     if right and trigger:
         store_lesson(trigger, was, right)
-        return lesson_from_correction(trigger, was, right, ctx.lang)
+        return lesson_from_correction(trigger, was, right, ctx.lang) + teach_rule(trigger, right, ctx.lang)
     _AWAIT["at"] = time.time()
     _AWAIT["trigger"] = trigger
     _AWAIT["wrong"] = was
@@ -132,7 +166,7 @@ def right_skill(ctx: Ctx) -> str:
         trigger, was = _last_exchange()
         _AWAIT.clear()
     store_lesson(trigger, was, right)
-    return lesson_from_correction(trigger, was, right, ctx.lang)
+    return lesson_from_correction(trigger, was, right, ctx.lang) + teach_rule(trigger, right, ctx.lang)
 
 
 @skill(

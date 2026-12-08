@@ -65,18 +65,20 @@ def observe(text: str, reply: str, skill: str = "", tools: str = "", source: str
         store.add_feedback(text, reply, rating=-1, skill=skill, comment="сам: не справился", severity=0.4, path=path)
         if len(norm(text).split()) >= 2:
             with _LOCK:
-                _LAST_FAIL.update(text=text, reply=reply, at=now)
+                _LAST_FAIL.update(text=text, reply=reply, at=now, skill=skill)
         return "mistake"
     acted = bool(skill or tools)
     with _LOCK:
         last = dict(_LAST_FAIL)
         if acted:
-            _LAST_FAIL.update(text="", reply="", at=0.0)
+            _LAST_FAIL.update(text="", reply="", at=0.0, skill="")
     if (acted and last["text"] and now - last["at"] <= WINDOW_S and norm(text) != norm(last["text"])
             and related(last["text"], text)):
-        learn(last["text"], text, path=path)
         store.add_lesson(last["text"], last["reply"], f"выполнить: {text}", context="переформулировка", severity=0.5, path=path)
-        return "learned"
+        from learning import rules                  # правило включается только после проверки (этап 8 Jarvis 2.0)
+        res = rules.propose(last["text"], text, wrong_skill=last.get("skill", ""), source="rephrase", path=path,
+                           ran_skill=skill)
+        return "learned" if res["ok"] else "lesson"
     return ""
 
 

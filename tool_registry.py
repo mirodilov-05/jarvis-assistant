@@ -48,6 +48,8 @@ READ = {
     "tasks.list", "tasks.overdue", "tasks.week", "telegram.chat", "telegram.unread", "v3.persona_status", "v3.rates",
     "video.explain", "video.list", "vision.look", "voice_id.status", "weather.now", "wellbeing.status",
     "whatsapp.chat", "whatsapp.unread", "youtube.comments", "youtube.stats",
+    "memory.overview", "memory.where", "memory.conflicts", "tasks.burning", "tasks.priority", "tasks.all_due",
+    "tasks.source",
 }
 
 # --- R2: меняет или удаляет данные на ноутбуке, питание и системные настройки -------------------------------------
@@ -55,9 +57,10 @@ LOCAL_CHANGE = {
     "activity.forget", "alias.delete", "batch3.make_folder", "classroom.done", "clip.clear", "corrections.forget",
     "goals.delete", "learning.forget_alias", "link.delete", "more.recycle", "more.shutdown_later", "more.sleep",
     "multi.clipclear", "multi.shutdown_timer", "notes.clear", "notes.delete", "office.docx_heading", "office.docx_new",
-    "office.docx_write", "office.xlsx_new", "office.xlsx_row", "packs.install", "pc.optimize", "pc.optimize_undo",
+    "office.docx_write", "office.xlsx_new", "office.xlsx_row", "office.xlsx_row_check", "packs.install", "pc.optimize", "pc.optimize_undo",
     "pro.kill", "rec.delete", "setup.fix", "shield.block", "shield.unblock", "shield.vpn_switch", "study.delete",
     "study.rename", "system.shutdown", "system.sleep", "tasks.clear", "tasks.delete", "voice_id.forget",
+    "memory.fix", "memory.forget_fact",
 }
 
 # --- R3: действие наружу — уходит другим людям или в чужой сервис от имени владельца --------------------------------

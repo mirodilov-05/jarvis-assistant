@@ -23,6 +23,9 @@ def _start_cognition():
     priority=5,
 )
 def fact_add(ctx: Ctx) -> str:
+    import memory_layer
+    if memory_layer.is_secret(ctx.match.group("t")):      # пароли, токены, карты, коды — не в обычную память
+        return "Это похоже на пароль, ключ или код — такое я не запоминаю. Храните это в менеджере паролей."
     memory.add_fact(ctx.match.group("t"))
     return "Запомнил."
 

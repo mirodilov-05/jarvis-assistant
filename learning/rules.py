@@ -35,6 +35,7 @@ ACTIVE, CANDIDATE, REJECTED, ROLLED_BACK, BROKEN = "active", "candidate", "rejec
 def _conn(path: Path | None = None):
     con = store._conn(path)
     con.execute(SCHEMA)
+    con.execute(autolearn.SCHEMA)          # откат правила удаляет фразу из aliases — таблица должна быть
     return con
 
 

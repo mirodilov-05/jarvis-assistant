@@ -108,7 +108,8 @@ def test_all():
         check("«Спроси здесь …» в ChatGPT → большое поле промпта и отправить",
               sk == "app.ask" and w.submitted == ["что такое инфляция"] and r == "Отправил.", f"{sk} {w.submitted} {r}")
         STATE["win"] = Win()
-        with mock.patch.object(next(s for s in core.SKILLS if s.name == "llm.chat"), "handler", lambda ctx: "МОЗГ"):
+        import gemini_agent                   # без заглушки фраза уходит в настоящий Gemini (сеть, квота 429)
+        with mock.patch.object(next(s for s in core.SKILLS if s.name == "llm.chat"), "handler", lambda ctx: "МОЗГ"),                 mock.patch.object(gemini_agent, "wanted", lambda t: False):
             r, sk = say("Спроси что такое инфляция")
         check("нейросеть не открыта — «спроси» не печатается в YouTube", sk != "app.ask" and STATE["win"].typed == [], f"{sk} {r}")
         # поле в фокусе важнее

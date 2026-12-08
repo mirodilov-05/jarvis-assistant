@@ -374,7 +374,10 @@ def test_core_route_uses_the_engine_only_when_enabled():
     s36.setup()
     eng = make_engine(plan_json(arguments={"text": "из движка"}))
     sentinel = []
-    with mock.patch.object(intent_engine, "get_engine", lambda: eng), mock.patch.object(core, "emit", lambda e: None):
+    import gemini_agent
+    # Gemini-агент — первый мозг; здесь он «недоступен», и фразу берёт ядро понимания
+    with mock.patch.object(intent_engine, "get_engine", lambda: eng), mock.patch.object(core, "emit", lambda e: None), \
+            mock.patch.object(gemini_agent, "wanted", lambda t: False):
         core.CONFIG["engine"] = {"enabled": True}
         out = core.route("расскажи мне про интегралы подробно пожалуйста", "ru", "текст", core.CONFIG)
         assert out == "Готово: из движка", out
@@ -405,7 +408,10 @@ def test_engine_clarification_survives_core_route_round_trip():
     s36.setup()
     eng = make_engine(plan_json(confidence=0.4, arguments={}, missing_slots=["text"], clarifying_question="Что сказать?"),
                       plan_json(arguments={"text": "физика"}))
-    with mock.patch.object(intent_engine, "get_engine", lambda: eng), mock.patch.object(core, "emit", lambda e: None):
+    import gemini_agent
+    # Gemini-агент — первый мозг; здесь он «недоступен», и фразу берёт ядро понимания
+    with mock.patch.object(intent_engine, "get_engine", lambda: eng), mock.patch.object(core, "emit", lambda e: None), \
+            mock.patch.object(gemini_agent, "wanted", lambda t: False):
         core.CONFIG["engine"] = {"enabled": True}
         try:
             q = core.route("расскажи мне что-нибудь интересное", "ru", "текст", core.CONFIG)

@@ -1125,19 +1125,44 @@ def fix_hearing(text: str) -> str:
     return out
 
 
-def _ask_brain(text: str, source: str) -> Optional[str]:
-    reply = None
-    try:                                       # Gemini-агент (gemini_agent.py): думает Gemini, руки — навыки Джарвиса
+def _ask_agent(text: str, source: str) -> Optional[str]:
+    """Gemini-агент (gemini_agent.py): думает Gemini, руки — навыки Джарвиса. None — режим выключен или Gemini недоступен."""
+    try:
         import gemini_agent
-        if gemini_agent.INSIDE["on"]:          # шаг агента не узнал ни один навык: агенту — честное «нет», не новый круг
-            LAST_ACTION.update(skill="", tools="", failed=True)
-            return gemini_agent.NO_SKILL
-        if gemini_agent.wanted(text):
-            reply = gemini_agent.run(text, source)
-    except Exception:  # noqa: BLE001 — сбой агента = прежний мозг
-        log.exception("gemini agent failed, using the classic brain")
+        reply = gemini_agent.run(text, source) if gemini_agent.wanted(text) else None
+    except Exception:  # noqa: BLE001 — сбой агента = следующий мозг
+        log.exception("gemini agent failed, using the next brain")
         reply = None
+    if reply and reply.rstrip().endswith("?") and not PENDING:
+        LAST_QUESTION.update(user=text, question=reply.strip()[-300:], source=source, at=now())
+    return reply
+
+
+def _ask_engine(text: str, source: str) -> Optional[str]:
+    """Ядро понимания (cognition/intent_engine.py, раздел [engine]). None — выключено, не поняло или упало."""
+    if not (CONFIG.get("engine", {}) or {}).get("enabled", False):
+        return None
+    try:
+        from cognition import intent_engine
+        return intent_engine.handle_for_core(text, detect_lang(text), source)
+    except Exception:  # noqa: BLE001 — любой сбой нового ядра = следующий мозг, а не молчание
+        log.exception("engine failed, using the classic brain")
+        return None
+
+
+def _ask_brain(text: str, source: str) -> Optional[str]:
+    """Мозги по очереди: Gemini-агент → ядро понимания [engine] → прежний мозг agent.py. None — никто не ответил."""
+    ga = sys.modules.get("gemini_agent")
+    if ga is not None and ga.INSIDE["on"]:     # шаг агента не узнал ни один навык: агенту — честное «нет», не новый круг
+        LAST_ACTION.update(skill="", tools="", failed=True)
+        return ga.NO_SKILL
+    smart = feature("smart_understanding")
+    reply = _ask_agent(text, source) if smart else None
     if reply is None:
+        reply = _ask_engine(text, source)
+        if reply is not None:
+            return reply
+    if reply is None and smart:
         import agent
         reply = agent.run(text, source)
     if reply and reply.rstrip().endswith("?") and not PENDING:
@@ -1434,16 +1459,8 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     if ga is not None and ga.INSIDE["on"]:      # шаг Gemini-агента не узнал ни один навык — так агенту и сказать
         LAST_ACTION.update(skill="", tools="", failed=True)
         return ga.NO_SKILL
-    if (CONFIG.get("engine", {}) or {}).get("enabled", False):      # новое ядро (cognition/intent_engine.py), выключено по умолчанию
-        try:
-            from cognition import intent_engine
-            engine_reply = intent_engine.handle_for_core(text, lang, source)
-        except Exception:  # noqa: BLE001 — любой сбой нового ядра = старый путь, а не молчание
-            log.exception("engine failed, using the classic brain")
-            engine_reply = None
-        if engine_reply is not None:
-            return engine_reply
-    if feature("smart_understanding"):
+    # Мозги: Gemini-агент — главный; ядро понимания и прежний мозг — запасные (см. _ask_brain)
+    if feature("smart_understanding") or (CONFIG.get("engine", {}) or {}).get("enabled", False):
         reply = _ask_brain(text, source)
         if reply is not None:
             return reply

@@ -190,6 +190,21 @@ def agent_tests():
         think, _ = script(("Сделано через агента.", []))
         with mock.patch.object(gemini_agent, "_think", think), mock.patch("agent.run", lambda t, s: "прежний"):
             check("_ask_brain → агент (режим включён)", core._ask_brain("какая-то свободная просьба", "текст") == "Сделано через агента.", "")
+        # 10б) настоящий маршрут: агент — раньше ядра понимания ([engine] enabled), ядро — запасное
+        import cognition.intent_engine as ie
+        phrase = "какая-то совсем свободная просьба без навыка"
+        think, _ = script(("Агент ответил первым.", []))
+        with mock.patch.object(gemini_agent, "_think", think), mock.patch.dict(core.CONFIG, {"engine": {"enabled": True}}), \
+                mock.patch.object(ie, "handle_for_core", side_effect=AssertionError("ядро не должно идти раньше агента")), \
+                mock.patch.object(core, "feature", lambda n: True):
+            r = core.route(phrase, "ru", "текст", core.CONFIG)
+        check("route: Gemini-агент раньше ядра понимания", r == "Агент ответил первым.", r)
+        with mock.patch.object(gemini_agent, "_think", script(cloud.CloudError("429"))[0]), \
+                mock.patch.dict(core.CONFIG, {"engine": {"enabled": True}}), \
+                mock.patch.object(ie, "handle_for_core", lambda t, l, s: "ответило ядро"), \
+                mock.patch.object(core, "feature", lambda n: True):
+            r = core.route(phrase, "ru", "текст", core.CONFIG)
+        check("route: Gemini недоступен → отвечает ядро понимания", r == "ответило ядро", r)
         r = core.route("Выключи режим агента", "ru", "текст", core.CONFIG)
         check("«Выключи режим агента» → выключен", not gemini_agent.wanted("x") and "выключен" in r, r)
         with mock.patch("agent.run", lambda t, s: "прежний"):

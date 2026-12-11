@@ -129,3 +129,48 @@ def source(ctx: Ctx) -> str:
     if not found:
         return f"Не нашёл дела про «{q}»."
     return " ".join(task_layer.provenance(x) for x in found[:2])
+
+
+# ---- Jarvis 2.0, фазы 4–5: забыть по теме, убрать повторы, срок хранения --------------------------------------------
+@skill("memory.forget_about", title={"ru": "Забыть всё про тему (покажет, что именно, и спросит «да»)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:забудь|удали из памяти|сотри из памяти) (?:всё|все) (?:про|о|об|что связано с) (?P<q>.+)$"]},
+       examples={"ru": ["Забудь всё про машину"]}, priority=5)
+def forget_about(ctx: Ctx) -> str:
+    import memory_layer
+    found = memory_layer.find(ctx.group("q"))
+    if not found:
+        return f"Про «{ctx.group('q')}» в памяти ничего нет."
+    listed = "; ".join(f"«{r.text[:80]}»" for r in found[:5]) + (f" и ещё {len(found) - 5}" if len(found) > 5 else "")
+
+    def go() -> str:
+        done = sum(1 for r in found if memory_layer.forget(r.id))
+        return f"Забыл {done} из {len(found)}."
+    return core.ask_confirm(ctx, f"Нашёл {len(found)}: {listed}. Забыть это? Да или нет.", go)
+
+
+@skill("memory.dedup", title={"ru": "Убрать повторы в памяти (спросит «да»)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:убери|почисти|удали) (?:повтор\w*|дубл\w*) (?:в|из) памят\w*$"]},
+       examples={"ru": ["Убери повторы в памяти"]}, priority=5)
+def dedup(ctx: Ctx) -> str:
+    import memory_layer
+    pairs = memory_layer.duplicates()
+    if not pairs:
+        return "Повторов в памяти нет."
+    return core.ask_confirm(ctx, f"Повторов: {len(pairs)} (например «{pairs[0][1].text[:60]}»). Убрать лишние копии? Да или нет.",
+                            lambda: f"Убрал {sum(1 for _, extra in pairs if memory_layer.forget(extra.id))} повторов.")
+
+
+@skill("memory.retention", title={"ru": "Почистить старые эпизоды по сроку хранения (спросит «да»)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:почисти|очисти) старую (?:память|историю)(?: старше (?P<d>\d+) дн\w*)?$"]},
+       examples={"ru": ["Почисти старую память"]}, priority=5)
+def retention(ctx: Ctx) -> str:
+    import memory_layer
+    days = int(ctx.group("d") or core.setting("memory", "episode_days", 180))
+    ids = memory_layer.old_episodes(days)
+    if not ids:
+        return f"Эпизодов старше {days} дней нет."
+    return core.ask_confirm(ctx, f"Эпизодов старше {days} дней: {len(ids)}. Факты, правила и дела не трогаю. Удалить эпизоды? Да или нет.",
+                            lambda: f"Удалил {memory_layer.drop_episodes(ids)} старых эпизодов.")
+
+
+core._LONG_OK.update({"memory.forget_about"})

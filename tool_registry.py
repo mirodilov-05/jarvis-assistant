@@ -60,7 +60,7 @@ LOCAL_CHANGE = {
     "office.docx_write", "office.xlsx_new", "office.xlsx_row", "office.xlsx_row_check", "packs.install", "pc.optimize", "pc.optimize_undo",
     "pro.kill", "rec.delete", "setup.fix", "shield.block", "shield.unblock", "shield.vpn_switch", "study.delete",
     "study.rename", "system.shutdown", "system.sleep", "tasks.clear", "tasks.delete", "voice_id.forget",
-    "memory.fix", "memory.forget_fact", "capability.install", "capability.rollback",
+    "memory.fix", "memory.forget_fact", "memory.forget_about", "memory.dedup", "memory.retention", "capability.install", "capability.rollback",
 }
 
 # --- R3: действие наружу — уходит другим людям или в чужой сервис от имени владельца --------------------------------
@@ -72,7 +72,7 @@ EXTERNAL = {
 }
 
 # Навыки, которые спрашивают «да» не в своём теле, а в вызываемой функции другого модуля.
-CONFIRMS = {"workspace.send_draft", "capability.install"}
+CONFIRMS = {"workspace.send_draft", "capability.install", "memory.forget_fact", "memory.forget_about", "memory.dedup", "memory.retention"}
 
 FORBIDDEN: set[str] = set()   # R4 ловится по смыслу фразы (intent_engine.FORBIDDEN), а не по имени навыка
 

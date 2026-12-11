@@ -63,11 +63,11 @@ def status(ctx: Ctx) -> str:
 
 
 @skill("orchestrator.toggle", title={"ru": "Включить или выключить модель в оркестраторе"},
-       patterns={"ru": [r"^(?:джарвис )?(отключи|выключи|включи|подключи обратно) (?:модель |нейросеть )?(?P<m>.+)$"]},
+       patterns={"ru": [r"^(?:джарвис )?(отключи|выключи|включи|подключи обратно) (?:модель|нейросеть) (?P<m>.+)$"]},
        examples={"ru": ["Отключи модель DeepSeek", "Включи модель Claude"]}, priority=40)
 def toggle(ctx: Ctx):
     name = _who(ctx.group("m"))
-    if not name or not re.search(r"модел|нейросет|" + "|".join(map(re.escape, NAMES)), ctx.group("m").lower()):
+    if not name:
         return None
     off = set(orch.disabled())
     if ctx.group(1) in ("отключи", "выключи"):

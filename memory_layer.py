@@ -221,3 +221,66 @@ def summary() -> dict:
     for r in records():
         out[r.type] += 1
     return out
+
+
+# ---- Jarvis 2.0, фазы 4–5: без дублей, хранение по сроку, удаление по просьбе --------------------------------------
+def _norm(text: str) -> str:
+    return " ".join(re.findall(r"[a-zа-яё0-9]+", (text or "").lower().replace("ё", "е")))
+
+
+def duplicate_of(text: str) -> Optional[MemoryRecord]:
+    """Уже записанный факт с тем же смыслом: совпадает после нормализации или почти совпадает (≥ 0.92)."""
+    import difflib
+    want = _norm(text)
+    for f in records(("fact",)):
+        have = _norm(f.text)
+        if have == want or (min(len(have), len(want)) > 12 and difflib.SequenceMatcher(None, have, want).ratio() >= 0.92):
+            return f
+    return None
+
+
+def remember_once(text: str) -> tuple[MemoryRecord, bool]:
+    """Записать факт, если такого ещё нет. (запись, новая ли). Секреты — ValueError, как remember()."""
+    if is_secret(text):
+        raise ValueError("секрет")
+    old = duplicate_of(text)
+    return (old, False) if old else (remember(text), True)
+
+
+def duplicates() -> list[tuple[MemoryRecord, MemoryRecord]]:
+    """Пары (оставить, лишний) среди фактов: лишний — более поздний повтор."""
+    seen: dict[str, MemoryRecord] = {}
+    out = []
+    for f in records(("fact",)):
+        key = _norm(f.text)
+        if key in seen:
+            out.append((seen[key], f))
+        else:
+            seen[key] = f
+    return out
+
+
+def find(query: str, types: tuple[str, ...] = ("fact", "lesson", "procedure")) -> list[MemoryRecord]:
+    """Записи, где встречаются все значимые слова запроса (основы слов) — для «забудь всё про …»."""
+    import tool_registry
+    want = tool_registry.stems(query)
+    if not want:
+        return []
+    return [r for r in records(types) if want <= tool_registry.stems(r.text)]
+
+
+def old_episodes(days: int | None = None) -> list[int]:
+    """id эпизодов старше срока хранения ([memory] episode_days, по умолчанию 180). Ничего не удаляет."""
+    days = int(days if days is not None else core.setting("memory", "episode_days", 180))
+    edge = (core.now() - dt.timedelta(days=days)).isoformat(timespec="seconds")
+    from cognition import db
+    with db.conn(PATHS.get("cognitive")) as c:
+        return [r[0] for r in c.execute("SELECT id FROM episodes WHERE created < ?", (edge,)).fetchall()]
+
+
+def drop_episodes(ids: list[int]) -> int:
+    from cognition import db
+    if not ids:
+        return 0
+    with db._LOCK, db.conn(PATHS.get("cognitive")) as c:
+        return c.executemany("DELETE FROM episodes WHERE id = ?", [(i,) for i in ids]).rowcount

@@ -26,8 +26,8 @@ def fact_add(ctx: Ctx) -> str:
     import memory_layer
     if memory_layer.is_secret(ctx.match.group("t")):      # пароли, токены, карты, коды — не в обычную память
         return "Это похоже на пароль, ключ или код — такое я не запоминаю. Храните это в менеджере паролей."
-    memory.add_fact(ctx.match.group("t"))
-    return "Запомнил."
+    rec, new = memory_layer.remember_once(ctx.match.group("t"))
+    return "Запомнил." if new else f"Это я уже знаю: «{rec.text}» — повторно не записываю."
 
 
 @skill(

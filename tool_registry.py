@@ -49,7 +49,7 @@ READ = {
     "video.explain", "video.list", "vision.look", "voice_id.status", "weather.now", "wellbeing.status",
     "whatsapp.chat", "whatsapp.unread", "youtube.comments", "youtube.stats",
     "memory.overview", "memory.where", "memory.conflicts", "tasks.burning", "tasks.priority", "tasks.all_due",
-    "tasks.source", "workspace.overview", "capability.list", "capability.show",
+    "tasks.source", "workspace.overview", "capability.list", "capability.show", "orchestrator.status", "orchestrator.spend",
 }
 
 # --- R2: меняет или удаляет данные на ноутбуке, питание и системные настройки -------------------------------------

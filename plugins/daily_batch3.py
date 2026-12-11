@@ -40,7 +40,9 @@ FOLDERS = {"рабочий стол": _shell_folder("Desktop", HOME / "Desktop")
        patterns={"ru": [r"^(?:джарвис )?(?:открой|покажи) (?:мою |мои |мой |папку )?(загрузки|документы|фото|фотки|фотографии|картинки|изображения|музыку|видео|скриншоты|скрины)$"],
                  "en": [r"^(?:jarvis )?(?:open|show)(?: my| the)? (downloads|documents|pictures|photos|music|videos|screenshots)(?: folder)?$"]},
        examples={"ru": ["Открой загрузки", "Покажи скриншоты"], "en": ["Open the downloads folder"]}, priority=3)
-def open_folder(ctx: Ctx) -> str:
+def open_folder(ctx: Ctx):
+    if ctx.group(1) == "музыку" and "папк" not in ctx.norm:
+        return None          # «открой музыку» — включить музыку (music.play), папка — «открой папку музыка»
     name = _EN_FOLDERS.get(ctx.group(1), ctx.group(1))
     name = {"фотки": "фото", "фотографии": "фото", "скрины": "скриншоты"}.get(name, name)
     path = FOLDERS[name]

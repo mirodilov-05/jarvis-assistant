@@ -21,6 +21,7 @@ import time
 import urllib.parse
 
 import core
+import media_player
 from core import Ctx, skill
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
@@ -32,7 +33,8 @@ MOODS = {
     "грустн": "грустная музыка mix", "энергичн": "энергичная музыка mix", "lofi": "lofi hip hop mix",
     "лофи": "lofi hip hop mix", "русск": "русские хиты mix", "узбекск": "o'zbek qo'shiqlari mix",
     "приятн": "приятная спокойная музыка mix", "красив": "красивая музыка mix", "хорош": "лучшие хиты mix",
-    "романтич": "романтическая музыка mix", "расслаб": "расслабляющая музыка mix", "бодр": "бодрая музыка mix",
+    "романтич": "романтическая музыка mix", "успока": "спокойная музыка mix", "релакс": "расслабляющая музыка mix",
+    "для уборки": "энергичная музыка mix", "для дороги": "музыка в дорогу mix", "расслаб": "расслабляющая музыка mix", "бодр": "бодрая музыка mix",
 }
 _last = {"title": "", "url": ""}
 
@@ -108,7 +110,15 @@ def _yandex_play(url: str, what: str) -> None:
                 except Exception:  # noqa: BLE001
                     pass
             os.startfile(url)
+            media_player.remember("yandex")
             ok, why = _press_until_playing(url, run)
+            if not ok and why == "по запросу ничего не нашлось" and run == _play_run["id"] and "search?text=" in url:
+                # по настроению Яндекс часто показывает только плейлисты, а не треки: честно сказать и включить Мою волну
+                core.speak(f"По запросу «{what}» треков не нашлось, включаю Мою волну.", "ru")
+                os.startfile("https://music.yandex.ru/")
+                ok, why = _press_until_playing("https://music.yandex.ru/", run)
+            if ok and not _browser_sound(run):
+                ok, why = False, "плеер показывает «Пауза», но звука от браузера нет — проверьте вывод звука"
             core.log.info("Yandex Music «%s»: playing=%s (%s)", what, ok, why)
             if not ok and run == _play_run["id"]:
                 try:
@@ -127,6 +137,22 @@ def _yandex_play(url: str, what: str) -> None:
 
 
 YANDEX_TITLE = r"Яндекс Музык|Yandex Music"
+
+
+def _browser_sound(run: int, wait: float = 6.0) -> bool:
+    """Проверка по звуку, а не только по кнопке: аудио-сессия браузера издаёт звук (до wait секунд)."""
+    import pcx
+    end = time.time() + wait
+    while time.time() < end:
+        if run != _play_run["id"]:
+            return True                                  # новая команда: не наш вопрос
+        try:
+            if set(pcx.playing_apps()) & pcx.BROWSERS:
+                return True
+        except Exception:  # noqa: BLE001 — нет доступа к аудио-сессиям: не выдумываем провал
+            return True
+        time.sleep(0.5)
+    return False
 _play_run: dict = {"id": 0}
 
 
@@ -207,6 +233,7 @@ def play(query: str = "", ask: bool = False, service: str | None = None) -> str:
             break
     wave = generic or bool(WAVE_WORDS.match(low))
     service = service or core.setting("music", "service", "yandex")
+    media_player.remember(service)
     if service == "yandex":
         if wave:
             _yandex_play("https://music.yandex.ru/", "Моя волна")
@@ -268,8 +295,13 @@ def choice(ctx: Ctx):
         return None
     _await["until"] = 0.0
     if re.match(r"^(?:джарвис )?(?:нет|не надо|ничего|отмена|стоп|не нужно|ничего не надо|не включай|хватит)(?: музык\w*| ничего| спасибо)?$"
-                r"|^(?:джарвис )?(?:выключи|останови|убери) музык\w*$", ctx.norm):
-        return "Хорошо, без музыки."
+                r"|^(?:джарвис )?(?:выключи|останови|убери) музык\w*$", ctx.norm) \
+            or re.search(r"\b(?:стоп|пауз\w*|выключ\w*|останов\w*|хватит|отмен\w*|не надо|не нужно)\b", ctx.norm):
+        return "Хорошо, без музыки."              # отказ в любой форме — не поисковый запрос «стоп музыка»
+    if re.fullmatch(r"(?:на |в )?(?:ютуб\w*|youtube)", ctx.group(1).strip()):
+        return play("", service="youtube")         # «ютуб» — это где играть, а не что
+    if media_player.NEXT_RX.search(ctx.norm) or media_player.PREV_RX.search(ctx.norm):
+        return None                               # «следующую» — переключение, а не поиск
     return play(ctx.group(1))
 
 
@@ -285,7 +317,9 @@ def choice(ctx: Ctx):
        examples={"ru": ["Включи музыку", "Включи Imagine Dragons", "Включи музыку для работы", "Поставь трек Believer"]},
        priority=50)
 def play_skill(ctx: Ctx) -> str:
-    return play(ctx.group(1) or "", ask=True)
+    # «поставь музыку» — сразу играет (Моя волна / музыка по умолчанию); переспрашивать «что включить» — только
+    # если владелец сам включил это в настройках ([music] ask_what = true)
+    return play(ctx.group(1) or "", ask=bool(core.setting("music", "ask_what", False)))
 
 
 @skill(
@@ -319,6 +353,8 @@ core._LONG_OK.add("music.youtube")
        examples={"ru": ["Включи G-Eazy", "Поставь Скриптонит"]}, priority=90)
 def artist_skill(ctx: Ctx):
     q = ctx.group(1).strip()
+    if media_player.NEXT_RX.search(ctx.norm) or media_player.PREV_RX.search(ctx.norm):
+        return None                               # «включи следующую песню» — не исполнитель «следующую песню»
     # «включи свет / режим / фокус / звук …» are other commands — only names that aren't Jarvis's own words go here
     if re.match(r"(?:режим|фокус|звук|свет|переводчик|перевод|живой|диктовк|запис|таймер|будильник|компьютер|ноутбук|"
                 r"телеграм|ватсап|ютуб|дискорд|стим|браузер|капсул|характер|игру|игровой|wifi|вайфай|блютуз|"
@@ -420,3 +456,41 @@ def press_play(ctx: Ctx) -> str:
 
 
 core._LONG_OK.update({"music.press_play", "music.yandex", "music.choice", "music.pause"})
+
+
+# ---- фаза 2: текущий плеер (media_player.py) -------------------------------------------------------------------------
+def _remember_result(res: dict) -> str:
+    core.LAST_ACTION["media"] = res
+    core.LAST_ACTION["verdict"] = {"success": "verified", "failed": "failed"}.get(res["status"], "")
+    if res["status"] == "failed":
+        core.LAST_ACTION["failed"] = True
+    return res["say"]
+
+
+@skill("music.volume", title={"ru": "Громкость музыки (плеера), а не всего ноутбука"},
+       patterns={"ru": [rx.pattern for rx in media_player.VOLUME_RX]},
+       examples={"ru": ["Сделай музыку погромче", "Громче музыку", "Сделай её тише"]}, priority=2)
+def music_volume(ctx: Ctx):
+    up = media_player.volume_direction(ctx.norm)
+    if up is None:
+        return None
+    if re.search(r"\b(?:её|ее)\b", ctx.norm) and media_player.current() is None:
+        return None                               # «её» без музыки — не про плеер: пусть ответит обычная громкость
+    return _remember_result(media_player.change_volume(up))
+
+
+@skill("music.next", title={"ru": "Следующий трек в текущем плеере (с проверкой смены трека)"},
+       patterns={"ru": [media_player.NEXT_RX.pattern]},
+       examples={"ru": ["Следующий трек", "Включи следующую песню"]}, priority=2)
+def music_next(ctx: Ctx) -> str:
+    return _remember_result(media_player.skip(True))
+
+
+@skill("music.prev", title={"ru": "Предыдущий трек в текущем плеере"},
+       patterns={"ru": [media_player.PREV_RX.pattern]},
+       examples={"ru": ["Верни предыдущую", "Предыдущий трек"]}, priority=2)
+def music_prev(ctx: Ctx) -> str:
+    return _remember_result(media_player.skip(False))
+
+
+core._LONG_OK.update({"music.volume", "music.next", "music.prev"})

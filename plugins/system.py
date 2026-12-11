@@ -65,7 +65,7 @@ def mute(ctx: Ctx) -> str:
     title={"ru": "Музыка/видео: пауза, следующий, предыдущий", "uz": "Musiqa: pauza, keyingi, oldingi"},
     patterns={"ru": [r"^(пауза|продолжи|играй|воспроизведи|следующ\w+( трек| песн\w+)?|предыдущ\w+( трек| песн\w+)?|дальше)$"],
               "uz": [r"^(pauza|davom ettir|keyingi\w*( qoshiq)?|oldingi\w*( qoshiq)?|toxtat)$"]},
-    examples={"ru": ["Пауза", "Следующий трек"], "uz": ["Pauza", "Keyingi qo'shiq"]},
+    examples={"ru": ["Пауза", "Воспроизведи"], "uz": ["Pauza", "Keyingi qo'shiq"]},  # «следующий трек» — music.next (с проверкой)
     priority=10,
 )
 def media(ctx: Ctx) -> str:

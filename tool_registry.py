@@ -49,7 +49,7 @@ READ = {
     "video.explain", "video.list", "vision.look", "voice_id.status", "weather.now", "wellbeing.status",
     "whatsapp.chat", "whatsapp.unread", "youtube.comments", "youtube.stats",
     "memory.overview", "memory.where", "memory.conflicts", "tasks.burning", "tasks.priority", "tasks.all_due",
-    "tasks.source", "workspace.overview", "capability.list", "capability.show", "orchestrator.status", "orchestrator.spend",
+    "tasks.source", "workspace.overview", "capability.list", "capability.show", "orchestrator.status", "orchestrator.spend", "executive.projects", "executive.report",
 }
 
 # --- R2: меняет или удаляет данные на ноутбуке, питание и системные настройки -------------------------------------
@@ -60,7 +60,7 @@ LOCAL_CHANGE = {
     "office.docx_write", "office.xlsx_new", "office.xlsx_row", "office.xlsx_row_check", "packs.install", "pc.optimize", "pc.optimize_undo",
     "pro.kill", "rec.delete", "setup.fix", "shield.block", "shield.unblock", "shield.vpn_switch", "study.delete",
     "study.rename", "system.shutdown", "system.sleep", "tasks.clear", "tasks.delete", "voice_id.forget",
-    "memory.fix", "memory.forget_fact", "memory.forget_about", "memory.dedup", "memory.retention", "capability.install", "capability.rollback",
+    "memory.fix", "memory.forget_fact", "memory.forget_about", "memory.dedup", "memory.retention", "executive.project_add", "executive.task_add", "executive.task_done", "executive.task_block", "capability.install", "capability.rollback",
 }
 
 # --- R3: действие наружу — уходит другим людям или в чужой сервис от имени владельца --------------------------------

@@ -48,6 +48,7 @@ def main():
             {"id": "b2", "title": "Обед", "from": "11:30", "to": "12:30", "done": False}]}}),
         goal=write("goals.json", [{"id": "g1", "title": "Найти работу программистом", "per_day": None, "per_week": 3, "log": {}}]))
     ex.PATH = TMP / "projects.json"
+    ex.MESSAGE_SOURCES.clear()
     with mock.patch.object(core, "now", lambda: NOW):
         r = say("Новый проект сайт портфолио для цели найти работу")
         check("проект создан и привязан к существующей цели", "создан" in r and "Найти работу программистом" in r, r)

@@ -231,7 +231,11 @@ def report(now: dt.datetime | None = None) -> dict[str, list[str]]:
         sec["Ждут ответа"] = ["почта и мессенджеры не подключены — проверить не могу"]
     for src in MESSAGE_SOURCES:
         try:
-            for m in src()[:5]:
+            got = src()
+            if got is None:                                  # источник есть, но владелец его не подключил
+                sec["Ждут ответа"].append("почта не подключена — проверить не могу")
+                continue
+            for m in got[:5]:
                 sec["Ждут ответа"].append(f"{m.get('from', '?')}: «{m.get('subject', '')}» ({m.get('source', '')})")
         except Exception as e:  # noqa: BLE001 — сбой одного источника не роняет отчёт
             sec["Ждут ответа"].append(f"источник недоступен: {e.__class__.__name__}")

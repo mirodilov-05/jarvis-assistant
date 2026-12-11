@@ -5,7 +5,7 @@
   risk        — R0 чтение · R1 обратимое действие · R2 локальное изменение / удаление / питание ПК ·
                 R3 внешнее действие (сообщение, отправка, git push, автоответы) · R4 запрещено;
   verify      — как узнать результат: "nova" (ядро Nova проверяет мир), "answer" (ответ и есть результат),
-                "none" (проверить нечем: честный статус unknown);
+                "post" (verifiers.py: состояние до/после — окна, звук, ответ ТВ), "none" (проверить нечем: unknown);
   confirms    — навык сам спрашивает «да» перед действием (ask_confirm в коде навыка).
 
 Уровни заданы явными списками по реальным навыкам (выгрузка 08.12.2026, 396 шт.). Навык, которого нет в списках,
@@ -49,7 +49,7 @@ READ = {
     "video.explain", "video.list", "vision.look", "voice_id.status", "weather.now", "wellbeing.status",
     "whatsapp.chat", "whatsapp.unread", "youtube.comments", "youtube.stats",
     "memory.overview", "memory.where", "memory.conflicts", "tasks.burning", "tasks.priority", "tasks.all_due",
-    "tasks.source",
+    "tasks.source", "workspace.overview", "capability.list", "capability.show",
 }
 
 # --- R2: меняет или удаляет данные на ноутбуке, питание и системные настройки -------------------------------------
@@ -60,7 +60,7 @@ LOCAL_CHANGE = {
     "office.docx_write", "office.xlsx_new", "office.xlsx_row", "office.xlsx_row_check", "packs.install", "pc.optimize", "pc.optimize_undo",
     "pro.kill", "rec.delete", "setup.fix", "shield.block", "shield.unblock", "shield.vpn_switch", "study.delete",
     "study.rename", "system.shutdown", "system.sleep", "tasks.clear", "tasks.delete", "voice_id.forget",
-    "memory.fix", "memory.forget_fact",
+    "memory.fix", "memory.forget_fact", "capability.install", "capability.rollback",
 }
 
 # --- R3: действие наружу — уходит другим людям или в чужой сервис от имени владельца --------------------------------
@@ -68,7 +68,11 @@ EXTERNAL = {
     "messaging.send", "creator.send_tg", "pro.git", "app.submit", "app.dictate", "tg.dictate",
     "autoreply.mode", "autoreply.ig", "autoreply.trust", "cloud.connect", "cloud.sync",
     "study.solve",          # открытый вопрос владельцу: оценочный тест = R4; пока — только с «да» владельца
+    "workspace.send_draft", # письмо уходит только после «да» (ask_confirm внутри workspaces.send_draft)
 }
+
+# Навыки, которые спрашивают «да» не в своём теле, а в вызываемой функции другого модуля.
+CONFIRMS = {"workspace.send_draft", "capability.install"}
 
 FORBIDDEN: set[str] = set()   # R4 ловится по смыслу фразы (intent_engine.FORBIDDEN), а не по имени навыка
 
@@ -111,6 +115,9 @@ def verify_of(name: str) -> str:
         return "nova"
     if name in READ:
         return "answer"
+    import verifiers
+    if name in verifiers.VERIFIERS:
+        return "post"
     return "none"
 
 
@@ -128,7 +135,9 @@ _lock = threading.Lock()
 _CACHE: dict = {"n": -1, "ids": (), "items": {}}
 
 
-def _confirms(handler) -> bool:
+def _confirms(handler, name: str = "") -> bool:
+    if name in CONFIRMS:
+        return True
     try:
         return "ask_confirm" in inspect.getsource(handler)
     except (OSError, TypeError):
@@ -151,7 +160,7 @@ def manifests() -> dict[str, Manifest]:
             ex = list(s.examples.get("ru", []))
             risk = risk_of(s.name)
             items[s.name] = Manifest(s.name, title, s.module, ex, params, s.priority, risk, verify_of(s.name),
-                                     _confirms(s.handler), reversible=risk in (R0, R1),
+                                     _confirms(s.handler, s.name), reversible=risk in (R0, R1),
                                      words=stems(title + " " + " ".join(ex)))
         _CACHE.update(ids=ids, items=items)
         return items
@@ -215,5 +224,6 @@ def stats() -> dict:
         out[m.risk] += 1
     out["confirms"] = sum(1 for m in ms if m.confirms)
     out["verified_by_nova"] = sum(1 for m in ms if m.verify == "nova")
+    out["verified_by_post"] = sum(1 for m in ms if m.verify == "post")
     out["total"] = len(manifests())
     return out

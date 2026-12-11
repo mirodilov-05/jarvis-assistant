@@ -65,10 +65,11 @@ def from_step(reply: str, last_action: dict, asked: bool, no_skill: str = "", ve
     """Результат одного прохода core.route: ответ навыка + core.LAST_ACTION + появился ли вопрос «да / нет».
 
     verify — способ проверки из паспорта навыка (tool_registry): "answer" — навык только отвечает (время, погода,
-    список дел), его непустой ответ без признаков провала и есть результат → success."""
+    список дел), его непустой ответ без признаков провала и есть результат → success;
+    "post" — постусловие verifiers.py (окна, звук, ответ ТВ): итог приходит вердиктом в LAST_ACTION."""
     reply = reply or ""
     verdict = str(last_action.get("verdict") or "")
-    ev = {k: last_action[k] for k in ("skill", "verdict", "turn") if last_action.get(k)}
+    ev = {k: last_action[k] for k in ("skill", "verdict", "turn", "post") if last_action.get(k)}
     if asked:
         return ExecutionResult("needs_user", reply, ev, "needs_confirmation", "ответ владельца «да» или «нет»")
     if no_skill and reply == no_skill:

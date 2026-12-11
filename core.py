@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
+import verifiers as _verifiers  # Jarvis 2.0: проверка результата вне Nova (окна, звук, ТВ); из core ничего не берёт
+
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 PLUGINS_DIR = BASE / "plugins"
@@ -273,6 +275,7 @@ FEATURES = {
     "conversation":     ("Продолжать разговор без имени", "Можно отвечать, не говоря «Джарвис» снова", True),
     "chat":             ("Свободный разговор с ИИ", "Вопросы, болтовня, советы", True),
     "smart_understanding": ("Понимать свободные фразы", "ИИ переводит любую формулировку в команду", True),
+    "understanding":    ("Единый слой понимания", "Переспрашивать одним вопросом неясные команды, если ошибка что-то изменит", False),
     "ai_interpreter":   ("Gemini слушает первым", "Gemini понимает каждую голосовую фразу и даёт Джарвису точную команду", True),
     "greeting":         ("Приветствие при включении", "", True),
     "briefing":         ("Полный отчёт при включении", "Дела, почта, сообщения, YouTube, советы", True),
@@ -286,6 +289,7 @@ FEATURES = {
     "voice_lock":       ("Слушаться только моего голоса", "После «Запомни мой голос»: чужие голоса и звук из колонок не будят Джарвиса", True),
     "ducking":          ("Приглушать музыку, когда я говорю", "Музыка и видео тише, пока Джарвис слушает и отвечает", True),
     "barge_in":         ("Перебивать голосом", "Начните говорить, пока Джарвис отвечает, — он замолчит и выслушает", True),
+    "post_verify":      ("Проверять результат действий", "Окна, звук, телевизор: смотреть, сработало ли, а не верить на слово", True),
 }
 
 _F = {k: v[2] for k, v in FEATURES.items()}
@@ -941,7 +945,7 @@ def process(text: str, lang: str, source: str) -> str:
     """
     import time as _time
     t0 = _time.perf_counter()
-    LAST_ACTION.update(skill="", tools="", secs=None, turn="", verdict="")
+    LAST_ACTION.update(skill="", tools="", secs=None, turn="", verdict="", post=None)
     corrected = _note_correction(text)
     try:
         reply = styled(route(text, lang, source, CONFIG), user_lang(lang))
@@ -1310,6 +1314,43 @@ def _taker(text: str, lang: str) -> Optional[str]:
     return None
 
 
+def _understand_gate(text: str, lang: str, source: str, config: dict) -> Optional[str]:
+    """Jarvis 2.0, этап 1: единый слой понимания (understanding.py). Один вопрос — только если фраза неясна И ошибка
+    что-то изменит (R1+). None — понимание не вмешивается, маршрут идёт дальше как раньше."""
+    try:
+        import understanding
+        und = understanding.understand(text, lang, dict(understanding.gather_context(), source=source, pending=bool(PENDING)))
+        log.info("Понимание: %s", understanding.explain(und))
+    except Exception:  # noqa: BLE001 — сбой понимания = прежний путь
+        log.exception("understanding failed")
+        return None
+    if und.kind == "noise" and und.asr_reasons:              # галлюцинация Whisper / не речь — молчим
+        LAST_ACTION.update(skill="understanding.noise", tools="")
+        return ""
+    if not und.clarify:
+        return None
+    LAST_ACTION.update(skill="understanding.clarify", tools="")
+    prog = und.entity("program")
+    fixed = text.replace(prog.raw, prog.suggest) if prog and prog.suggest and prog.raw in text else ""
+    if fixed:                                                # «Открыть телеграм?» → «да» выполняет исправленную фразу
+
+        def _run_fixed() -> str:
+            _rerouting["und"] = True
+            try:
+                return route(fixed, lang, source, config)
+            finally:
+                _rerouting["und"] = False
+        PENDING.clear()
+        PENDING.update(action=_run_fixed, lang=lang, expires=now() + dt.timedelta(minutes=2))
+        FOLLOWUP.set()
+    else:                                                    # «Что именно удалить?» → ответ склеится с глаголом
+        first = normalize(text, lang).split()[:1]
+        if first and first[0] in _BARE_VERBS:
+            _FRAGMENT.update(text=first[0], at=now())
+            FOLLOWUP.set()
+    return und.clarify
+
+
 def route(text: str, lang: str, source: str, config: dict) -> str:
     text = re.sub(r"\s{2,}", " ", _POLITE.sub("", text)).strip(" ,")   # «открой, пожалуйста, телеграм» = «открой телеграм»
     text = _FOR_ME.sub(r"\1", text)
@@ -1380,6 +1421,10 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                 return route(means, lang, source, config)
             finally:
                 _rerouting["alias"] = False
+    if source == "голос" and feature("understanding") and not any(_rerouting.values()) and not PENDING:
+        asked = _understand_gate(text, lang, source, config)
+        if asked is not None:
+            return asked
     import agent
     # «да» / «нет» to a question the BRAIN asked (skills that ask, like music, wait for their own answer).
     # The answer goes straight to the brain: pasted into the request it would trigger a skill even on «нет».
@@ -1431,12 +1476,17 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                     if nova_reply is not None:
                         return nova_reply
                 ctx = Ctx(text=text, lang=user_lang(lang), source=source, config=config, match=m, norm=norm)
+                # одна точка проверки для голоса, текста и агента (агент тоже идёт через route); навыки без
+                # проверки (verifiers.VERIFIERS) получают None и ничего не платят
+                snap = _verifiers.snapshot(sk.name, text) if feature("post_verify") else None
                 try:
                     reply = sk.handler(ctx)
                 except Exception as e:  # noqa: BLE001
                     return skill_failed(sk, ctx, e)
                 if reply is not None:  # "" = handled silently (e.g. the recorder announces itself)
                     LAST_ACTION.update(skill=sk.name, tools="")
+                    if snap is not None:
+                        _verifiers.record(LAST_ACTION, _verifiers.verify(sk.name, text, reply, snap))
                     log.info("Skill %s handled: %s", sk.name, text)
                     return reply
     # Voice: a one-word fragment that no skill understood. A bare verb («включи…») is the first half of a sentence cut by a

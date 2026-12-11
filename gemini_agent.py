@@ -164,7 +164,7 @@ def _ask_owner(command: str, source: str, who) -> execution.ExecutionResult:
 def run_command(command: str, source: str) -> tuple[str, bool, bool]:
     """Одна команда через обычный маршрут Джарвиса. -> (ответ, не получилось, Джарвис ждёт «да/нет»)."""
     had_pending = bool(core.PENDING)
-    core.LAST_ACTION.update(skill="", tools="", failed=False, verdict="", turn="")
+    core.LAST_ACTION.update(skill="", tools="", failed=False, verdict="", turn="", post=None)
     INSIDE["on"] = True
     was = core._rerouting.get("interp")
     core._rerouting["interp"] = True               # шаг уже точная команда: второй раз Gemini её не толкует
@@ -274,7 +274,8 @@ def run(text: str, source: str = "голос", resume: Optional[dict] = None) ->
                 problem = str(args.get("problem") or task)
                 rec = report(task, steps, problem)
                 steps.append({"tool": "report_to_claude", "command": problem[:200], "reply": rec.get("id", ""), "ok": True})
-                results.append(f"report_to_claude → записано [{rec.get('id', '')}]")
+                results.append(f"report_to_claude → записано [{rec.get('id', '')}]" +
+                               (f" — {execution.untrusted(rec['say'], 300)}" if rec.get("say") else ""))
         if stop:
             break
         messages.append({"role": "assistant", "content": content or "Выполняю шаги."})
@@ -287,7 +288,7 @@ def run(text: str, source: str = "голос", resume: Optional[dict] = None) ->
     tried = [s for s in steps if s["tool"] == "jarvis"]
     if tried and not any(s["ok"] for s in tried) and not any(s["tool"] == "report_to_claude" for s in steps) \
             and not any(s.get("status") == "needs_user" for s in tried):
-        report(task, steps, "Gemini-агент не смог выполнить просьбу: ни один шаг не удался")
+        _bridge_report(task, steps, "Gemini-агент не смог выполнить просьбу: ни один шаг не удался")
     final = honest(final, tried)
     status = ("stopped" if STOP.is_set() else
               "needs_user" if any(s.get("status") == "needs_user" for s in tried) else "done")
@@ -413,6 +414,16 @@ def abandon() -> bool:
 
 
 def report(task: str, steps: list[dict], problem: str) -> dict:
+    """Нет навыка: сначала поиск нового способа (capability_discovery), он же пишет разработчику с номером способа."""
+    try:
+        import capability_discovery
+        return capability_discovery.agent_report(task, steps, problem)
+    except Exception:  # noqa: BLE001 — поиск способа сломан: хотя бы запись разработчику
+        log.exception("capability agent_report")
+    return _bridge_report(task, steps, problem)
+
+
+def _bridge_report(task: str, steps: list[dict], problem: str) -> dict:
     try:
         import claude_bridge
         return claude_bridge.add("agent", problem, {

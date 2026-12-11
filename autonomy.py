@@ -1,0 +1,207 @@
+"""Автономные процессы (Jarvis 2.0, фаза 13): долгая цель → план из шагов → выполнение с одобрением → отчёт и пересмотр.
+
+Процесс — список шагов-команд Джарвиса («открой отчёт», «напомни завтра в 9 позвонить Ивану»…). Правила:
+  - шаг выполняется обычным маршрутом core.route (те же навыки, те же проверки результата);
+  - риск шага берётся из паспорта навыка (tool_registry.risk_for): R0–R1 (чтение, безвредное) — сам,
+    R2–R3 (меняет файлы / уходит наружу) — только после «да» владельца, R4 — никогда;
+  - шаг, который не берёт ни один навык, — «ваш шаг»: процесс ждёт, пока владелец скажет, что сделал;
+  - провал шага останавливает процесс со статусом «нужен пересмотр» и причиной; дальше — по решению владельца;
+  - за один запуск не больше MAX_STEPS шагов; бесконечных циклов нет;
+  - всё записывается в data/workflows.json (переживает перезапуск) и в журнал процесса.
+План может составить оркестратор (orchestrator, роль architect) — тогда он показывается и сохраняется только после «да».
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import uuid
+from pathlib import Path
+from typing import Optional
+
+import core
+
+PATH: Optional[Path] = None
+_LOCK = threading.Lock()
+MAX_STEPS = 3
+SOURCE = "процесс"
+
+
+def _p() -> Path:
+    return PATH or core.DATA / "workflows.json"
+
+
+def load() -> list[dict]:
+    try:
+        d = json.loads(_p().read_text(encoding="utf-8"))
+        return d if isinstance(d, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save(wfs: list[dict]) -> None:
+    tmp = _p().with_suffix(".tmp")
+    tmp.write_text(json.dumps(wfs, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(_p())
+
+
+def _now() -> str:
+    return core.now().isoformat(timespec="minutes")
+
+
+def _key(t: str) -> str:
+    return " ".join(re.findall(r"[a-zа-яё0-9]+", (t or "").lower().replace("ё", "е")))
+
+
+def split_steps(text: str) -> list[str]:
+    parts = re.split(r"\s*(?:;|\n|\bпотом\b|\bзатем\b|\d+[.)]\s)\s*", text)
+    return [p.strip(" ,.") for p in parts if p and p.strip(" ,.")]
+
+
+def create(title: str, steps: list[str], goal: str = "") -> dict:
+    wf = {"id": uuid.uuid4().hex[:6], "title": title.strip(), "goal": goal or title.strip(), "status": "ready",
+          "created": _now(), "steps": [{"text": s, "status": "todo", "risk": "", "result": "", "at": ""} for s in steps],
+          "log": [f"{_now()} создан, шагов: {len(steps)}"]}
+    with _LOCK:
+        wfs = load()
+        wfs.append(wf)
+        save(wfs)
+    return wf
+
+
+def find(name: str) -> Optional[dict]:
+    """Процесс по названию: сначала среди незавершённых, потом среди всех."""
+    k = _key(name)
+    every = load()
+    for wfs in ([w for w in every if w["status"] not in ("done", "stopped")], every):
+        exact = [w for w in wfs if _key(w["title"]) == k]
+        if exact:
+            return exact[-1]
+        part = [w for w in wfs if k and (k in _key(w["title"]) or _key(w["title"]) in k)]
+        if len(part) == 1:
+            return part[0]
+    return None
+
+
+def _put(wf: dict) -> None:
+    with _LOCK:
+        wfs = [w for w in load() if w["id"] != wf["id"]] + [wf]
+        save(wfs)
+
+
+def classify(step: str) -> tuple[str, str]:
+    """(риск, навык). Навыка нет → ('manual', '')."""
+    import tool_registry
+    real = [m for m in tool_registry.candidates(step) if m.name not in core.PASS_ON_SKILLS
+            and not m.name.startswith(("llm.", "brain.", "nova."))]
+    if not real:
+        return "manual", ""
+    worst = max(real, key=lambda m: tool_registry.RISKS.index(m.risk))
+    return worst.risk, worst.name
+
+
+def _run(step: dict) -> bool:
+    core.LAST_ACTION.update(skill="", failed=False, verdict=None)
+    reply = core.route(step["text"], "ru", SOURCE, core.CONFIG)
+    failed = bool(core.LAST_ACTION.get("failed")) or not reply
+    v = core.LAST_ACTION.get("verdict")
+    status = getattr(v, "status", None) or (v.get("status") if isinstance(v, dict) else None)
+    if status in ("failed", "needs_user"):
+        failed = True
+    step.update(result=(reply or "нет ответа")[:200], at=_now(), status="failed" if failed else "done")
+    return not failed
+
+
+def tick(wf: dict, approved: bool = False, budget: int = MAX_STEPS) -> str:
+    """Выполнить следующие шаги. Возвращает отчёт; если нужен ответ владельца — вопрос (и PENDING через caller)."""
+    if wf["status"] in ("done", "stopped"):
+        return f"Процесс «{wf['title']}» уже {'завершён' if wf['status'] == 'done' else 'остановлен'}."
+    done_now = []
+    for step in wf["steps"]:
+        if step["status"] in ("done", "skipped"):
+            continue
+        if step["status"] == "failed":
+            wf["status"] = "review"
+            break
+        if budget <= 0:
+            break
+        risk, skill_name = classify(step["text"])
+        step["risk"] = risk
+        if risk == "manual":
+            wf["status"] = "waiting_user"
+            step["status"] = "waiting"
+            break
+        if risk == "R4":
+            step.update(status="failed", result="запрещённое действие — не выполняю")
+            wf["status"] = "review"
+            break
+        if risk in ("R2", "R3") and not approved:
+            wf["status"] = "waiting_approval"
+            step["status"] = "waiting"
+            break
+        approved = False                       # «да» относится только к одному шагу
+        ok = _run(step)
+        budget -= 1
+        done_now.append(step["text"])
+        wf["log"].append(f"{_now()} {'✓' if ok else '✗'} {step['text']} → {step['result'][:80]}")
+        if not ok:
+            wf["status"] = "review"
+            break
+    else:
+        wf["status"] = "done"
+    if wf["status"] not in ("done", "review", "waiting_user", "waiting_approval"):
+        wf["status"] = "running"
+    _put(wf)
+    return report(wf, done_now)
+
+
+def waiting_step(wf: dict) -> Optional[dict]:
+    return next((s for s in wf["steps"] if s["status"] in ("waiting", "failed")), None)
+
+
+def report(wf: dict, done_now: list[str] | None = None) -> str:
+    total = len(wf["steps"])
+    done = sum(1 for s in wf["steps"] if s["status"] in ("done", "skipped"))
+    head = f"Процесс «{wf['title']}»: {done} из {total}."
+    if done_now:
+        head += " Сейчас сделал: " + "; ".join(done_now) + "."
+    st = waiting_step(wf)
+    if wf["status"] == "done":
+        return head + " Всё выполнено."
+    if wf["status"] == "waiting_approval" and st:
+        return head + f" Следующий шаг «{st['text']}» меняет что-то ({st['risk']}) — выполнить? Да или нет."
+    if wf["status"] == "waiting_user" and st:
+        return head + f" Шаг «{st['text']}» я сам сделать не могу — скажите «в процессе {wf['title']} шаг сделан», когда сделаете."
+    if wf["status"] == "review" and st:
+        return head + f" Шаг «{st['text']}» не получился: {st['result']}. Нужен пересмотр: «пропусти шаг в процессе {wf['title']}» или «останови процесс {wf['title']}»."
+    return head + " Продолжу по команде «продолжи процесс»."
+
+
+def mark_waiting(wf: dict, status: str) -> Optional[str]:
+    st = waiting_step(wf)
+    if not st:
+        return None
+    st.update(status=status, at=_now(), result=st["result"] or ("сделал владелец" if status == "done" else "пропущен"))
+    wf["log"].append(f"{_now()} {status}: {st['text']}")
+    wf["status"] = "running"
+    _put(wf)
+    return st["text"]
+
+
+def stop(wf: dict) -> None:
+    wf["status"] = "stopped"
+    wf["log"].append(f"{_now()} остановлен владельцем")
+    _put(wf)
+
+
+def plan(goal: str) -> list[str]:
+    """Шаги от оркестратора (роль architect). Нет провайдеров — пустой список, без выдумки."""
+    import orchestrator
+    b = orchestrator.Budget(seconds=60, tokens=6000, dollars=0.05, rounds=0)
+    r = orchestrator.ask("architect", f"Цель владельца: {goal}\nСоставь 3–7 шагов. Каждый шаг — короткая команда голосовому "
+                         "помощнику Джарвису на русском (открыть, найти, напомнить, записать дело, создать заметку, проект, "
+                         "задачу проекта). Ответ — только нумерованный список.", b, f"p{uuid.uuid4().hex[:6]}", max_tokens=600)
+    if not r:
+        return []
+    steps = [re.sub(r"^\s*\d+[.)]\s*", "", ln).strip(" -•*") for ln in r.text.splitlines() if re.match(r"^\s*\d+[.)]", ln)]
+    return [s for s in steps if 3 < len(s) < 160][:7]

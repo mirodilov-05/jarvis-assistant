@@ -1,0 +1,105 @@
+"""Голос к autonomy.py (фаза 13): долгие процессы с планом, одобрением рискованных шагов и отчётом.
+
+«Новый процесс переезд: напомни завтра в 9 позвонить в банк; добавь дело собрать документы; запиши заметку адрес»,
+«Спланируй процесс подготовка к собеседованию» (план от оркестратора, сохраняется после «да»),
+«Запусти процесс переезд» / «Продолжи процесс переезд», «В процессе переезд шаг сделан», «Пропусти шаг в процессе переезд»,
+«Останови процесс переезд», «Статус процессов».
+"""
+import autonomy as au
+import core
+from core import Ctx, skill
+
+
+def _go(ctx: Ctx, wf: dict, approved: bool = False) -> str:
+    text = au.tick(wf, approved=approved)
+    wf = next((w for w in au.load() if w["id"] == wf["id"]), wf)
+    if wf["status"] == "waiting_approval":
+        return core.ask_confirm(ctx, text, lambda: _go(ctx, wf, approved=True))
+    return text
+
+
+def _wf(ctx: Ctx):
+    wf = au.find(ctx.group("n"))
+    return wf, (None if wf else f"Процесса «{ctx.group('n')}» нет. Скажите «статус процессов».")
+
+
+@skill("autonomy.create", title={"ru": "Новый процесс из шагов"},
+       patterns={"ru": [r"^(?:джарвис )?(?:новый|создай) процесс (?P<n>[^:]+?)[:,] (?P<s>.+)$"]},
+       examples={"ru": ["Новый процесс переезд: добавь дело собрать документы; запиши заметку новый адрес"]}, priority=3)
+def create(ctx: Ctx) -> str:
+    steps = au.split_steps(ctx.text.split(":", 1)[1] if ":" in ctx.text else ctx.group("s"))
+    if not steps:
+        return "Не понял шаги. Перечислите их через точку с запятой."
+    wf = au.create(ctx.group("n"), steps)
+    return f"Процесс «{wf['title']}»: {len(steps)} шагов. Запустить — «запусти процесс {wf['title']}»."
+
+
+@skill("autonomy.plan", title={"ru": "Спланировать процесс с помощью ИИ (сохранит после «да»)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:спланируй|составь план) процесс\w* (?P<n>.+)$"]},
+       examples={"ru": ["Спланируй процесс подготовка к собеседованию"]}, priority=3)
+def plan(ctx: Ctx) -> str:
+    steps = au.plan(ctx.group("n"))
+    if not steps:
+        return "Составить план не смог: ни одна ИИ-модель не ответила. Можно задать шаги самому: «новый процесс …: шаг; шаг»."
+    listed = "; ".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+    return core.ask_confirm(ctx, f"План: {listed}. Сохранить процесс? Да или нет.",
+                            lambda: f"Сохранил процесс «{au.create(ctx.group('n'), steps)['title']}». Запустить — «запусти процесс …».")
+
+
+@skill("autonomy.run", title={"ru": "Запустить или продолжить процесс"},
+       patterns={"ru": [r"^(?:джарвис )?(?:запусти|продолжи|возобнови) процесс (?P<n>.+)$"]},
+       examples={"ru": ["Запусти процесс переезд"]}, priority=3)
+def run(ctx: Ctx) -> str:
+    wf, err = _wf(ctx)
+    return err or _go(ctx, wf)
+
+
+@skill("autonomy.done_step", title={"ru": "Отметить, что шаг процесса сделан владельцем"},
+       patterns={"ru": [r"^(?:джарвис )?в процессе (?P<n>.+?) шаг (?:сделан|выполнен|готов)$"]},
+       examples={"ru": ["В процессе переезд шаг сделан"]}, priority=3)
+def done_step(ctx: Ctx) -> str:
+    wf, err = _wf(ctx)
+    if err:
+        return err
+    st = au.mark_waiting(wf, "done")
+    return (f"Отметил «{st}». " + _go(ctx, wf)) if st else "Ожидающего шага нет."
+
+
+@skill("autonomy.skip_step", title={"ru": "Пропустить шаг процесса"},
+       patterns={"ru": [r"^(?:джарвис )?пропусти шаг в процессе (?P<n>.+)$"]},
+       examples={"ru": ["Пропусти шаг в процессе переезд"]}, priority=3)
+def skip_step(ctx: Ctx) -> str:
+    wf, err = _wf(ctx)
+    if err:
+        return err
+    st = au.mark_waiting(wf, "skipped")
+    return (f"Пропустил «{st}». " + _go(ctx, wf)) if st else "Пропускать нечего."
+
+
+@skill("autonomy.stop", title={"ru": "Остановить процесс"},
+       patterns={"ru": [r"^(?:джарвис )?(?:останови|отмени|прекрати) процесс (?P<n>.+)$"]},
+       examples={"ru": ["Останови процесс переезд"]}, priority=3)
+def stop(ctx: Ctx) -> str:
+    wf, err = _wf(ctx)
+    if err:
+        return err
+    au.stop(wf)
+    return f"Процесс «{wf['title']}» остановлен. Сделанное не откатываю."
+
+
+@skill("autonomy.status", title={"ru": "Статус процессов"},
+       patterns={"ru": [r"^(?:джарвис )?(?:статус|мои|какие) процесс\w*\??$"]},
+       examples={"ru": ["Статус процессов"]}, priority=3)
+def status(ctx: Ctx) -> str:
+    wfs = [w for w in au.load() if w["status"] != "stopped"]
+    if not wfs:
+        return "Процессов нет."
+    names = {"ready": "готов к запуску", "running": "идёт", "waiting_approval": "ждёт вашего «да»",
+             "waiting_user": "ждёт вашего шага", "review": "нужен пересмотр", "done": "завершён"}
+    return "Процессы: " + "; ".join(
+        f"«{w['title']}» — {names.get(w['status'], w['status'])}, "
+        f"{sum(1 for s in w['steps'] if s['status'] in ('done', 'skipped'))}/{len(w['steps'])}" for w in wfs) + "."
+
+
+core._LONG_OK.update({"autonomy.create", "autonomy.plan", "autonomy.run", "autonomy.done_step", "autonomy.skip_step",
+                      "autonomy.stop"})

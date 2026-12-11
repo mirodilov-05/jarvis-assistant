@@ -49,7 +49,11 @@ def _window() -> tuple[str, tuple[int, int, int, int]]:
 
 
 def capture() -> tuple[str, np.ndarray]:
-    """(window title, RGB uint8 image) of the active window."""
+    """(window title, RGB uint8 image) of the active window. Окно под запретом приватности не снимается: пустой кадр."""
+    import screen_privacy
+    ok, _why = screen_privacy.check(*screen_privacy.foreground())
+    if not ok:
+        return "скрыто настройками приватности", np.zeros((150, 200, 3), dtype=np.uint8)
     title, img, _rect = capture_ex()
     return title, img
 
@@ -111,6 +115,14 @@ def look(question: str) -> str:
     """Take a screenshot of the active window and answer the question about it."""
     import sys
     llm = sys.modules.get("jarvis_plugin_llm")
+    import screen_privacy
+    fg_title, fg_exe = screen_privacy.foreground()
+    ok, why = screen_privacy.check(fg_title, fg_exe)
+    if not ok:
+        screen_privacy.log(fg_title, fg_exe, question, "никуда", False)
+        return f"Не смотрю: {why}."
+    cloud_ok = screen_privacy.settings()["cloud"]
+    screen_privacy.log(fg_title, fg_exe, question, "облако" if cloud_ok else "локально", True)
     title, img = capture()
     if _is_blank(img):
         return "Экран для меня чёрный: так бывает с играми на весь экран. Сверните игру или переключите её в оконный режим."
@@ -123,6 +135,12 @@ def look(question: str) -> str:
     log.info("Vision: %r on «%s» %dx%d -> %dx%d", q, title, img.shape[1], img.shape[0], small.shape[1], small.shape[0])
     try:
         import cloud
+        if not cloud_ok:                                     # только локальная модель на этом ПК
+            try:
+                reply = _ask_local(system, q, data)
+            except Exception:  # noqa: BLE001
+                return "Отправлять экран в облако запрещено настройками, а локальная модель зрения не ответила."
+            return (llm._clean(reply) if llm else reply) or "Не разобрал, что на экране."
         if cloud.setting("enabled", True) and cloud.has("gemini"):
             try:
                 return (llm._clean(cloud.look(system, q, data)) if llm else cloud.look(system, q, data)) or "Не разобрал, что на экране."

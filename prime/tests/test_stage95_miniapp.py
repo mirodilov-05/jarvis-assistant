@@ -96,7 +96,8 @@ def t_server(ma):
     app = ma.make_app()
     paths = sorted({(r.method, r.resource.canonical) for r in app.router.routes()})
     check("свой сервер — только адреса мини-приложения", {p for _m, p in paths} == {"/", "/app.js", "/app.css", "/sphere.js", "/api/home",
-                                                                                   "/api/command", "/api/task", "/api/approval"}, str(paths))
+                                                                                   "/api/command", "/api/task", "/api/approval",
+                                                                                   "/api/screen", "/api/pc", "/api/quick"}, str(paths))
     src = (ROOT / "plugins/tg_miniapp.py").read_text(encoding="utf-8")
     check("свой сервер слушает только 127.0.0.1, туннель ведёт только на него", 'web.TCPSite(runner, "127.0.0.1", PORT)' in src
           and '"--url", f"http://127.0.0.1:{PORT}"' in src and "50778" not in src)

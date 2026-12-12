@@ -140,6 +140,106 @@ def approval(n: int, action: str) -> tuple[bool, str]:
 
 
 # ---------------------------------------------------------------------------
+# «Ноутбук»: экран, состояние и быстрые команды (как сидеть за ноутбуком, только с телефона)
+# ---------------------------------------------------------------------------
+
+SCREEN_SIDE = 1000           # картинка экрана для телефона: ~1000 px по длинной стороне
+# Кнопки — обычные команды Джарвиса (те же навыки, что и голосом). confirm — спросить перед выполнением.
+QUICK: list[dict] = [
+    {"group": "Звук", "items": [
+        {"t": "Громче", "cmd": "сделай громче", "i": "🔊"}, {"t": "Тише", "cmd": "сделай тише", "i": "🔉"},
+        {"t": "Без звука", "cmd": "выключи звук", "i": "🔇"}, {"t": "Громкость 30", "cmd": "громкость 30", "i": "🎚"}]},
+    {"group": "Музыка и видео", "items": [
+        {"t": "Пауза / играть", "cmd": "пауза", "i": "⏯"}, {"t": "Следующий", "cmd": "следующий трек", "i": "⏭"}]},
+    {"group": "Окна", "items": [
+        {"t": "Свернуть всё", "cmd": "сверни все окна", "i": "🗕"}, {"t": "Закрыть окно", "cmd": "закрой окно", "i": "✖", "confirm": True},
+        {"t": "Что на экране?", "cmd": "что на экране", "i": "👁"}, {"t": "Скриншот в папку", "cmd": "сделай скриншот", "i": "📸"}]},
+    {"group": "Открыть", "items": [
+        {"t": "YouTube", "cmd": "открой ютуб", "i": "▶"}, {"t": "Telegram", "cmd": "открой телеграм", "i": "✈"},
+        {"t": "Браузер", "cmd": "открой браузер", "i": "🌐"}]},
+    {"group": "Компьютер", "items": [
+        {"t": "Заблокировать", "cmd": "заблокируй компьютер", "i": "🔒", "confirm": True},
+        {"t": "Заряд", "cmd": "сколько заряда", "i": "🔋"},
+        {"t": "Джарвис, спи", "cmd": "спи", "i": "🌙"}, {"t": "Джарвис, проснись", "cmd": "просыпайся", "i": "☀"},
+        {"t": "Перезагрузить", "cmd": "перезагрузи компьютер", "i": "🔄", "confirm": True},
+        {"t": "Выключить", "cmd": "выключи компьютер", "i": "⏻", "confirm": True},
+        {"t": "Отменить выключение", "cmd": "отмени выключение", "i": "↩"}]},
+]
+
+
+def quick() -> dict:
+    """Кнопки + ваши частые фразы из истории (их Джарвис уже выполнял)."""
+    frequent: list[str] = []
+    ui = sys.modules.get("jarvis_plugin_ui_v2")
+    try:
+        if ui:
+            frequent = list(ui.stats(core.read_history(3000)).get("frequent") or [])
+    except Exception:  # noqa: BLE001
+        core.log.exception("miniapp frequent")
+    return {"groups": QUICK, "frequent": frequent[:6]}
+
+
+def _grab_screen() -> tuple[int, int, bytes]:
+    """Весь основной экран, BGRA-байты (тот же способ, что у vision)."""
+    import ctypes
+    import vision
+    user32, gdi32 = vision.user32, vision.gdi32
+    old = user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    try:
+        w, h = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        src = user32.GetDC(0)
+        mem = gdi32.CreateCompatibleDC(src)
+        bmp = gdi32.CreateCompatibleBitmap(src, w, h)
+        gdi32.SelectObject(mem, bmp)
+        gdi32.BitBlt(mem, 0, 0, w, h, src, 0, 0, 0x00CC0020 | 0x40000000)
+        bih = vision._BIH(biSize=ctypes.sizeof(vision._BIH), biWidth=w, biHeight=-h, biPlanes=1, biBitCount=32)
+        buf = ctypes.create_string_buffer(w * h * 4)
+        gdi32.GetDIBits(mem, bmp, 0, h, buf, ctypes.byref(bih), 0)
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(0, src)
+    finally:
+        user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(old) if old else ctypes.c_void_p(-1))
+    return w, h, buf.raw
+
+
+def screen() -> tuple[bytes | None, str]:
+    """(PNG экрана, почему не показан). Окна под запретом приватности («пароль», банк…) не показываются."""
+    import screen_privacy
+    ok, why = screen_privacy.check(*screen_privacy.foreground())
+    if not ok:
+        return None, why
+    import numpy as np
+    import vision
+    w, h, raw = _grab_screen()
+    img = np.frombuffer(raw, dtype=np.uint8).reshape(h, w, 4)[:, :, 2::-1]
+    return vision.png(vision.shrink(img, SCREEN_SIDE)), ""
+
+
+def pc() -> dict:
+    """Короткое состояние ноутбука для шапки «Ноутбук»."""
+    out: dict = {"window": "", "battery": None, "plugged": None, "cpu": None, "ram": None,
+                 "game": bool(core.CONFIG.get("_game_mode")), "asleep": bool(core.CONFIG.get("_asleep"))}
+    try:
+        import psutil
+        b = psutil.sensors_battery()
+        if b:
+            out["battery"], out["plugged"] = int(b.percent), bool(b.power_plugged)
+        out["cpu"] = round(psutil.cpu_percent(interval=0.2))
+        out["ram"] = round(psutil.virtual_memory().percent)
+    except Exception:  # noqa: BLE001
+        core.log.exception("miniapp pc state")
+    try:
+        import screen_privacy
+        title, exe = screen_privacy.foreground()
+        ok, _why = screen_privacy.check(title, exe)
+        out["window"] = (title or exe or "")[:80] if ok else "скрыто настройками приватности"
+    except Exception:  # noqa: BLE001
+        pass
+    return out
+
+
+# ---------------------------------------------------------------------------
 # The Mini App's own server
 # ---------------------------------------------------------------------------
 
@@ -196,6 +296,18 @@ def make_app():
         core.emit({"type": "j3"})
         return web.json_response({"ok": ok, "message": text})
 
+    async def j_screen(_r):
+        png, why = await asyncio.to_thread(screen)
+        if png is None:
+            return web.json_response({"ok": False, "message": why}, status=409)
+        return web.Response(body=png, content_type="image/png", headers={"Cache-Control": "no-store"})
+
+    async def j_pc(_r):
+        return web.json_response(await asyncio.to_thread(pc))
+
+    async def j_quick(_r):
+        return web.json_response(await asyncio.to_thread(quick))
+
     app = web.Application(middlewares=[auth], client_max_size=64 * 1024)
     app.router.add_get("/", _file(WEB / "index.html", "text/html; charset=utf-8"))
     app.router.add_get("/app.js", _file(WEB / "app.js", "text/javascript; charset=utf-8"))
@@ -205,6 +317,9 @@ def make_app():
     app.router.add_post("/api/command", j_command)
     app.router.add_post("/api/task", j_task)
     app.router.add_post("/api/approval", j_approval)
+    app.router.add_get("/api/screen", j_screen)
+    app.router.add_get("/api/pc", j_pc)
+    app.router.add_get("/api/quick", j_quick)
     return app
 
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Джарвис</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="app.css?v=1" />
+<link rel="stylesheet" href="app.css?v=2" />
 </head>
 <body>
 <header class="hero">
@@ -17,12 +17,33 @@
   </div>
 </header>
 
+<nav class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="main" class="on" aria-selected="true">Главная</button>
+  <button type="button" role="tab" data-tab="pc" aria-selected="false">💻 Ноутбук</button>
+</nav>
+
 <main id="main">
-  <section class="card" id="reply-card" hidden><div class="reply" id="reply"></div></section>
+  <section class="card reply-card" hidden><div class="reply"></div></section>
   <section class="card"><h2>Требует внимания <span class="n" id="att-n"></span></h2><ul class="list" id="att"></ul></section>
   <section class="card" id="appr-card" hidden><h2>Ждут вашего решения <span class="n" id="appr-n"></span></h2><ul class="list" id="appr"></ul></section>
   <section class="card"><h2>Сегодня</h2><ul class="list" id="today"></ul></section>
   <section class="card"><h2>Ваши задачи <span class="n" id="tasks-n"></span></h2><ul class="list" id="tasks"></ul></section>
+</main>
+
+<main id="pc" hidden>
+  <section class="card reply-card" hidden><div class="reply"></div></section>
+  <section class="card">
+    <h2>Экран ноутбука</h2>
+    <div class="pcstate" id="pcstate">загружаю…</div>
+    <div class="screen" id="screen"><img id="shot" alt="Экран ноутбука" /><div class="shot-msg" id="shot-msg">Нажмите «Обновить»</div></div>
+    <div class="row">
+      <button class="btn" type="button" id="shot-refresh">Обновить</button>
+      <label class="live"><input type="checkbox" id="shot-live" /> Живой экран</label>
+      <span class="s" id="shot-at"></span>
+    </div>
+  </section>
+  <section class="card" id="freq-card" hidden><h2>Вы часто говорите</h2><div class="chips" id="freq"></div></section>
+  <div id="quick"></div>
 </main>
 
 <form class="cmd" id="cmd" autocomplete="off">
@@ -31,6 +52,6 @@
 </form>
 
 <script src="sphere.js?v=8"></script>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

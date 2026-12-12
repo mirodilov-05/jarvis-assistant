@@ -78,13 +78,79 @@
     inp.value = ""; $("#send").disabled = true; state("thinking", "думаю…");
     try {
       const r = await api("/api/command", { text });
-      $("#reply-card").hidden = false; $("#reply").textContent = r.reply;
+      showReply(r.reply); if (tab === "pc") setTimeout(refreshPc, 1200);
       if (window.JVSphere) JVSphere.flash("done");
       haptic("success"); state("idle", "готово"); load();
     } catch (err) { if (window.JVSphere) JVSphere.flash("error"); haptic("error"); state("error", err.message); }
     finally { $("#send").disabled = false; }
   });
 
+  // ---------- «Ноутбук»: экран, состояние, кнопки ----------
+  let tab = "main", shotBusy = false, shotUrl = "", quickLoaded = false;
+  function showReply(text) {
+    const card = document.querySelector(`#${tab} .reply-card`);
+    card.hidden = false; card.querySelector(".reply").textContent = text;
+  }
+  async function refreshShot() {
+    if (shotBusy) return;
+    shotBusy = true;
+    try {
+      const r = await fetch("/api/screen", { headers: { "X-Init-Data": tg ? tg.initData : "" } });
+      if (!r.ok) { let m = `Ошибка ${r.status}`; try { m = (await r.json()).message || m; } catch { /* не JSON */ } throw new Error(m); }
+      const url = URL.createObjectURL(await r.blob());
+      $("#shot").src = url; if (shotUrl) URL.revokeObjectURL(shotUrl); shotUrl = url;
+      $("#screen").classList.add("has"); $("#shot-msg").textContent = "";
+      $("#shot-at").textContent = new Date().toLocaleTimeString("ru-RU");
+    } catch (e) { $("#screen").classList.remove("has"); $("#shot-msg").textContent = e.message; }
+    finally { shotBusy = false; }
+  }
+  async function refreshState() {
+    try {
+      const p = await api("/api/pc"), bits = [];
+      if (p.battery != null) bits.push(`🔋 ${p.battery}%${p.plugged ? " ⚡" : ""}`);
+      if (p.cpu != null) bits.push(`ЦП ${p.cpu}%`);
+      if (p.ram != null) bits.push(`память ${p.ram}%`);
+      if (p.game) bits.push("🎮 игра");
+      if (p.asleep) bits.push("🌙 Джарвис спит");
+      $("#pcstate").innerHTML = `${esc(bits.join(" · "))}${p.window ? `<div class="s">Впереди: ${esc(p.window)}</div>` : ""}`;
+    } catch (e) { $("#pcstate").textContent = e.message; }
+  }
+  function refreshPc() { refreshShot(); refreshState(); }
+  async function loadQuick() {
+    try {
+      const q = await api("/api/quick");
+      $("#quick").innerHTML = q.groups.map((g) => `<section class="card"><h2>${esc(g.group)}</h2><div class="grid">${g.items.map((i) =>
+        `<button class="qb" type="button" data-cmd="${esc(i.cmd)}"${i.confirm ? ` data-confirm="1"` : ""}><span class="qi">${esc(i.i)}</span><span>${esc(i.t)}</span></button>`).join("")}</div></section>`).join("");
+      $("#freq-card").hidden = !q.frequent.length;
+      $("#freq").innerHTML = q.frequent.map((t) => `<button class="chip" type="button" data-cmd="${esc(t)}">${esc(t)}</button>`).join("");
+      quickLoaded = true;
+    } catch (e) { $("#quick").innerHTML = `<section class="card"><span class="empty">${esc(e.message)}</span></section>`; }
+  }
+  function openTab(name) {
+    tab = name;
+    document.querySelectorAll(".tabs button").forEach((b) => { const on = b.dataset.tab === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
+    $("#main").hidden = name !== "main"; $("#pc").hidden = name !== "pc";
+    if (name === "pc") { refreshPc(); if (!quickLoaded) loadQuick(); }
+  }
+  document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) openTab(b.dataset.tab); });
+  $("#shot-refresh").addEventListener("click", refreshPc);
+  $("#screen").addEventListener("click", () => { if ($("#screen").classList.contains("has")) $("#screen").classList.toggle("full"); });
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-cmd]");
+    if (!b) return;
+    const cmd = b.dataset.cmd;
+    if (b.dataset.confirm && !(await confirmBox(`Выполнить на ноутбуке: «${cmd}»?`))) return;
+    b.disabled = true; state("thinking", "выполняю…");
+    try {
+      const r = await api("/api/command", { text: cmd });
+      showReply(r.reply); haptic("success"); state("idle", "готово");
+      setTimeout(refreshPc, 1200);
+    } catch (err) { haptic("error"); state("error", err.message); showReply(err.message); }
+    finally { b.disabled = false; }
+  });
+
   load();
   setInterval(() => { if (!document.hidden) load(); }, 60000);
+  setInterval(() => { if (tab === "pc" && !document.hidden && $("#shot-live").checked) refreshShot(); }, 3000);
+  setInterval(() => { if (tab === "pc" && !document.hidden) refreshState(); }, 15000);
 })();

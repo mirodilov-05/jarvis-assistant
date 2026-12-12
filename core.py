@@ -1372,6 +1372,29 @@ def _understand_gate(text: str, lang: str, source: str, config: dict) -> Optiona
     return und.clarify
 
 
+_OPEN_STEP = re.compile(r"^(?:джарвис\s+)?(?:открой|запусти|включи|зайди в|перейди в)\s+(.+)$", re.I)
+_TYPE_AFTER_OPEN = re.compile(r"^(?:джарвис\s+)?(напиши|введи|впиши|набери|вбей)\s+(?!здесь|тут|в )", re.I)
+_TO_PERSON = re.compile(r"^\S+\s+[^«\"\s]+\s+(?:что|:)|\s(?:в|во) (?:телеграм\w*|ватсап\w*|whatsapp)", re.I)
+
+
+def _wait_front(name: str, limit: float = 8.0) -> None:
+    """Перед вводом в только что открытую программу: дождаться, пока её окно встанет спереди (до 8 с)."""
+    try:
+        import time as _t
+        import appctl
+        words = [w for w in re.findall(r"\w{3,}", name.lower())]
+        end = _t.time() + limit
+        while _t.time() < end:
+            hwnd = appctl.target_window()
+            title = appctl.snapshot(hwnd).title.lower() if hwnd else ""
+            if title and (not words or any(w[:4] in title for w in words) or "claude" in title and "клод" in name.lower()):
+                _t.sleep(1.0)                           # окно есть, страница дорисовывает поле
+                return
+            _t.sleep(0.5)
+    except Exception:  # noqa: BLE001
+        log.exception("wait for the opened window")
+
+
 def route(text: str, lang: str, source: str, config: dict) -> str:
     text = re.sub(r"\s{2,}", " ", _POLITE.sub("", text)).strip(" ,")   # «открой, пожалуйста, телеграм» = «открой телеграм»
     text = _FOR_ME.sub(r"\1", text)
@@ -1465,11 +1488,17 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
         try:
             replies = []
             tv_ctx = False
+            opened = ""
             for p in parts[:5]:
                 if tv_ctx and not re.search(r"(?<!\w)(?:телев[ие]?з\w*|телеиз\w*|телик\w*|телек\w*|тв)(?!\w)", p) \
                         and re.search(r"музык|песн|трек|клип|видео|ролик|ютуб|youtube", p):
                     p = p + " на телевизоре"          # «…и поставь музыку» after «…в телевизоре» means the TV
+                if opened and _TYPE_AFTER_OPEN.match(p) and not _TO_PERSON.search(p):
+                    p = _TYPE_AFTER_OPEN.sub(r"\1 здесь ", p, count=1)   # «открой Claude и напиши X» — X в Claude, не в Telegram
+                    _wait_front(opened)
                 replies.append(route(p, lang, source, config))
+                o = _OPEN_STEP.match(p)
+                opened = o.group(1) if o else ""
                 if re.search(r"(?<!\w)(?:телев[ие]?з\w*|телеиз\w*|телик\w*|телек\w*|тв)(?!\w)", p):
                     tv_ctx = True
         finally:

@@ -379,10 +379,36 @@ def open_target(ctx: Ctx, target: str) -> str:
             os.startfile(WEB_FALLBACK[t])
             return ctx.t(f"Приложение не установлено, открываю {t} в браузере.", f"{t} brauzerda ochilmoqda.",
                          f"The app is not installed, opening {t} in the browser.", f"アプリは未インストールなので、{t}をブラウザで開きます。")
+    near = near_known(target)
+    if near:                 # «github town» / «github desktop» (не установлен) → сайт GitHub, а не «не нашёл»
+        name, url = near
+        os.startfile(url)
+        return ctx.t(f"Программы «{target}» нет, открываю {name}.", f"{name} ochilmoqda.",
+                     f"No app \"{target}\", opening {name}.", f"{name}を開きます。")
     return ctx.t(f"Не нашёл программу «{target}». Скажите название, как в меню Пуск.",
                  f"«{target}» dasturini topmadim. Pusk menyusidagi nomini ayting.",
                  f"I couldn't find the app \"{target}\". Say its name as it appears in the Start menu.",
                  f"「{target}」というアプリが見つかりません。スタートメニューの名前を言ってください。")
+
+
+NOISE_WORDS = {"desktop", "десктоп", "app", "апп", "приложение", "программу", "программа", "town", "таун", "сайт", "ну", "мне"}
+
+
+def near_known(target: str):
+    """Название, которое распознавание или ИИ чуть исказили, → известный сайт или веб-версия: (имя, адрес) или None.
+    Сначала отдельные слова («github town» → github), потом похожее написание («гитхап» → github)."""
+    known = {**WEB_FALLBACK, **SITES}
+    words = [w for w in re.findall(r"[\w.+-]+", target.lower()) if w not in NOISE_WORDS]
+    for w in words:
+        if w in known:
+            return w, known[w]
+    for w in [" ".join(words)] + words:
+        if len(w) < 4:
+            continue
+        close = difflib.get_close_matches(w, list(known), n=1, cutoff=0.8)
+        if close:
+            return close[0], known[close[0]]
+    return None
 
 
 @skill(

@@ -61,7 +61,9 @@ def test_sleep_hears_only_the_wake_word():
     with mock.patch.object(core, "stop_speaking"):
         run("sleep.on", "Спи")
     check("asleep", core.CONFIG.get("_asleep") is True)
-    check("a voice command is ignored silently", route("открой ютуб") == "")
+    sys.modules["jarvis_plugin_sleep_cursor"].HINT["at"] = 0.0
+    check("a voice command while asleep: one hint how to wake him", "просыпайся" in route("открой ютуб"))
+    check("then silence (no hint on every phrase)", route("открой ютуб") == "")
     check("typed commands still work while asleep", core.INTERCEPTS and all(h("открой ютуб", "ru", "текст") is None for h in core.INTERCEPTS[:1]))
     check("«Джарвис, просыпайся» wakes him", route("джарвис просыпайся") == "Я снова слушаю." and not core.CONFIG.get("_asleep"))
 

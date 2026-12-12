@@ -7,11 +7,15 @@ from __future__ import annotations
 
 import ctypes
 import re
+import time
 
 import core
 from core import Ctx, skill
 
 WAKE = re.compile(r"(?:^|\s)(?:просыпайся|проснись|подъём|подъем|вставай|хватит спать|можешь слушать|слушай снова)(?:\s|$)")
+
+
+HINT = {"at": 0.0}
 
 
 def asleep() -> bool:
@@ -25,7 +29,11 @@ def _intercept(text: str, lang: str, source: str):
         core.CONFIG["_asleep"] = False
         core.emit({"type": "sleep", "on": False})
         return "Я снова слушаю."
-    return ""                                   # asleep: heard, ignored, silent
+    words = re.findall(r"[а-яёa-z]{2,}", core.normalize(text, "ru"))
+    if len(words) >= 2 and time.time() - HINT["at"] > 90:
+        HINT["at"] = time.time()               # a real request while asleep: say so once, don't swallow it silently
+        return "Я в режиме сна. Скажите: «Джарвис, просыпайся»."
+    return ""                                   # asleep: noise or a repeat — silent
 
 
 core.INTERCEPTS.append(_intercept)

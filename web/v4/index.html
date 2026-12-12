@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Джарвис</title>
+<link rel="stylesheet" href="app.css?v=1" />
+<script>
+  // тема до отрисовки, чтобы не мигало
+  (function () { try { var t = localStorage.getItem("jv-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {} })();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">К содержимому</a>
+<div class="app">
+  <aside class="side" aria-label="Разделы">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Джарвис</div>
+    <nav class="nav" id="navPrimary"></nav>
+    <div class="nav-label">Ещё</div>
+    <nav class="nav" id="navSecondary"></nav>
+    <div class="side-foot">
+      <a class="classic" href="/static/v2/index.html" title="Прежнее окно со сферой и всеми старыми панелями">Классическое окно</a>
+    </div>
+  </aside>
+
+  <div class="col">
+    <header class="top">
+      <button class="icon-btn only-mobile" id="moreBtn" aria-label="Все разделы"></button>
+      <div class="top-title">
+        <h1 id="pageTitle">Главная</h1>
+        <div class="top-sub" id="pageSub"></div>
+      </div>
+      <div class="top-right">
+        <span class="conn" id="conn" role="status" aria-live="polite"><span class="dot"></span><span class="conn-t">подключаюсь…</span></span>
+        <span class="clock" id="clock" aria-hidden="true"></span>
+        <button class="icon-btn" id="bellBtn" aria-label="Требует внимания"><span class="badge" id="bellCount" hidden></span></button>
+        <button class="icon-btn" id="themeBtn" aria-label="Светлая или тёмная тема"></button>
+      </div>
+    </header>
+
+    <main id="main" class="main" tabindex="-1"></main>
+
+    <form class="cmd" id="cmd" autocomplete="off" aria-label="Команда Джарвису">
+      <span class="cmd-state" id="cmdState" title="Что сейчас делает Джарвис"></span>
+      <input id="cmdInput" type="text" placeholder="Спросите или поручите Джарвису…  Ctrl+K" aria-label="Команда Джарвису" />
+      <button type="button" class="icon-btn" id="micBtn" aria-label="Сказать голосом"></button>
+      <button type="submit" class="icon-btn primary" id="sendBtn" aria-label="Отправить"></button>
+    </form>
+  </div>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="Основные разделы"></nav>
+<div class="sheet" id="sheet" hidden><div class="sheet-body" id="sheetBody"></div></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<dialog class="dialog" id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
+
+<script src="icons.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

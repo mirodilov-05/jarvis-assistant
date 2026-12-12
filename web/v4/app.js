@@ -1,0 +1,539 @@
+/* Джарвис — рабочее пространство (web/v4). Только настоящие данные:
+   /api/j4/* (главная, расписание, цели, связь, настройки), /api/j3/* (одобрения, процессы, журнал),
+   /api/tasks, /api/command, /api/listen, /api/history и события /ws. Нет данных — пустое состояние, не выдумка. */
+(() => {
+  "use strict";
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const I = (n, s) => window.icon(n, s);
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  const PAGES = {
+    home: { t: "Главная", i: "house", primary: true },
+    schedule: { t: "Расписание", i: "calendar", primary: true },
+    tasks: { t: "Задачи", i: "list-checks", primary: true },
+    goals: { t: "Цели", i: "target", primary: true },
+    assistant: { t: "Ассистент", i: "sparkles", primary: true },
+    projects: { t: "Проекты", i: "folder-kanban" },
+    comms: { t: "Связь", i: "messages-square" },
+    approvals: { t: "Одобрения", i: "shield-check" },
+    activity: { t: "Активность", i: "activity" },
+    settings: { t: "Настройки", i: "settings" },
+  };
+  const LV = { critical: "Срочно", high: "Важно", normal: "Обычное", background: "Фон" };
+  const STATE_T = { idle: "жду команду", listening: "слушаю", recording: "слушаю", taping: "записываю", thinking: "думаю",
+    executing: "выполняю", speaking: "говорю", starting: "запускаюсь", done: "готово", error: "ошибка", offline: "нет связи" };
+  const S = { page: "home", home: null, center: null, status: "offline", ws: null, online: false, tab: {}, busy: false };
+
+  /* ---- сеть ---------------------------------------------------------------------------------------------------- */
+  async function api(path, method = "GET", body) {
+    const opt = { method, headers: {} };
+    if (method !== "GET") { opt.headers["Content-Type"] = "application/json"; opt.headers["X-Jarvis"] = "1"; }
+    if (body !== undefined) opt.body = JSON.stringify(body);
+    const r = await fetch(path, opt);
+    let d = null;
+    try { d = await r.json(); } catch { /* пусто */ }
+    if (d && d.text && !d.message) d.message = d.text;
+    if (!r.ok) throw new Error((d && (d.message || d.reply)) || `Ошибка ${r.status}`);
+    return d;
+  }
+
+  function toast(text, kind = "info") {
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.textContent = text;
+    $("#toasts").appendChild(el);
+    setTimeout(() => el.remove(), 5200);
+  }
+
+  async function confirmBox(title, text, okLabel = "Подтвердить") {
+    const d = $("#dialog");
+    $("#dialogForm").innerHTML = `<h3>${esc(title)}</h3><p class="note">${esc(text)}</p>
+      <div class="acts"><button class="btn ghost" value="no">Отмена</button><button class="btn primary" value="yes">${esc(okLabel)}</button></div>`;
+    d.showModal();
+    return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "yes"), { once: true }));
+  }
+
+  /* ---- время ----------------------------------------------------------------------------------------------------- */
+  const pad = (n) => String(n).padStart(2, "0");
+  const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const dayKey = (iso) => String(iso).slice(0, 10);
+  const WD = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
+  const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+  function dayTitle(key) {
+    const d = new Date(key + "T00:00"), t = new Date(); t.setHours(0, 0, 0, 0);
+    const diff = Math.round((d - t) / 864e5);
+    const base = `${d.getDate()} ${MON[d.getMonth()]}`;
+    return diff === 0 ? `Сегодня · ${base}` : diff === 1 ? `Завтра · ${base}` : `${WD[d.getDay()][0].toUpperCase() + WD[d.getDay()].slice(1)} · ${base}`;
+  }
+  const localISO = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  /* ---- общий вид ------------------------------------------------------------------------------------------------- */
+  const lv = (l) => `<span class="lv lv-${l}">${LV[l] || l}</span>`;
+  const empty = (text, ic = "circle-check", ok = true) => `<div class="empty ${ok ? "ok" : ""}">${I(ic)}<span>${text}</span></div>`;
+  const errBox = (e) => `<div class="err">${I("circle-alert")}<span>Не удалось загрузить: ${esc(e.message || e)}. Данные не подменены — обновите позже.</span></div>`;
+  const skel = (n = 3) => Array.from({ length: n }, (_, i) => `<div class="skel" style="width:${90 - i * 17}%"></div>`).join("");
+  const sec = (title, ic, body, { meta = "", right = "", id = "", cls = "" } = {}) =>
+    `<section class="sec ${cls}" ${id ? `id="${id}"` : ""} aria-label="${esc(title)}"><div class="sec-h">${I(ic)}<h2>${esc(title)}</h2>${meta ? `<span class="meta">${meta}</span>` : ""}<div class="right">${right}</div></div>${body}</section>`;
+  const more = (page, label = "Все") => `<a class="link" href="#${page}">${label}${I("chevron-right", 14)}</a>`;
+
+  function buildNav() {
+    const link = (k) => `<a href="#${k}" data-page="${k}">${I(PAGES[k].i)}<span>${PAGES[k].t}</span><span class="count" data-count="${k}"></span></a>`;
+    const keys = Object.keys(PAGES);
+    $("#navPrimary").innerHTML = keys.filter((k) => PAGES[k].primary).map(link).join("");
+    $("#navSecondary").innerHTML = keys.filter((k) => !PAGES[k].primary).map(link).join("");
+    $("#tabbar").innerHTML = keys.filter((k) => PAGES[k].primary).map((k) =>
+      `<a href="#${k}" data-page="${k}">${I(PAGES[k].i, 20)}<span>${PAGES[k].t}</span></a>`).join("");
+    $("#sheetBody").innerHTML = `<nav class="nav">${keys.map(link).join("")}<a href="/static/v2/index.html">${I("external-link")}<span>Классическое окно</span></a></nav>`;
+    $("#moreBtn").innerHTML = I("menu", 18);
+    $("#bellBtn").insertAdjacentHTML("afterbegin", I("bell", 17));
+    $("#micBtn").innerHTML = I("mic", 17);
+    $("#sendBtn").innerHTML = I("send", 16);
+    paintTheme();
+  }
+
+  function paintTheme() {
+    const t = document.documentElement.dataset.theme;
+    $("#themeBtn").innerHTML = I(t === "dark" ? "sun" : "moon", 17);
+  }
+
+  function paintCounts() {
+    const h = S.home;
+    const set = (k, n, hot) => $$(`[data-count="${k}"]`).forEach((el) => { el.textContent = n ? n : ""; el.classList.toggle("hot", !!hot); });
+    if (!h) return;
+    const urgent = (h.counts.critical || 0) + (h.counts.high || 0);
+    set("home", urgent, h.counts.critical);
+    set("approvals", h.background.approvals, h.background.approvals);
+    set("tasks", h.tasks.mine.length);
+    set("activity", h.background.problems, h.background.problems);
+    const b = $("#bellCount");
+    b.hidden = !urgent; b.textContent = urgent;
+  }
+
+  /* ---- маршрутизация --------------------------------------------------------------------------------------------- */
+  function route() {
+    const k = (location.hash || "#home").slice(1).split("?")[0];
+    S.page = PAGES[k] ? k : "home";
+    $$("[data-page]").forEach((a) => { if (a.dataset.page === S.page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    $("#pageTitle").textContent = S.page === "home" && S.home ? `${S.home.greeting}` : PAGES[S.page].t;
+    $("#sheet").hidden = true;
+    render();
+    $("#main").scrollTop = 0;
+  }
+
+  let renderSeq = 0;
+  async function render() {
+    const seq = ++renderSeq;
+    const main = $("#main");
+    const fn = VIEWS[S.page];
+    if (!main.dataset.page || main.dataset.page !== S.page) main.innerHTML = `<div class="page">${sec("Загрузка", "loader-circle", skel(4))}</div>`;
+    main.dataset.page = S.page;
+    try {
+      const html = await fn();
+      if (seq !== renderSeq) return;
+      main.innerHTML = `<div class="page">${html}</div>`;
+      bind(main);
+    } catch (e) {
+      if (seq !== renderSeq) return;
+      main.innerHTML = `<div class="page"><section class="sec">${errBox(e)}</section></div>`;
+    }
+  }
+
+  let refreshT = 0;
+  function softRefresh() { clearTimeout(refreshT); refreshT = setTimeout(async () => { await loadHome().catch(() => {}); render(); }, 350); }
+
+  async function loadHome() {
+    S.home = await api("/api/j4/home");
+    paintCounts();
+    $("#pageSub").textContent = S.home.date_text + (S.home.notify.quiet_now ? " · тихие часы" : "");
+    if (S.page === "home") $("#pageTitle").textContent = S.home.greeting;
+    return S.home;
+  }
+
+  /* ---- пункты внимания ----------------------------------------------------------------------------------------- */
+  function attRow(i) {
+    const rel = i.related && i.related.length ? `<div class="related">и ещё ${i.related.length}: ${i.related.slice(0, 3).map((r) => esc(r.title)).join("; ")}</div>` : "";
+    const main = i.kind === "task" ? `<button class="btn sm" data-act="task-done" data-id="${esc(i.ref)}">${I("check", 13)}Сделано</button>`
+      : i.kind === "approval" ? `<a class="btn sm primary" href="#approvals">Решить</a>`
+      : i.kind === "homework" ? `<a class="btn sm" href="#tasks?tab=study">Проверить</a>`
+      : i.open ? `<a class="btn sm" href="#${esc(i.open)}">Открыть</a>`
+      : i.action ? `<button class="btn sm" data-act="ask" data-text="${esc(i.action.replace(/[«»]/g, ""))}" title="${esc(i.action)}">Поручить</button>` : "";
+    return `<li class="row" data-key="${esc(i.key)}">
+      <span class="bar-l ${i.level}"></span>
+      <div class="row-main">
+        <div class="row-t">${esc(i.title)}</div>
+        <div class="att-meta">${lv(i.level)}${i.user_level ? `<span class="tag" title="Приоритет поставили вы">ваш приоритет</span>` : ""}<span>${esc(i.source)}</span>${i.due_text ? `<span class="att-next">${I("clock", 12)}${esc(i.due_text)}</span>` : ""}${i.reason ? `<span class="att-why">· ${esc(i.reason)}</span>` : ""}</div>${rel}
+      </div>
+      <div class="row-acts">
+        <button class="icon-btn" data-act="snooze" data-key="${esc(i.key)}" title="Отложить" aria-label="Отложить">${I("alarm-clock", 15)}</button>
+        <button class="icon-btn" data-act="prio" data-key="${esc(i.key)}" title="Изменить приоритет" aria-label="Изменить приоритет">${I("flag", 15)}</button>
+        <button class="icon-btn" data-act="dismiss" data-key="${esc(i.key)}" title="Скрыть — вернётся, только если станет срочнее" aria-label="Скрыть">${I("x", 15)}</button>
+      </div>
+      <div class="att-primary">${main}</div></li>`;
+  }
+
+  /* ---- экраны ---------------------------------------------------------------------------------------------------- */
+  const VIEWS = {
+    async home() {
+      const h = await loadHome();
+      const att = h.attention;
+      const attention = sec("Требует внимания", "circle-alert",
+        att.length ? `<ul class="rows att">${att.map((i) => attRow(i)).join("")}</ul>`
+          : empty(h.hidden.length ? `Срочного нет. Скрыто или отложено вами: ${h.hidden.length}.` : "Срочного нет. Джарвис следит за сроками, почтой, одобрениями и процессами."),
+        { meta: att.length ? `${att.length}` : "", cls: "att", id: "s-att" });
+
+      const sch = h.schedule;
+      const nowIso = localISO(new Date());
+      const nxt = sch.next ? `<div class="next-ev"><div class="k">Дальше</div><div class="t">${esc(sch.next.title)}</div><div class="s">${hm(sch.next.start)} · ${esc(sch.next.source)}${sch.next.location ? " · " + esc(sch.next.location) : ""}</div></div>` : "";
+      const tl = sch.items.length ? `<ul class="tl">${sch.items.map((e) => `<li class="${!e.all_day && e.start < nowIso ? "past" : ""}"><span class="tm">${e.all_day ? "весь день" : hm(e.start)}</span><span>${esc(e.title)} <span class="note">· ${esc(e.source)}</span></span></li>`).join("")}</ul>` : "";
+      const schedule = sec("Сегодня", "calendar", (nxt + tl) || empty(sch.calendar_connected ? "На сегодня событий нет." : "Календарь не подключён — показываю только задачи и напоминания. Сегодня их нет.", "calendar", false)
+        + (sch.calendar_connected ? "" : `<div class="sec-b note">Подключить: Настройки → Интеграции.</div>`), { right: more("schedule", "Неделя"), id: "s-today" });
+
+      const dl = h.deadlines, groups = [["overdue", "Просрочено", "over"], ["today", "Сегодня", ""], ["tomorrow", "Завтра", ""], ["later", "Скоро", ""]];
+      const dlBody = groups.filter(([k]) => dl[k].length).map(([k, t, c]) => `<div class="dl-group"><div class="dl-h ${c}">${t}<span>${dl[k].length}</span></div>${dl[k].slice(0, 4).map((i) => `<div class="dl-item">${lv(i.level)}<span>${esc(i.title)}</span><span class="w">${esc(i.due_text)}</span></div>`).join("")}</div>`).join("");
+      const deadlines = sec("Сроки", "clock", dlBody || empty("Ближайших сроков нет."), { id: "s-dl" });
+
+      const t = h.tasks;
+      const tBody = t.mine.length ? `<ul class="rows">${t.mine.slice(0, 6).map(taskRow).join("")}</ul>` : empty("Открытых задач нет. Скажите «Добавь задачу…» или нажмите «+».", "list-checks", false);
+      const tasks = sec("Ваши задачи", "list-checks", tBody, { meta: t.done_today ? `сделано сегодня: ${t.done_today}` : "", right: `<button class="link" data-act="add-task">${I("plus", 14)}Добавить</button>${more("tasks")}`, id: "s-tasks" });
+
+      const g = h.goals, gl = [...g.projects.map((p) => ({ title: p.title, pct: p.pct, sub: p.next ? `Дальше: ${p.next.text}` : p.total ? "Все задачи закрыты" : "Нет задач — нет следующего шага", basis: p.total ? `${p.done} из ${p.total} задач` : "" })),
+        ...g.goals.map((x) => ({ title: x.title, pct: x.progress.target ? Math.min(100, Math.round(x.progress.done * 100 / x.progress.target)) : null, sub: x.progress.target ? "" : "Шаг не задан — прогресс не считаю", basis: x.progress.target ? `${x.progress.done} из ${x.progress.target} · ${x.progress.basis}` : "" }))];
+      const goals = sec("Цели и проекты", "target", gl.length ? `<ul class="rows">${gl.slice(0, 4).map(goalRow).join("")}</ul>` : empty("Целей пока нет. Скажите «Цель: …».", "target", false), { right: more("goals"), id: "s-goals" });
+
+      const recs = sec("Джарвис рекомендует", "sparkles", h.recommends.length ? h.recommends.map((r) => `<div class="rec">${I("arrow-right", 14)}<div><div class="row-t">${esc(r.title)}<span class="basis">${r.basis === "оценка" ? "оценка" : "по данным"}</span></div><div class="row-s">${esc(r.reason)}</div></div></div>`).join("") : empty("Сейчас рекомендаций нет — всё срочное под контролем."), { id: "s-rec" });
+
+      const b = h.background;
+      const bg = sec("В фоне", "bot", `<div class="kpis"><div class="kpi"><b>${b.active}</b><span>процессов идёт</span></div><div class="kpi"><b>${b.done_24h}</b><span>готово за сутки</span></div><div class="kpi ${b.problems ? "bad" : ""}"><b>${b.problems}</b><span>с ошибкой</span></div><div class="kpi"><b>${b.approvals}</b><span>ждут одобрения</span></div></div>`,
+        { right: more("activity", "Подробно"), id: "s-bg" });
+
+      return `<div class="grid-home"><div class="stack">${attention}${tasks}${goals}</div><div class="stack">${schedule}${deadlines}${recs}${bg}</div></div>`;
+    },
+
+    async schedule() {
+      const d = await api("/api/j4/schedule?days=7");
+      const by = {};
+      d.items.forEach((e) => (by[dayKey(e.start)] = by[dayKey(e.start)] || []).push(e));
+      const days = Object.keys(by).sort();
+      const body = days.length ? days.map((k) => `<div class="day-h">${dayTitle(k)}<span class="note">${by[k].length}</span></div><ul class="tl">${by[k].map((e) => `<li><span class="tm">${e.all_day ? "весь день" : hm(e.start)}</span><span>${esc(e.title)} <span class="note">· ${esc(e.source)}${e.location ? " · " + esc(e.location) : ""}</span></span></li>`).join("")}</ul>`).join("")
+        : empty("На ближайшие 7 дней ничего не запланировано.", "calendar", false);
+      const warn = d.calendar_connected ? "" : `<div class="sec-b"><div class="note">${I("wifi-off", 14)} Календарь не подключён: занятия и встречи сюда не попадут. Показаны только ваши задачи со сроком и напоминания. Подключить — в <a href="#settings">Настройках</a>.</div></div>`;
+      return sec("Ближайшие 7 дней", "calendar", warn + body + "<div style='height:8px'></div>", { meta: d.next ? `дальше: ${esc(d.next.title)} в ${hm(d.next.start)}` : "" });
+    },
+
+    async tasks() {
+      const h = await loadHome();
+      const tab = new URLSearchParams(location.hash.split("?")[1] || "").get("tab") || S.tab.tasks || "mine";
+      S.tab.tasks = tab;
+      const T = [["mine", "Ваши", h.tasks.mine.length], ["jarvis", "Делает Джарвис", h.tasks.jarvis.length], ["study", "Учёба", h.homework.length], ["hidden", "Скрытые", h.hidden.length]];
+      const tabs = `<div class="tabs" role="tablist">${T.map(([k, t, n]) => `<button role="tab" aria-selected="${k === tab}" data-tab="tasks:${k}">${t}<span class="n">${n || ""}</span></button>`).join("")}</div>`;
+      let body = "";
+      if (tab === "mine") {
+        body = `<form class="addrow" data-form="task"><input class="input" name="text" placeholder="Новая задача" aria-label="Текст задачи" required /><input class="input" name="due" type="datetime-local" aria-label="Срок" style="flex:0 0 200px" /><button class="btn primary">${I("plus", 14)}Добавить</button></form>`
+          + (h.tasks.mine.length ? `<ul class="rows">${h.tasks.mine.map(taskRow).join("")}</ul>` : empty("Открытых задач нет.", "list-checks", false));
+      } else if (tab === "jarvis") {
+        body = h.tasks.jarvis.length ? `<ul class="rows">${h.tasks.jarvis.map((w) => `<li class="row"><span class="lead">${I("bot")}</span><div class="row-main"><div class="row-t">${esc(w.title)}</div><div class="row-s">${wfStatus(w.status)} · шагов ${w.steps_done} из ${w.steps_total}</div><div class="prog"><i style="width:${w.steps_total ? Math.round(w.steps_done * 100 / w.steps_total) : 0}%"></i></div></div><div class="row-acts always"><a class="btn sm ghost" href="#activity">Открыть</a></div></li>`).join("")}</ul>`
+          : empty("Джарвис сейчас ничего не делает в фоне. Поручите: «Займись целью: …».", "bot", false);
+      } else if (tab === "study") {
+        body = `<form class="addrow" data-form="hw"><input class="input" name="source" placeholder="Текст задания, ссылка Classroom или путь к файлу" aria-label="Задание" required /><button class="btn primary">${I("graduation-cap", 14)}Подготовить</button></form>`
+          + `<div class="sec-b note" style="padding-top:10px">Джарвис готовит черновик и проверяет его. Сдаёте вы сами — он ничего не сдаёт.</div>`
+          + (h.homework.length ? `<ul class="rows">${h.homework.map(hwRow).join("")}</ul>` : empty("Подготовленных работ нет.", "graduation-cap", false));
+      } else {
+        body = h.hidden.length ? `<ul class="rows">${h.hidden.map((i) => `<li class="row"><span class="bar-l ${i.level}"></span><div class="row-main"><div class="row-t">${esc(i.title)}</div><div class="row-s">${esc(i.source)} · ${esc(i.hidden)}</div></div><div class="row-acts always"><button class="btn sm" data-act="restore" data-key="${esc(i.key)}">Вернуть</button></div></li>`).join("")}</ul>` : empty("Ничего не скрыто и не отложено.");
+      }
+      return sec("Задачи", "list-checks", tabs + body);
+    },
+
+    async goals() {
+      const g = await api("/api/j4/goals");
+      const goals = g.goals.length ? `<ul class="rows">${g.goals.map((x) => goalRow({ title: x.title, pct: x.progress.target ? Math.min(100, Math.round(x.progress.done * 100 / x.progress.target)) : null, basis: x.progress.target ? `${x.progress.done} из ${x.progress.target} · ${x.progress.basis}` : "", sub: x.progress.target ? `с ${x.created}` : "Шаг не задан — честный процент посчитать нельзя. Скажите «Цель: … по 3 в неделю»." })).join("")}</ul>`
+        : empty("Долгосрочных целей нет. Скажите «Цель: выучить 50 слов японского по 5 в день».", "target", false);
+      return sec("Цели", "target", goals) + projectsSec(g.projects);
+    },
+
+    async projects() {
+      const g = await api("/api/j4/goals");
+      return projectsSec(g.projects, true);
+    },
+
+    async assistant() {
+      const [hist, h] = await Promise.all([api("/api/history?limit=40").catch(() => ({ items: [] })), S.home ? Promise.resolve(S.home) : loadHome()]);
+      const items = hist.items || [];
+      const chat = items.length ? items.map((m) => `${m.user && m.user !== "-" ? `<div class="msg me">${esc(m.user)}</div>` : ""}<div class="msg jv">${esc(m.reply)}<span class="when">${esc((m.time || m.at || "").toString().slice(11, 16))}${m.source ? " · " + esc(m.source) : ""}</span></div>`).join("")
+        : empty("Разговоров пока нет. Напишите внизу или нажмите микрофон.", "sparkles", false);
+      return sec("Состояние", "bot", `<div class="states" id="states">${statesHtml(h)}</div>`)
+        + sec("Разговор", "messages-square", `<div class="chat" id="chat">${chat}</div>`, { meta: "голос, окно и Telegram", right: `<button class="link" data-act="stop">${I("pause", 14)}Замолчать</button>` });
+    },
+
+    async comms() {
+      const c = await api("/api/j4/comms");
+      const integ = `<ul class="rows">${c.integrations.map((x) => `<li class="row"><span class="lead">${I(x.on ? "circle-check" : "wifi-off")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${esc(x.detail)}</div></div><span class="tag ${x.on ? "ok" : ""}">${x.on ? "подключено" : "не подключено"}</span></li>`).join("")}</ul>`;
+      const wait = c.awaiting.length ? `<ul class="rows">${c.awaiting.map((m) => `<li class="row"><span class="lead">${I("mail")}</span><div class="row-main"><div class="row-t">${esc(m.subject || "(без темы)")}</div><div class="row-s">${esc(m.from)} · ${esc(m.source)} · ${esc(String(m.at).slice(0, 16).replace("T", " "))}</div></div><div class="row-acts"><button class="btn sm" data-act="ask" data-text="Разберись с моей почтой">Разобрать</button></div></li>`).join("")}</ul>`
+        : empty(c.integrations.some((x) => x.id === "email" && x.on) ? "Писем, ждущих ответа, нет." : "Почта не подключена — Джарвис не видит письма.", "inbox", false);
+      const drafts = c.drafts.length ? `<ul class="rows">${c.drafts.map((d) => `<li class="row"><span class="lead">${I("send")}</span><div class="row-main"><div class="row-t">${esc(d.title)}</div><div class="row-s">черновик Джарвиса · №${d.n} · не отправлен</div></div><div class="row-acts always"><a class="btn sm primary" href="#approvals">Проверить</a></div></li>`).join("")}</ul>`
+        : empty("Черновиков на одобрении нет.");
+      const sugg = c.suggestions.length ? `<ul class="rows">${c.suggestions.map((s) => `<li class="row"><span class="lead">${I("flag")}</span><div class="row-main"><div class="row-t">${esc(s.text)}</div><div class="row-s">${esc(s.sender)} · ${esc(s.source)}${s.due ? " · срок " + esc(s.due) : ""}</div></div></li>`).join("")}</ul>` : "";
+      return `<div class="cols-2"><div class="stack">${sec("Ждут ответа", "inbox", wait, { meta: c.awaiting.length || "" })}${sec("Черновики Джарвиса", "send", drafts + `<div class="sec-b note" style="padding-top:8px">Ничего не отправляется без вашего одобрения каждого письма.</div>`)}${sugg ? sec("Найдено в переписке", "flag", sugg) : ""}</div><div class="stack">${sec("Каналы", "messages-square", integ)}</div></div>`;
+    },
+
+    async approvals() {
+      const c = S.center = await api("/api/j3/center");
+      const list = c.approvals.length ? c.approvals.map(apprCard).join("") : empty("Ничего не ждёт вашего решения.");
+      const recent = c.recent.length ? `<ul class="rows">${c.recent.map((a) => `<li class="row"><div class="row-main"><div class="row-t">№${a.n} · ${esc(a.title)}</div><div class="row-s">${a.kind_title ? esc(a.kind_title) + " · " : ""}${apprStatus(a.status)}${a.result ? " · " + esc(a.result) : ""}</div></div></li>`).join("")}</ul>` : empty("Истории пока нет.", "clock", false);
+      return sec("Ждут решения", "shield-check", list, { meta: c.approvals.length || "" })
+        + sec("Недавние решения", "clock", recent);
+    },
+
+    async activity() {
+      const c = S.center = await api("/api/j3/center");
+      const wfs = c.workflows.length ? c.workflows.map(wfCard).join("") : empty("Фоновых процессов нет.", "bot", false);
+      const AU = { approval_created: "Создан запрос", approval_shown: "Показан владельцу", approval_approved: "Одобрено", approval_rejected: "Отклонено", approval_executed: "Выполнено", approval_failed: "Не получилось", approval_expired: "Истекло", approval_amended: "Изменено", self_approval_refused: "Отказ: ИИ пытался одобрить сам" };
+      const log = c.audit.length ? `<ul class="rows">${c.audit.slice(0, 30).map((a) => `<li class="row"><span class="tm note" style="width:110px;flex-shrink:0">${esc(String(a.at || "").slice(5, 16).replace("T", " "))}</span><div class="row-main"><div class="row-t">${esc(AU[a.event] || a.event)}</div><div class="row-s">${esc(a.title || a.detail || "")}${a.by ? " · " + esc(a.by) : ""}</div></div></li>`).join("")}</ul>` : empty("Журнал пуст.", "clock", false);
+      return sec("Процессы", "bot", wfs) + sec("Журнал действий", "activity", log, { meta: "каждое одобрение и выполнение" });
+    },
+
+    async settings() {
+      const s = await api("/api/j4/settings");
+      const n = s.notify;
+      const hours = (name, v) => `<select class="input" data-notify="${name}" aria-label="${name}">${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === v ? "selected" : ""}>${pad(h)}:00</option>`).join("")}</select>`;
+      const sw = (k, on, label, hint) => `<div class="set-row"><div class="row-main"><div class="row-t">${label}</div><div class="row-s">${hint}</div></div><button class="switch" role="switch" aria-checked="${!!on}" data-notify-sw="${k}" aria-label="${label}"></button></div>`;
+      const notif = `<div class="set-row"><div class="row-main"><div class="row-t">Тихие часы</div><div class="row-s">В это время — только срочное и только в Telegram${s.quiet_now ? " · сейчас тихие часы" : ""}</div></div>${hours("quiet_from", n.quiet_from)}<span class="note">—</span>${hours("quiet_to", n.quiet_to)}</div>
+        <div class="set-row"><div class="row-main"><div class="row-t">С какого уровня беспокоить</div><div class="row-s">Фоновое (новые модели, обслуживание) не беспокоит никогда</div></div><select class="input" data-notify="min_level">${["critical", "high", "normal"].map((l) => `<option value="${l}" ${n.min_level === l ? "selected" : ""}>${LV[l]}</option>`).join("")}</select></div>
+        ${sw("windows", n.windows, "Уведомления Windows", "Всплывающее окно в углу экрана")}${sw("telegram", n.telegram, "Telegram", "Сообщение от вашего бота Джарвиса")}${sw("voice", n.voice, "Голосом", "Не во время игры и не в тихие часы")}
+        ${sw("muted", s.proactive_muted, "Не сообщать о важном самому", "Джарвис будет собирать важное только в ленту и отчёты")}`;
+      const integ = `<ul class="rows">${s.integrations.map((x) => `<li class="row"><span class="lead">${I(x.on ? "circle-check" : "wifi-off")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${esc(x.detail)}</div></div><span class="tag ${x.on ? "ok" : ""}">${x.on ? "подключено" : "нет"}</span></li>`).join("")}</ul>`;
+      const ai = `<ul class="rows">${s.ai.map((x) => `<li class="row"><span class="lead">${I("brain")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${x.key ? (x.detail ? esc(x.detail) : "ключ сохранён в диспетчере учётных данных Windows") : "ключа нет"}</div></div><span class="tag ${x.key ? "ok" : ""}">${x.key ? "ключ есть" : "не подключено"}</span></li>`).join("")}</ul><div class="sec-b note" style="padding-top:8px">«Ключ есть» — ещё не значит «работает»: проверка ключа, выбор моделей, лимиты расходов и маршрутизация — в классическом окне, раздел API. Ключи в окно не передаются.</div>`;
+      const adv = `<ul class="rows">${[["Голос и озвучка", "голос, скорость, звуки интерфейса"], ["Ключи и ИИ-модели", "проверка ключей, модели, бюджет"], ["Навыки, память, агенты", "что умеет Джарвис, что он запомнил"], ["Безопасность и права", "что можно делать без спроса"], ["Диагностика", "проверка компьютера, журнал ошибок"]].map(([t, d]) => `<li class="row"><div class="row-main"><div class="row-t">${t}</div><div class="row-s">${d}</div></div><a class="btn sm ghost" href="/static/v2/index.html">${I("external-link", 13)}Открыть</a></li>`).join("")}</ul>`;
+      const theme = `<div class="set-row"><div class="row-main"><div class="row-t">Тема</div><div class="row-s">Светлая или тёмная</div></div><select class="input" data-theme-select>${[["dark", "Тёмная"], ["light", "Светлая"]].map(([k, t]) => `<option value="${k}" ${document.documentElement.dataset.theme === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
+      return `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme)}</div><div class="stack">${sec("Интеграции", "messages-square", integ)}${sec("ИИ-провайдеры", "brain", ai)}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
+    },
+  };
+
+  function statesHtml(h) {
+    const ap = h ? h.background.approvals : 0;
+    return ["idle", "listening", "thinking", "executing", "speaking"].map((s) => `<span class="st ${S.status === s || (s === "listening" && S.status === "recording") || (s === "idle" && S.status === "done") ? "on" : ""}">${STATE_T[s]}</span>`).join("")
+      + `<span class="st ${ap ? "on" : ""}">ждёт одобрения${ap ? `: ${ap}` : ""}</span>` + (S.status === "offline" ? `<span class="st on">нет связи</span>` : "");
+  }
+
+  /* ---- куски ----------------------------------------------------------------------------------------------------- */
+  function taskRow(t) {
+    return `<li class="row" data-id="${esc(t.id)}"><button class="check" data-act="task-done" data-id="${esc(t.id)}" aria-label="Отметить выполненной: ${esc(t.text)}">${I("check", 11)}</button>
+      <div class="row-main"><div class="row-t">${esc(t.text)}</div>${t.due_text ? `<div class="row-s">${t.level === "critical" || t.due_text === "просрочено" ? `<span style="color:var(--red)">${esc(t.due_text)}</span>` : esc(t.due_text)}</div>` : ""}</div>
+      <div class="row-acts"><button class="icon-btn" data-act="task-postpone" data-id="${esc(t.id)}" data-due="${esc(t.due)}" title="Перенести на завтра" aria-label="Перенести на завтра">${I("alarm-clock", 15)}</button>
+      <button class="icon-btn" data-act="task-edit" data-id="${esc(t.id)}" data-text="${esc(t.text)}" title="Изменить" aria-label="Изменить">${I("settings", 15)}</button>
+      <button class="icon-btn" data-act="ask" data-text="Займись целью: ${esc(t.text)}" title="Поручить Джарвису" aria-label="Поручить Джарвису">${I("bot", 15)}</button></div></li>`;
+  }
+  function goalRow(g) {
+    return `<li class="row"><div class="row-main"><div class="row-t">${esc(g.title)}</div><div class="row-s">${g.basis ? esc(g.basis) + (g.sub ? " · " : "") : ""}${esc(g.sub || "")}</div>${g.pct == null ? "" : `<div class="prog ${g.pct >= 100 ? "done" : ""}"><i style="width:${g.pct}%"></i></div>`}</div>${g.pct == null ? "" : `<span class="note" style="font-variant-numeric:tabular-nums">${g.pct}%</span>`}</li>`;
+  }
+  function hwRow(h) {
+    const checked = h.checked === true ? `<span class="tag ok">проверка без замечаний</span>` : h.checked === false ? `<span class="tag warn">есть замечания</span>` : `<span class="tag">не проверено</span>`;
+    const st = h.status === "submitted_by_owner" ? `<span class="tag ok">вы отметили: сдано</span>` : `<span class="tag warn">подготовлено, НЕ сдано</span>`;
+    return `<li class="row"><span class="lead">${I("graduation-cap")}</span><div class="row-main"><div class="row-t">${esc(h.title)}</div><div class="att-meta">${st}${checked}${h.due ? `<span>срок ${esc(h.due)}</span>` : ""}<span class="note">№ ${esc(h.id)}</span></div></div>
+      <div class="row-acts always">${h.status === "submitted_by_owner" ? `<button class="btn sm ghost" data-act="hw-mark" data-id="${esc(h.id)}" data-v="0">Не сдано</button>` : `<button class="btn sm" data-act="ask" data-text="Сдай домашку ${esc(h.id)}">Подготовить к сдаче</button><button class="btn sm ghost" data-act="hw-mark" data-id="${esc(h.id)}" data-v="1">Я сдал сам</button>`}</div></li>`;
+  }
+  function projectsSec(projects, full = false) {
+    if (!projects.length) return sec("Проекты", "folder-kanban", empty("Проектов нет. Скажите «Новый проект: …» — Джарвис будет следить за задачами, блокерами и сроками.", "folder-kanban", false));
+    return projects.map((p) => sec(p.title, "folder-kanban",
+      `<div class="sec-b">${p.goal ? `<div class="note">Цель: ${esc(p.goal)}</div>` : ""}${p.pct == null ? `<div class="note">Задач нет — прогресс не считается.</div>` : `<div class="prog ${p.pct >= 100 ? "done" : ""}"><i style="width:${p.pct}%"></i></div><div class="note" style="margin-top:6px">${p.done} из ${p.total} задач</div>`}
+        ${p.next ? `<div style="margin-top:10px"><span class="note">Следующий шаг:</span> ${esc(p.next.text)}${p.next.due ? ` <span class="note">· до ${esc(p.next.due)}</span>` : ""}</div>` : ""}
+        ${p.risks.length ? `<div style="margin-top:10px">${p.risks.map((r) => `<div class="att-why" style="color:var(--amber)">${I("triangle-alert", 13)} ${esc(r)}</div>`).join("")}</div>` : ""}</div>
+       ${full && p.tasks.length ? `<ul class="rows">${p.tasks.map((t) => `<li class="row"><span class="lead">${I(t.done ? "circle-check" : "circle", 15)}</span><div class="row-main"><div class="row-t" style="${t.done ? "color:var(--muted);text-decoration:line-through" : ""}">${esc(t.text)}</div>${t.blocked || t.due ? `<div class="row-s">${t.blocked ? "стоит: " + esc(t.blocked) : ""}${t.due ? " срок " + esc(t.due) : ""}</div>` : ""}</div></li>`).join("")}</ul>` : ""}`,
+      { meta: p.pct == null ? "" : `${p.pct}%`, right: `<button class="link" data-act="ask" data-text="Отчёт руководителя">${I("sparkles", 14)}Что дальше</button>` })).join("");
+  }
+  const wfStatus = (s) => ({ planned: "запланирован", running: "выполняется", waiting_approval: "ждёт одобрения", waiting_user: "ждёт вас", review: "остановился на ошибке", paused: "на паузе", done: "готово", stopped: "остановлен" })[s] || s;
+  const apprStatus = (s) => ({ pending: "ждёт", approved: "одобрено", rejected: "отклонено", executed: "выполнено", failed: "не получилось", expired: "истекло" })[s] || s;
+  function apprCard(a) {
+    const kv = Object.entries(a.preview || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(Array.isArray(v) ? v.join(", ") : v)}</dd>`).join("");
+    const attach = a.kind === "email.send" ? `<form class="addrow" style="padding:10px 0;border:0" data-form="attach" data-n="${a.n}"><input class="input" name="path" placeholder="Приложить файл: D:/Документы/отчёт.pdf" aria-label="Путь к файлу" /><button class="btn">${I("plus", 13)}Приложить</button></form>` : "";
+    return `<div class="card-pad"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="lv lv-high">№${a.n}</span><b>${esc(a.kind_title)}</b><span class="note">· ${esc(a.title)}</span></div>
+      <dl class="kv">${kv}</dl><div class="note">Действует до ${esc(String(a.expires).slice(0, 16).replace("T", " "))}. Выполнится ровно это действие, один раз.</div>${attach}
+      <div class="acts"><button class="btn danger ghost" data-act="appr" data-n="${a.n}" data-a="reject">Отклонить</button><button class="btn primary" data-act="appr" data-n="${a.n}" data-a="approve">${I("check", 14)}Одобрить и выполнить</button></div></div>`;
+  }
+  function wfCard(w) {
+    const steps = (w.steps || []).map((s) => `<li>${esc(s.text || s.tool || "шаг")} <span class="note">— ${esc(({ done: "сделано", running: "идёт", failed: "ошибка", pending: "ждёт", waiting: "ждёт вас" })[s.status] || s.status || "")}</span></li>`).join("");
+    const money = w.budget_usd ? ` · потрачено $${Number(w.spent_usd || 0).toFixed(2)} из $${w.budget_usd}` : "";
+    const btns = w.status === "paused" ? `<button class="btn sm" data-act="wf" data-id="${esc(w.id)}" data-a="resume">${I("play", 13)}Продолжить</button>`
+      : ["done", "stopped"].includes(w.status) ? "" : `<button class="btn sm ghost" data-act="wf" data-id="${esc(w.id)}" data-a="pause">${I("pause", 13)}Пауза</button><button class="btn sm" data-act="wf" data-id="${esc(w.id)}" data-a="run">Сделать шаг</button>`;
+    const tagc = w.status === "review" ? "bad" : w.status === "done" ? "ok" : w.status.startsWith("waiting") ? "warn" : "";
+    return `<div class="card-pad"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>${esc(w.title)}</b><span class="tag ${tagc}">${wfStatus(w.status)}</span><span class="note">${money}</span></div>
+      ${w.goal ? `<div class="note" style="margin-top:4px">Цель: ${esc(w.goal)}</div>` : ""}<ol style="margin:8px 0 0;padding-left:20px;font-size:var(--t-sm)">${steps}</ol><div class="acts">${btns}</div></div>`;
+  }
+
+  /* ---- действия -------------------------------------------------------------------------------------------------- */
+  function busyBtn(btn, fn) {
+    if (btn.disabled) return;
+    btn.disabled = true;
+    return Promise.resolve(fn()).catch((e) => toast(e.message || String(e), "bad")).finally(() => { btn.disabled = false; });
+  }
+
+  function menu(anchor, items) {
+    $$(".menu").forEach((m) => m.remove());
+    const m = document.createElement("div");
+    m.className = "menu"; m.setAttribute("role", "menu");
+    m.innerHTML = items.map(([v, t]) => `<button role="menuitem" data-v="${esc(v)}">${esc(t)}</button>`).join("");
+    document.body.appendChild(m);
+    const r = anchor.getBoundingClientRect();
+    m.style.left = Math.min(r.left, innerWidth - 190) + "px";
+    m.style.top = (r.bottom + 4 + scrollY) + "px";
+    m.querySelector("button").focus();
+    return new Promise((res) => {
+      const close = (v) => { m.remove(); document.removeEventListener("click", outside, true); res(v); };
+      const outside = (e) => { if (!m.contains(e.target)) close(null); };
+      setTimeout(() => document.addEventListener("click", outside, true));
+      m.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) close(b.dataset.v); });
+      m.addEventListener("keydown", (e) => { if (e.key === "Escape") close(null); });
+    });
+  }
+
+  const ACTS = {
+    async "task-done"(b) { await api(`/api/tasks/${b.dataset.id}`, "PATCH", { done: true }); toast("Задача выполнена", "ok"); softRefresh(); },
+    async "task-postpone"(b) {
+      const base = b.dataset.due ? new Date(b.dataset.due) : new Date();
+      const d = new Date(Math.max(base, new Date())); d.setDate(d.getDate() + 1);
+      if (!b.dataset.due) d.setHours(10, 0, 0, 0);
+      await api(`/api/tasks/${b.dataset.id}`, "PATCH", { due: localISO(d) });
+      toast(`Перенесено на ${d.getDate()} ${MON[d.getMonth()]}`, "ok"); softRefresh();
+    },
+    async "task-edit"(b) {
+      const d = $("#dialog");
+      $("#dialogForm").innerHTML = `<h3>Изменить задачу</h3><input class="input" name="t" style="width:100%" value="${esc(b.dataset.text)}" aria-label="Текст" /><div class="acts"><button class="btn ghost" value="no">Отмена</button><button class="btn primary" value="yes">Сохранить</button></div>`;
+      d.showModal();
+      const ok = await new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "yes"), { once: true }));
+      const text = $("#dialogForm [name=t]").value.trim();
+      if (ok && text) { await api(`/api/tasks/${b.dataset.id}`, "PATCH", { text }); toast("Сохранено", "ok"); softRefresh(); }
+    },
+    async "add-task"() { location.hash = "#tasks?tab=mine"; setTimeout(() => $("[data-form=task] [name=text]")?.focus(), 400); },
+    async snooze(b) {
+      const v = await menu(b, [["60", "На час"], ["240", "На 4 часа"], ["tomorrow", "До завтра 9:00"], ["10080", "На неделю"]]);
+      if (!v) return;
+      let minutes = +v;
+      if (v === "tomorrow") { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); minutes = Math.round((d - new Date()) / 6e4); }
+      const r = await api("/api/j4/attention", "POST", { key: b.dataset.key, action: "snooze", minutes });
+      toast(r.message, "ok"); softRefresh();
+    },
+    async prio(b) {
+      const v = await menu(b, [["critical", "Срочно"], ["high", "Важно"], ["normal", "Обычное"], ["background", "Фон"], ["auto", "Пусть решает Джарвис"]]);
+      if (!v) return;
+      const r = await api("/api/j4/attention", "POST", { key: b.dataset.key, action: "priority", level: v });
+      toast(r.message, "ok"); softRefresh();
+    },
+    async dismiss(b) { const r = await api("/api/j4/attention", "POST", { key: b.dataset.key, action: "dismiss" }); toast(r.message, "ok"); softRefresh(); },
+    async restore(b) { const r = await api("/api/j4/attention", "POST", { key: b.dataset.key, action: "restore" }); toast(r.message, "ok"); softRefresh(); },
+    async ask(b) { $("#cmdInput").value = b.dataset.text; $("#cmdInput").focus(); toast("Команда в строке внизу — проверьте и нажмите Enter", "info"); },
+    async stop() { await api("/api/stop", "POST"); },
+    async "hw-mark"(b) { const r = await api("/api/j4/homework", "POST", { hid: b.dataset.id, submitted: b.dataset.v === "1" }); toast(r.message, "ok"); softRefresh(); },
+    async appr(b) {
+      const n = +b.dataset.n, a = b.dataset.a;
+      if (a === "approve") {
+        const card = S.center?.approvals.find((x) => x.n === n);
+        if (!(await confirmBox(`Одобрить №${n}?`, `${card ? card.kind_title + ": " + card.title + ". " : ""}Джарвис выполнит ровно это действие, один раз.`, "Одобрить и выполнить"))) return;
+      }
+      const r = await api("/api/j3/approval", "POST", { n, action: a });
+      toast(r.message || (r.ok ? "Готово" : "Не получилось"), r.ok ? "ok" : "bad");
+      render(); loadHome().catch(() => {});
+    },
+    async wf(b) { const r = await api("/api/j3/workflow", "POST", { id: b.dataset.id, action: b.dataset.a }); toast(r.message || "Готово", r.ok ? "ok" : "bad"); render(); },
+  };
+
+  function bind(root) {
+    $$("[data-act]", root).forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); busyBtn(b, () => ACTS[b.dataset.act](b)); }));
+    $$("[data-tab]", root).forEach((b) => b.addEventListener("click", () => { const [p, k] = b.dataset.tab.split(":"); S.tab[p] = k; history.replaceState(null, "", `#${p}?tab=${k}`); render(); }));
+    $$("[data-form=task]", root).forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); const btn = f.querySelector("button"); busyBtn(btn, async () => {
+      const text = f.text.value.trim(); if (!text) return;
+      await api("/api/tasks", "POST", { text, due: f.due.value || null }); toast("Задача добавлена", "ok"); f.reset(); softRefresh(); }); }));
+    $$("[data-form=hw]", root).forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); busyBtn(f.querySelector("button"), async () => {
+      const r = await api("/api/j3/homework", "POST", { source: f.source.value.trim() }); toast(r.message || "Готовлю работу в фоне — сообщу, когда будет готово", "ok"); f.reset(); }); }));
+    $$("[data-form=attach]", root).forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); busyBtn(f.querySelector("button"), async () => {
+      const r = await api("/api/j3/attach", "POST", { n: +f.dataset.n, path: f.path.value.trim() }); toast(r.message, r.ok ? "ok" : "bad"); render(); }); }));
+    $$("[data-notify]", root).forEach((s) => s.addEventListener("change", () => api("/api/j4/notify", "POST", { [s.dataset.notify]: s.dataset.notify === "min_level" ? s.value : +s.value }).then(() => toast("Сохранено", "ok")).catch((e) => toast(e.message, "bad"))));
+    $$("[data-notify-sw]", root).forEach((s) => s.addEventListener("click", () => busyBtn(s, async () => {
+      const on = s.getAttribute("aria-checked") !== "true", k = s.dataset.notifySw;
+      if (k === "muted") await api("/api/j3/mute", "POST", { muted: on }); else await api("/api/j4/notify", "POST", { [k]: on });
+      s.setAttribute("aria-checked", on); toast("Сохранено", "ok"); })));
+    $$("[data-theme-select]", root).forEach((s) => s.addEventListener("change", () => setTheme(s.value)));
+  }
+
+  function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem("jv-theme", t); } catch { /* */ } paintTheme(); }
+
+  /* ---- команда и голос ------------------------------------------------------------------------------------------- */
+  function setStatus(s) {
+    S.status = s;
+    const el = $("#cmdState");
+    el.dataset.s = s; el.textContent = STATE_T[s] || s;
+    $("#micBtn").classList.toggle("on", s === "listening" || s === "recording");
+    const st = $("#states");
+    if (st) st.innerHTML = statesHtml(S.home);
+  }
+
+  $("#cmd").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = $("#cmdInput"), text = inp.value.trim();
+    if (!text || S.busy) return;
+    S.busy = true; inp.value = ""; setStatus("thinking");
+    if (S.page === "assistant") $("#chat")?.insertAdjacentHTML("beforeend", `<div class="msg me">${esc(text)}</div>`);
+    try {
+      const r = await api("/api/command", "POST", { text, speak: false });
+      if (S.page === "assistant") { $("#chat")?.insertAdjacentHTML("beforeend", `<div class="msg jv">${esc(r.reply)}</div>`); $("#main").scrollTop = 1e9; }
+      else toast(r.reply, "info");
+      setStatus("done");
+      if (S.page === "assistant") loadHome().catch(() => {}); else softRefresh();
+    } catch (err) { toast(err.message, "bad"); setStatus(S.online ? "idle" : "offline"); }
+    finally { S.busy = false; }
+  });
+  $("#micBtn").addEventListener("click", () => api("/api/listen", "POST").then(() => toast("Слушаю — говорите", "ok")).catch((e) => toast(e.message, "bad")));
+  $("#themeBtn").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+  $("#bellBtn").addEventListener("click", () => { location.hash = "#home"; setTimeout(() => $(".att")?.scrollIntoView({ behavior: "smooth" }), 300); });
+  $("#moreBtn").addEventListener("click", () => { $("#sheet").hidden = false; });
+  $("#sheet").addEventListener("click", (e) => { if (e.target.id === "sheet") $("#sheet").hidden = true; });
+  document.addEventListener("keydown", (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#cmdInput").focus(); }
+    if (e.key === "Escape") $("#sheet").hidden = true;
+  });
+
+  /* ---- живые обновления ------------------------------------------------------------------------------------------ */
+  function setConn(ok) {
+    S.online = ok;
+    const c = $("#conn");
+    c.className = "conn " + (ok ? "ok" : "bad");
+    $(".conn-t", c).textContent = ok ? "Джарвис на связи" : "нет связи с Джарвисом";
+    if (!ok) setStatus("offline");
+  }
+  let wsRetry = 1500;
+  function connect() {
+    let ws;
+    try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { setTimeout(connect, wsRetry); return; }
+    S.ws = ws;
+    ws.onopen = () => { wsRetry = 1500; setConn(true); setStatus("idle"); softRefresh(); };
+    ws.onclose = () => { setConn(false); wsRetry = Math.min(wsRetry * 1.6, 20000); setTimeout(connect, wsRetry); };
+    ws.onmessage = (m) => {
+      let ev; try { ev = JSON.parse(m.data); } catch { return; }
+      switch (ev.type) {
+        case "status": setStatus(ev.state === "idle" || ev.state === "ready" ? "idle" : ev.state); break;
+        case "message":
+          if (S.page === "assistant" && ev.role === "jarvis" && !S.busy) $("#chat")?.insertAdjacentHTML("beforeend", `<div class="msg jv">${esc(ev.text)}</div>`);
+          break;
+        case "approval": toast(`Ждёт одобрения №${ev.n}: ${ev.title}`, "info"); softRefresh(); break;
+        case "attention": toast(ev.text, ev.level === "critical" ? "bad" : "info"); softRefresh(); break;
+        case "proactive": toast(ev.text || "Есть важное", "info"); softRefresh(); break;
+        case "j3": case "j4": case "data": if (S.page === "assistant") loadHome().catch(() => {}); else softRefresh(); break;
+        case "open": {      // «Джарвис, открой настройки/задачи…» голосом
+          const map = { settings: "settings", tasks: "tasks", goals: "goals", center: "approvals", approvals: "approvals", chat: "assistant", progress: "goals", calendar: "schedule", schedule: "schedule", api: "settings" };
+          if (map[ev.panel]) location.hash = "#" + map[ev.panel];
+          break;
+        }
+        case "reload": location.reload(); break;
+      }
+    };
+  }
+
+  function tick() { const d = new Date(); $("#clock").textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+
+  buildNav();
+  setStatus("offline");
+  tick(); setInterval(tick, 15000);
+  setInterval(() => { if (!document.hidden) softRefresh(); }, 5 * 60 * 1000);   // сроки «через N минут» стареют сами
+  window.addEventListener("hashchange", route);
+  route();
+  connect();
+})();

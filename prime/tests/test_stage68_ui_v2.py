@@ -140,7 +140,10 @@ def main():
         r = subprocess.run(["node", "--check", str(web / f)], capture_output=True, text=True)
         check(f"web/v2/{f}: синтаксис без ошибок", r.returncode == 0, r.stderr[:200])
     win = (ROOT / "app_window.py").read_text(encoding="utf-8")
-    check("окно Джарвиса открывает новый дизайн", '/static/v2/index.html"' in win)
+    # с этапа 94 окно открывает рабочее пространство web/v4; этот дизайн (v2) остаётся по --classic и по ссылке из v4
+    check("окно Джарвиса: v2 доступно (--classic), по умолчанию — рабочее пространство",
+          '"v2" if "--classic" in sys.argv else "v4"' in win and '"/index.html"' in win
+          and "/static/v2/index.html" in (ROOT / "web/v4/index.html").read_text(encoding="utf-8"))
 
     # --- служебные имена навыков не показываются ---
     check("навык нового ядра назван по-человечески", v2._title("nova.timer.set") == "Таймер или напоминание через время", v2._title("nova.timer.set"))

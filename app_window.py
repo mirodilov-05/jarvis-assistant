@@ -10,7 +10,8 @@ import webview
 
 BASE = Path(__file__).resolve().parent
 STATE = BASE / "data" / "window.json"
-URL = "http://127.0.0.1:50778/static/v2/index.html"  # новое окно «Джарвис 2.0»; старое — http://127.0.0.1:50778/
+# Рабочее пространство (web/v4). Прежнее окно со сферой — web/v2 (ссылка «Классическое окно» внутри, или --classic).
+URL = "http://127.0.0.1:50778/static/" + ("v2" if "--classic" in sys.argv else "v4") + "/index.html"
 
 
 def main() -> None:

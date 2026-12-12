@@ -324,6 +324,31 @@ def _telegram(text: str) -> bool:
     return False
 
 
+def _hidden_by_owner(e: Event) -> bool:
+    """Владелец скрыл или отложил этот пункт в окне (attention.py) — не беспокоим."""
+    try:
+        import attention
+        st = attention.load_state()
+    except Exception:  # noqa: BLE001
+        return False
+    key = f"pro:{e.key}"
+    until = st["snoozed"].get(key)
+    if until and until > core.now().strftime("%Y-%m-%dT%H:%M"):
+        return True
+    dis = st["dismissed"].get(key)
+    return bool(dis) and attention.RANK[attention.level_of(e.importance)] >= attention.RANK.get(dis, 3)
+
+
+def _channels(importance: int) -> list[str]:
+    """Каналы по правилам владельца: тихие часы и игра — только «срочно» и только Telegram."""
+    try:
+        import attention
+        item = {"level": attention.level_of(importance)}
+        return attention.should_notify(item, attention.load_state()["notify"], _gaming())
+    except Exception:  # noqa: BLE001
+        return ["telegram"] + ([] if _gaming() else ["voice"])
+
+
 def scan(notify: bool = True) -> dict:
     """Один проход. {loud: [...], digest: [...], quiet: n}. Состояние повторов — в data/proactive.json."""
     if "ai_models" not in set(core.setting("proactive", "off_sources", []) or []):
@@ -343,7 +368,7 @@ def scan(notify: bool = True) -> dict:
             core.log.exception("proactive models")
     with _LOCK:
         state = _load()
-        events = collect()
+        events = [e for e in collect() if not _hidden_by_owner(e)]
         new = fresh(events, state)
         loud = [e for e in new if e.importance >= LOUD]
         digest = [e for e in new if DIGEST <= e.importance < LOUD]
@@ -356,10 +381,18 @@ def scan(notify: bool = True) -> dict:
     msgs = group(loud)
     if notify and msgs and not core.setting("proactive", "muted", False):
         text = " ".join(msgs)
-        _telegram(text)
-        if not _gaming():
+        ch = _channels(max(e.importance for e in loud))
+        if "telegram" in ch:
+            _telegram(text)
+        if "voice" in ch:
             try:
                 core.speak(text, "ru")
+            except Exception:  # noqa: BLE001
+                pass
+        if "windows" in ch:
+            try:
+                import notify_win
+                notify_win.toast("важное", text)
             except Exception:  # noqa: BLE001
                 pass
         core.emit({"type": "proactive", "text": text})
@@ -429,4 +462,9 @@ def start() -> bool:
     if not core.setting("proactive", "enabled", True):
         return False
     threading.Thread(target=_loop, daemon=True, name="proactive").start()
+    try:
+        import attention
+        attention.start()          # напоминания о занятиях и домашке — каждые 5 минут
+    except Exception:  # noqa: BLE001
+        core.log.exception("attention start")
     return True

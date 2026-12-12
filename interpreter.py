@@ -162,6 +162,10 @@ def _ask_gemini(system: str, text: str, budget: float = 3.5) -> Optional[str]:
     return None
 
 
+SLEEP_CMD_RX = re.compile(r"^(?:джарвис\W*)?(?:спи|засыпай|усни|не слушай|режим сна|иди спать|молчи пока|замолчи совсем|помолчи совсем)")
+SLEEP_SAID_RX = re.compile(r"\b(?:спи|спать|засыпай|усни|не слушай|режим сна|пока не позову|совсем)\b")
+
+
 def interpret(text: str, lang: str = "ru") -> Optional[dict]:
     """{kind, command, understood, confidence, why} или None — ИИ недоступен, работает прежний путь."""
     t0 = time.time()
@@ -187,6 +191,10 @@ def interpret(text: str, lang: str = "ru") -> Optional[dict]:
     if borrowed:                    # «чат он нашел ним» → «чат Ахмад»: имя взято из примеров, а не из ваших слов — не верим
         log.warning("Gemini подставил чужое имя %s в %r — оставляю сказанное", borrowed, command)
         command, why = text, f"ИИ подставил имя «{borrowed[0]}», которого вы не говорили — выполняю как услышал"
+    if SLEEP_CMD_RX.search(command.lower()) and not SLEEP_SAID_RX.search(text.lower()):
+        # «да, умолкни» (часто из игры или видео) → не режим сна на весь день, а просто замолчать
+        log.warning("Gemini предложил режим сна для %r — сон только по прямой просьбе, просто замолкаю", text)
+        command, why = "замолчи", "сон — только если прямо сказать «спи»; сейчас просто замолкаю"
     out = {"kind": kind, "command": command, "understood": bool(data.get("understood", kind != "noise")),
            "confidence": conf, "why": why}
     LAST.clear()

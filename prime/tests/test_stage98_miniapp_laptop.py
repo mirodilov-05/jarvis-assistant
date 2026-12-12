@@ -78,6 +78,16 @@ def main():
     codes = call_unsigned()
     check("без подписи Telegram владельца — 403 на всех новых адресах", codes == [403, 403, 403], str(codes))
 
+    import psutil
+
+    class P:
+        def __init__(self, exe): self.info, self.killed = {"exe": exe}, False
+        def kill(self): self.killed = True
+    ours, other = P(str(mini.CLOUDFLARED.resolve())), P(r"C:\Program Files\cloudflared\cloudflared.exe")
+    with mock.patch.object(psutil, "process_iter", lambda attrs=None: [ours, other]):
+        n = mini._kill_stale_tunnels()
+    check("старый туннель Джарвиса закрывается, чужой cloudflared — нет", n == 1 and ours.killed and not other.killed)
+
     print("stage 98:", "FAIL" if FAILS else "OK")
     sys.exit(1 if FAILS else 0)
 

@@ -360,7 +360,26 @@ def install_cloudflared() -> None:
     part.replace(CLOUDFLARED)
 
 
+def _kill_stale_tunnels() -> int:
+    """Закрыть cloudflared, оставшийся от прошлого запуска (Джарвиса закрыли — туннель продолжал висеть).
+    Только наш exe из tools/, чужие cloudflared не трогаются."""
+    n = 0
+    try:
+        import psutil
+        mine = str(CLOUDFLARED.resolve()).lower()
+        for proc in psutil.process_iter(["exe"]):
+            if (proc.info.get("exe") or "").lower() == mine:
+                proc.kill()
+                n += 1
+    except Exception:  # noqa: BLE001
+        core.log.exception("stale cloudflared")
+    if n:
+        core.log.info("Mini App: closed %d leftover tunnel(s)", n)
+    return n
+
+
 def _tunnel() -> None:
+    _kill_stale_tunnels()
     try:
         p = subprocess.Popen([str(CLOUDFLARED), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",

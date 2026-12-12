@@ -159,7 +159,7 @@ def cloud_side():
         check("пульс ноутбука: без подписи 401; с подписью — адрес сохранён, очередь выдана",
               res[0][0] == 401 and res[1][0] == 200 and res[1][1]["queue"][0]["update_id"] == 9 and J.laptop()["url"] == "https://new.trycloudflare.com")
 
-        ap = load("app")
+        ap = load("open")
         p = ap.handler.__new__(ap.handler)
         got = {}
         p.send_response = lambda code: got.update(code=code)

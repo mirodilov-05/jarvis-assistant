@@ -1,4 +1,5 @@
 {
+  "framework": null,
   "functions": { "api/*.py": { "maxDuration": 30 } },
-  "rewrites": [{ "source": "/app", "destination": "/api/app" }, { "source": "/", "destination": "/api/health" }]
+  "rewrites": [{ "source": "/app", "destination": "/api/open" }, { "source": "/", "destination": "/api/health" }]
 }

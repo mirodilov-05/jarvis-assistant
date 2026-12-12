@@ -70,3 +70,7 @@ prime.log
 voices/packs/*_*/
 
 cloud_core/.env
+
+# Cloudflare tunnel for the Telegram Mini App (downloaded on demand)
+tools/cloudflared.exe
+tools/cloudflared.part

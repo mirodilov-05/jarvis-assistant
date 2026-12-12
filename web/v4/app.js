@@ -353,11 +353,22 @@
         steps: [`Установите Ollama, затем в терминале: <code>ollama pull qwen2.5:7b</code>.`, `В <code>config.toml</code>, раздел <code>[orchestrator]</code>: <code>local_model = "qwen2.5:7b"</code>, и перезапустите Джарвиса.`],
         links: [["https://ollama.com/download", "Скачать Ollama"]] });
 
+
+      const ma = await api("/api/miniapp").catch(() => null);
+      const maSteps = [`Сначала подключите Telegram-бота (выше) и нажмите «Это я».`,
+        `Включите переключатель. Джарвис поднимет защищённый адрес https (Cloudflare, бесплатно; при первом включении скачается cloudflared ≈ 60 МБ с GitHub Cloudflare) и поставит боту кнопку «Джарвис».`,
+        `Откройте бота в Telegram → кнопка «Джарвис» внизу (или команда /app). Открыть приложение можете только вы — Telegram подписывает каждый запрос.`];
+      const maOn = !!(ma && ma.enabled);
+      const maInfo = !ma ? `<div class="note conn-note">Нужен перезапуск Джарвиса, чтобы появилось мини-приложение.</div>`
+        : `<div class="note conn-note">${ma.url ? `Работает: ${esc(ma.url)}` : maOn ? (ma.busy ? "Запускаю…" : "Включено, адрес ещё не готов") : "Выключено — из интернета к нему не попасть."}${ma.error ? ` · <span style="color:var(--red)">${esc(ma.error)}</span>` : ""}</div>`;
+      const miniapp = card({ icon: "sparkles", t: "Мини-приложение в Telegram", what: "главное, задачи, одобрения и команды Джарвису прямо в Telegram", cost: "бесплатно", ok: !!(ma && ma.url), steps: maSteps,
+        links: [],
+        form: maInfo + (ma ? `<div class="set-row" style="padding:0"><div class="row-main"><div class="row-t">Включить мини-приложение</div><div class="row-s">${ma.bot && ma.owner ? "бот готов" : "сначала бот и «Это я»"}</div></div><button class="switch" role="switch" aria-checked="${maOn}" data-act="miniapp" aria-label="Мини-приложение" ${ma.bot && ma.owner ? "" : "disabled"}></button></div>` : "") });
       const total = AIS.length + 5, done = aiOk + ["calendar", "bot", "telegram", "email"].filter((k) => on[k]?.on).length + (has.local ? 1 : 0);
       const intro = `<div class="sec-b conn-intro"><div><b>Подключено ${done} из ${total}.</b> Ключ вставляете вы — Джарвис хранит его только в Диспетчере учётных данных Windows и обратно не показывает. После вставки сразу идёт проверочный запрос.</div>
         <div class="note">Подписка ChatGPT Plus, Claude Pro или Gemini Advanced не даёт ключа API — ключ и оплата отдельные. Для работы хватает бесплатных Groq и Gemini.</div></div>`;
       return sec("Подключения", "plug", intro)
-        + `<div class="cols-2"><div class="stack">${sec("Сервисы", "plug", `<ul class="conn-list">${cal}${botCard}${mail}${tg}</ul>`, { meta: "календарь, бот, почта, Telegram" })}</div>
+        + `<div class="cols-2"><div class="stack">${sec("Сервисы", "plug", `<ul class="conn-list">${cal}${botCard}${miniapp}${mail}${tg}</ul>`, { meta: "календарь, бот, почта, Telegram" })}</div>
            <div class="stack">${sec("ИИ-модели", "brain", `<ul class="conn-list">${ais.join("")}${local}</ul>`, { meta: `ключей: ${aiOk} из ${AIS.length}` })}</div></div>`;
     },
 
@@ -459,6 +470,11 @@
   }
 
   const ACTS = {
+    async miniapp(b) {
+      const on = b.getAttribute("aria-checked") !== "true";
+      const r = await api("/api/miniapp", "POST", { enabled: on }); toast(r.message, "ok"); render();
+      if (on) setTimeout(() => { if (S.page === "connect") render(); }, 20000);
+    },
     async "bot-owner"(b) { await api("/api/remote", "POST", { owner_id: +b.dataset.id }); toast("Бот привязан к вам", "ok"); render(); },
     async "task-done"(b) { await api(`/api/tasks/${b.dataset.id}`, "PATCH", { done: true }); toast("Задача выполнена", "ok"); softRefresh(); },
     async "task-postpone"(b) {

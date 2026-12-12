@@ -1,0 +1,358 @@
+"""Telegram Mini App: Jarvis inside Telegram (the «Джарвис» menu button of your bot, or /app).
+
+Safety first:
+  • the Mini App has its OWN tiny server (127.0.0.1:50786) with only its own routes: the main Jarvis server
+    (/api/command, keys, settings…) is never exposed to the internet;
+  • every request carries Telegram's signed initData; it is checked with HMAC-SHA256 against your bot token
+    (https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), must be fresh (24 h)
+    and must come from the bot's owner (remote.owner_id). Anyone else gets 403;
+  • approvals are shown first and run only after your confirmation in Telegram, like in the window.
+
+Telegram opens Mini Apps only over HTTPS. Two ways:
+  • [miniapp] url = "https://your-domain/…" in config — your own HTTPS address that proxies to port 50786;
+  • otherwise a Cloudflare quick tunnel (tools/cloudflared.exe, downloaded when you switch the Mini App on in
+    «Подключения»). Its address changes on every start; Jarvis updates the bot's menu button each time.
+Off by default: nothing is opened to the internet until the owner switches it on.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import hmac
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+import core
+
+PORT = 50786
+WEB = core.BASE / "web" / "tg"
+SPHERE = core.BASE / "web" / "v2" / "sphere.js"
+TOOLS = core.BASE / "tools"
+CLOUDFLARED = TOOLS / "cloudflared.exe"
+CF_DOWNLOAD = "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe"
+MAX_AGE = 24 * 3600
+_URL_RX = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
+
+STATE: dict = {"server": False, "url": "", "tunnel": None, "error": "", "busy": False, "loop": None}
+_lock = threading.Lock()
+
+
+def enabled() -> bool:
+    return bool(core.setting("miniapp", "enabled", False))
+
+
+def manual_url() -> str:
+    u = str(core.setting("miniapp", "url", "") or "").strip()
+    return u if u.startswith("https://") else ""
+
+
+def _bot():
+    import remote_bot
+    return remote_bot
+
+
+# ---------------------------------------------------------------------------
+# Telegram initData check
+# ---------------------------------------------------------------------------
+
+def check_init_data(init_data: str, bot_token: str, owner: int, now: float | None = None) -> tuple[bool, str, dict]:
+    """(ok?, why not, user). Only the owner, only a fresh and correctly signed initData."""
+    if not init_data or not bot_token or not owner:
+        return False, "not configured", {}
+    data = dict(urllib.parse.parse_qsl(init_data, keep_blank_values=True))
+    got = data.pop("hash", "")
+    if not got:
+        return False, "no hash", {}
+    check = "\n".join(f"{k}={v}" for k, v in sorted(data.items()))
+    secret = hmac.new(b"WebAppData", bot_token.encode(), hashlib.sha256).digest()
+    if not hmac.compare_digest(hmac.new(secret, check.encode(), hashlib.sha256).hexdigest(), got):
+        return False, "bad signature", {}
+    try:
+        age = (now if now is not None else time.time()) - int(data.get("auth_date", "0"))
+    except ValueError:
+        return False, "bad date", {}
+    if age > MAX_AGE or age < -300:
+        return False, "expired", {}
+    try:
+        user = json.loads(data.get("user") or "{}")
+    except json.JSONDecodeError:
+        user = {}
+    if int(user.get("id") or 0) != int(owner):
+        return False, "not owner", user
+    return True, "", user
+
+
+# ---------------------------------------------------------------------------
+# What the Mini App shows and does (only these)
+# ---------------------------------------------------------------------------
+
+def _ws():
+    return sys.modules.get("jarvis_plugin_workspace_api")
+
+
+def home() -> dict:
+    ws = _ws()
+    h = ws.home() if ws else {}
+    out = {"greeting": h.get("greeting", "Джарвис"), "date_text": h.get("date_text", ""),
+           "attention": [{k: i.get(k) for k in ("key", "title", "level", "reason", "due_text", "source", "kind", "ref", "action")}
+                         for i in (h.get("attention") or [])[:8]],
+           "tasks": [{k: t.get(k) for k in ("id", "text", "due_text", "level")} for t in ((h.get("tasks") or {}).get("mine") or [])[:10]],
+           "today": [{k: e.get(k) for k in ("title", "start", "all_day", "source")} for e in ((h.get("schedule") or {}).get("items") or [])[:8]],
+           "calendar": bool((h.get("schedule") or {}).get("calendar_connected")),
+           "approvals": []}
+    try:
+        import approvals
+        out["approvals"] = [{"n": a["n"], "title": a.get("title", ""), "kind": a.get("kind_title") or a.get("kind", "")}
+                            for a in approvals.pending()][:10]
+    except Exception:  # noqa: BLE001
+        core.log.exception("miniapp approvals")
+    return out
+
+
+def command(text: str) -> str:
+    core.emit({"type": "message", "role": "user", "text": "📱 " + text, "lang": "ru", "source": "мини-приложение"})
+    reply = core.process(text, "ru", "телеграм") or "Готово."
+    core.emit({"type": "message", "role": "jarvis", "text": reply, "lang": "ru", "source": "мини-приложение"})
+    return reply
+
+
+def task_done(tid: str) -> bool:
+    tasks = sys.modules.get("jarvis_plugin_tasks")
+    return bool(tasks and tasks.update_task(tid, done=True))
+
+
+def approval(n: int, action: str) -> tuple[bool, str]:
+    import approvals
+    if action == "show":
+        text = approvals.show(n)
+        return text is not None, text or "Такого одобрения нет."
+    approvals.show(n)                      # the preview was on the screen next to the button
+    if action == "approve":
+        return approvals.approve(n, by="владелец (Telegram)")
+    if action == "reject":
+        return approvals.reject(n, by="владелец (Telegram)")
+    return False, "Неизвестное действие."
+
+
+# ---------------------------------------------------------------------------
+# The Mini App's own server
+# ---------------------------------------------------------------------------
+
+def make_app():
+    from aiohttp import web
+
+    def _file(path, ctype):
+        async def h(_r):
+            if not path.exists():
+                raise web.HTTPNotFound()
+            return web.FileResponse(path, headers={"Cache-Control": "no-store", "Content-Type": ctype})
+        return h
+
+    @web.middleware
+    async def auth(r, handler):
+        if r.path.startswith("/api/"):
+            bot = _bot()
+            ok, why, _u = check_init_data(r.headers.get("X-Init-Data", ""), bot.token(), bot.owner_id())
+            if not ok:
+                core.log.warning("Mini App: refused (%s)", why)
+                return web.json_response({"ok": False, "message": "Нет доступа" if why == "not owner" else "Откройте из Telegram"},
+                                         status=403)
+        resp = await handler(r)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        return resp
+
+    async def j_home(_r):
+        return web.json_response(await asyncio.to_thread(home))
+
+    async def j_command(r):
+        body = await r.json()
+        text = str(body.get("text", "")).strip()[:500]
+        if not text:
+            raise web.HTTPBadRequest()
+        return web.json_response({"ok": True, "reply": await asyncio.to_thread(command, text)})
+
+    async def j_task(r):
+        body = await r.json()
+        tid = str(body.get("id", ""))
+        if not re.fullmatch(r"[\w-]{1,64}", tid):
+            raise web.HTTPBadRequest()
+        return web.json_response({"ok": await asyncio.to_thread(task_done, tid)})
+
+    async def j_approval(r):
+        body = await r.json()
+        try:
+            n, action = int(body.get("n")), str(body.get("action"))
+        except (TypeError, ValueError):
+            raise web.HTTPBadRequest()
+        if action not in ("show", "approve", "reject"):
+            raise web.HTTPBadRequest()
+        ok, text = await asyncio.to_thread(approval, n, action)
+        core.emit({"type": "j3"})
+        return web.json_response({"ok": ok, "message": text})
+
+    app = web.Application(middlewares=[auth], client_max_size=64 * 1024)
+    app.router.add_get("/", _file(WEB / "index.html", "text/html; charset=utf-8"))
+    app.router.add_get("/app.js", _file(WEB / "app.js", "text/javascript; charset=utf-8"))
+    app.router.add_get("/app.css", _file(WEB / "app.css", "text/css; charset=utf-8"))
+    app.router.add_get("/sphere.js", _file(SPHERE, "text/javascript; charset=utf-8"))
+    app.router.add_get("/api/home", j_home)
+    app.router.add_post("/api/command", j_command)
+    app.router.add_post("/api/task", j_task)
+    app.router.add_post("/api/approval", j_approval)
+    return app
+
+
+def _serve() -> None:
+    from aiohttp import web
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    STATE["loop"] = loop
+    runner = web.AppRunner(make_app())
+    loop.run_until_complete(runner.setup())
+    try:
+        loop.run_until_complete(web.TCPSite(runner, "127.0.0.1", PORT).start())
+    except OSError as e:
+        STATE["error"] = f"порт {PORT} занят: {e}"
+        STATE["server"] = False
+        return
+    STATE["server"] = True
+    loop.run_forever()
+
+
+# ---------------------------------------------------------------------------
+# HTTPS address: your own or a Cloudflare quick tunnel
+# ---------------------------------------------------------------------------
+
+def install_cloudflared() -> None:
+    """Official Cloudflare release from GitHub (only when the owner switches the Mini App on)."""
+    import requests
+    TOOLS.mkdir(exist_ok=True)
+    part = CLOUDFLARED.with_suffix(".part")
+    with requests.get(CF_DOWNLOAD, stream=True, timeout=60) as r:
+        r.raise_for_status()
+        with open(part, "wb") as f:
+            for chunk in r.iter_content(1 << 20):
+                f.write(chunk)
+    if part.stat().st_size < 5_000_000:
+        part.unlink(missing_ok=True)
+        raise RuntimeError("скачался не тот файл")
+    part.replace(CLOUDFLARED)
+
+
+def _tunnel() -> None:
+    try:
+        p = subprocess.Popen([str(CLOUDFLARED), "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{PORT}"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError as e:
+        STATE["error"] = f"cloudflared не запустился ({e}). Возможно, его заблокировал Windows (Smart App Control)."
+        return
+    STATE["tunnel"] = p
+    for line in p.stdout:
+        m = _URL_RX.search(line)
+        if m and STATE["url"] != m.group(0):
+            set_url(m.group(0))
+    if STATE["tunnel"] is p:
+        STATE["tunnel"], STATE["url"] = None, ""
+        if enabled():
+            STATE["error"] = "туннель закрылся — переключите мини-приложение ещё раз"
+
+
+def set_url(url: str) -> None:
+    STATE["url"], STATE["error"] = url, ""
+    core.log.info("Mini App: %s", url)
+    menu(url)
+    core.emit({"type": "v3"})
+
+
+def menu(url: str | None) -> None:
+    """The bot's menu button opens the Mini App (or goes back to the command list)."""
+    bot = _bot()
+    if not bot.token():
+        return
+    try:
+        if url:
+            bot.call("setChatMenuButton", menu_button={"type": "web_app", "text": "Джарвис", "web_app": {"url": url}})
+            if bot.owner_id():
+                bot.call("sendMessage", chat_id=bot.owner_id(), text="Мини-приложение Джарвиса готово: кнопка «Джарвис» внизу чата.",
+                         reply_markup={"inline_keyboard": [[{"text": "Открыть Джарвис", "web_app": {"url": url}}]]})
+        else:
+            bot.call("setChatMenuButton", menu_button={"type": "commands"})
+    except Exception as e:  # noqa: BLE001
+        STATE["error"] = f"Telegram: {str(e)[:120]}"
+
+
+def start() -> None:
+    """Server + HTTPS address. Safe to call again."""
+    with _lock:
+        if STATE["busy"]:
+            return
+        STATE["busy"] = True
+    try:
+        STATE["error"] = ""
+        if not STATE["server"]:
+            threading.Thread(target=_serve, name="miniapp-server", daemon=True).start()
+            for _ in range(50):
+                if STATE["server"] or STATE["error"]:
+                    break
+                time.sleep(0.1)
+        if manual_url():
+            set_url(manual_url())
+        elif not STATE["tunnel"]:
+            if not CLOUDFLARED.exists():
+                try:
+                    install_cloudflared()
+                except Exception as e:  # noqa: BLE001
+                    STATE["error"] = f"не скачался cloudflared: {str(e)[:120]}"
+                    return
+            threading.Thread(target=_tunnel, name="miniapp-tunnel", daemon=True).start()
+    finally:
+        STATE["busy"] = False
+
+
+def stop() -> None:
+    p, STATE["tunnel"] = STATE["tunnel"], None
+    if p:
+        p.terminate()
+    STATE["url"] = ""
+    menu(None)
+
+
+def status() -> dict:
+    bot = _bot()
+    return {"enabled": enabled(), "url": STATE["url"], "server": STATE["server"], "busy": STATE["busy"],
+            "tunnel": bool(STATE["tunnel"]), "manual": bool(manual_url()), "cloudflared": CLOUDFLARED.exists(),
+            "error": STATE["error"], "bot": bool(bot.token()), "owner": bool(bot.owner_id())}
+
+
+@core.on_start
+def _autostart() -> None:
+    if enabled():
+        threading.Thread(target=start, name="miniapp-start", daemon=True).start()
+
+
+@core.api_route("GET", "/api/miniapp")
+async def api_status(_r):
+    from aiohttp import web
+    return web.json_response(status())
+
+
+@core.api_route("POST", "/api/miniapp")
+async def api_set(r):
+    from aiohttp import web
+    body = await r.json()
+    on = bool(body.get("enabled"))
+    core.save_setting("miniapp", "enabled", on)
+    if on:
+        threading.Thread(target=start, name="miniapp-start", daemon=True).start()
+        msg = "Включаю мини-приложение. Через полминуты в чате бота появится кнопка «Джарвис»."
+    else:
+        await asyncio.to_thread(stop)
+        msg = "Мини-приложение выключено, из интернета к нему больше не попасть."
+    return web.json_response({"ok": True, "message": msg, **status()})

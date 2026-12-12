@@ -246,6 +246,14 @@ def handle_text(chat: int, text: str, voice: bool = False) -> None:
             creator = sys.modules.get("jarvis_plugin_creator")
             title, text = creator.last_text() if creator and creator.LAST["text"] else ("", LAST_SENT["text"])
             send(chat, (f"📌 {title}\n\n{text}" if title and text else text) or "Пока нечего отправлять.")
+    elif cmd in ("/app", "приложение", "мини-приложение"):
+        app = sys.modules.get("jarvis_plugin_tg_miniapp")
+        url = app.STATE["url"] if app else ""
+        if url:
+            call("sendMessage", chat_id=chat, text="Мини-приложение Джарвиса:",
+                 reply_markup={"inline_keyboard": [[{"text": "Открыть Джарвис", "web_app": {"url": url}}]]})
+        else:
+            send(chat, "Мини-приложение выключено. Включите его в окне Джарвиса → «Подключения» → «Мини-приложение».")
     elif cmd in ("/status", "статус"):
         send(chat, status_text())
     elif cmd == "/run":

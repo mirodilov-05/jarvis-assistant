@@ -303,6 +303,20 @@ body.is-mini .app, body.is-mini .tabbar { display: none !important; }
 .mini-state { font-size: var(--t-xs); font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .4px; }
 .mini-phrase { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* ---- подключения ------------------------------------------------------------------------------------------------- */
+.conn-intro { display: flex; flex-direction: column; gap: 6px; padding-top: 0; }
+.conn-list { list-style: none; margin: 0; padding: 0; }
+.conn-item { padding: var(--s3) var(--s4); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--s2); }
+.conn-item:first-child { border-top: 0; }
+.conn-head { display: flex; align-items: center; gap: var(--s3); }
+.conn-head .lead { color: var(--muted); }
+.conn-steps { margin: 0; padding-left: 20px; color: var(--fg-2); font-size: var(--t-sm); display: flex; flex-direction: column; gap: 2px; }
+.conn-steps code, .conn-item code { font: var(--t-xs) var(--mono); background: var(--bg-2); padding: 1px 5px; border-radius: var(--radius-xs); }
+.conn-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.conn-form { display: flex; gap: 6px; flex-wrap: wrap; }
+.conn-form .input { flex: 1 1 160px; min-width: 0; height: 30px; }
+.conn-note { font-size: var(--t-sm); }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ---- адаптив ------------------------------------------------------------------------------------------------------- */

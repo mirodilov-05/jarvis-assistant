@@ -324,6 +324,15 @@ def t_files():
                                                   "examples/jsm/shaders/OutputShader.js"))
           and "SPDX-License-Identifier: MIT" in (vend / "build/three.module.js").read_text(encoding="utf-8")[:300])
     check("настройки: выбор сферы и числа нейронов", 'data-orb="mode"' in js and 'data-orb="neurons"' in js)
+    # подключения: ссылки, куда вставить ключ, безопасность ввода
+    check("подключения: страница и ссылки на ключи всех провайдеров", "connect: {" in js and "async connect()" in js
+          and all(u in js for u in ("https://console.groq.com/keys", "https://aistudio.google.com/apikey", "https://console.anthropic.com/settings/keys",
+                                     "https://platform.openai.com/api-keys", "https://platform.deepseek.com/api_keys", "https://t.me/BotFather",
+                                     "https://my.telegram.org/apps", "https://calendar.google.com/calendar/r/settings")))
+    import cloud
+    check("подключения: есть карточка для каждого ИИ-провайдера Джарвиса", all(f'["{k}", ' in js for k in ("groq", "gemini", *cloud.EXTRA)))
+    check("подключения: ключи — в /api/keys, поля скрытые, ссылки в новой вкладке", '"/api/keys", "POST"' in js and 'type="password" autocomplete="off"' in js
+          and 'target="_blank" rel="noopener"' in js and "/api/connections/calendar_add" in js and "/api/connections/telegram_signin" in js)
     import notify_win
     calls = []
 

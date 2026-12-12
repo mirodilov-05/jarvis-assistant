@@ -18,6 +18,7 @@
     comms: { t: "Связь", i: "messages-square" },
     approvals: { t: "Одобрения", i: "shield-check" },
     activity: { t: "Активность", i: "activity" },
+    connect: { t: "Подключения", i: "plug" },
     settings: { t: "Настройки", i: "settings" },
   };
   const LV = { critical: "Срочно", high: "Важно", normal: "Обычное", background: "Фон" };
@@ -292,6 +293,74 @@
       return sec("Процессы", "bot", wfs) + sec("Журнал действий", "activity", log, { meta: "каждое одобрение и выполнение" });
     },
 
+    /* Подключения: где взять каждый ключ (прямые ссылки), куда вставить и проверка живым запросом.
+       Ключи уходят только в Диспетчер учётных данных Windows (/api/keys) и обратно в окно не возвращаются. */
+    async connect() {
+      const [s, bot] = await Promise.all([api("/api/j4/settings"), api("/api/remote").catch(() => null)]);
+      const has = Object.fromEntries(s.ai.map((x) => [x.id, x.key]));
+      const on = Object.fromEntries(s.integrations.map((x) => [x.id, x]));
+      const link = (href, text) => `<a class="btn sm" href="${href}" target="_blank" rel="noopener">${I("external-link", 13)}${text}</a>`;
+      const stat = (ok, yes = "подключено", no = "не подключено") => `<span class="tag ${ok ? "ok" : ""}">${ok ? yes : no}</span>`;
+      const keyForm = (name, ph, label) => `<form class="conn-form" data-form="key" data-name="${name}"><input class="input" name="value" type="password" autocomplete="off" spellcheck="false" placeholder="${ph}" aria-label="${label}"><button class="btn sm primary" type="submit">Сохранить и проверить</button></form>`;
+      const card = (o) => `<li class="conn-item"><div class="conn-head"><span class="lead">${I(o.icon || "key-round")}</span><div class="row-main"><div class="row-t">${o.t} <span class="note">· ${o.cost}</span></div><div class="row-s">${o.what}</div></div>${stat(o.ok)}</div>
+        ${o.steps ? `<ol class="conn-steps">${o.steps.map((x) => `<li>${x}</li>`).join("")}</ol>` : ""}
+        <div class="conn-acts">${o.links.map(([h, t]) => link(h, t)).join("")}</div>${o.form || ""}</li>`;
+
+      const AIS = [
+        ["groq", "Groq", "речь → текст и быстрые ответы", "бесплатно", [["https://console.groq.com/keys", "Получить ключ"]], "gsk_…"],
+        ["gemini", "Google Gemini", "понимает непонятные фразы, исследователь в консилиуме", "бесплатно", [["https://aistudio.google.com/apikey", "Получить ключ"]], "AIza…"],
+        ["openrouter", "OpenRouter", "один ключ — десятки моделей", "есть бесплатные модели", [["https://openrouter.ai/keys", "Получить ключ"]], "sk-or-…"],
+        ["mistral", "Mistral", "запасная модель", "есть бесплатный тариф", [["https://console.mistral.ai/api-keys", "Получить ключ"]], "ключ Mistral"],
+        ["anthropic", "Anthropic Claude", "архитектор в консилиуме", "платно, по запросам", [["https://console.anthropic.com/settings/keys", "Получить ключ"], ["https://console.anthropic.com/settings/billing", "Пополнить баланс"]], "sk-ant-…"],
+        ["openai", "OpenAI GPT", "рецензент в консилиуме", "платно, по запросам", [["https://platform.openai.com/api-keys", "Получить ключ"], ["https://platform.openai.com/settings/organization/billing/overview", "Пополнить баланс"]], "sk-…"],
+        ["deepseek", "DeepSeek", "инженер в консилиуме", "платно, дёшево", [["https://platform.deepseek.com/api_keys", "Получить ключ"], ["https://platform.deepseek.com/top_up", "Пополнить баланс"]], "sk-…"],
+        ["xai", "xAI Grok", "дополнительный поиск и другой взгляд", "платно", [["https://console.x.ai/", "Получить ключ"]], "xai-…"],
+      ];
+      const ais = AIS.map(([id, t, what, cost, links, ph]) => card({ t, what, cost, links, ok: has[id], form: keyForm(id, has[id] ? "Новый ключ, чтобы заменить" : ph, "Ключ " + t) }));
+      const aiOk = AIS.filter(([id]) => has[id]).length;
+
+      const calSteps = [`Google: откройте настройки календаря → слева выберите свой календарь → «Интеграция календаря» → скопируйте <b>«Секретный адрес в формате iCal»</b>.`,
+        `Яндекс: в календаре — ⋯ у календаря → «Настроить» → «Экспорт» → ссылка ICS. Outlook: «Общие календари» → «Опубликовать календарь» → ссылка ICS.`,
+        `Вставьте ссылку ниже. Джарвис только читает события.`];
+      const cal = card({ icon: "calendar", t: "Календарь", what: "события на главной, напоминания перед занятиями и встречами", cost: "бесплатно", ok: on.calendar?.on, steps: calSteps,
+        links: [["https://calendar.google.com/calendar/r/settings", "Google Календарь"], ["https://calendar.yandex.ru/", "Яндекс Календарь"], ["https://outlook.live.com/calendar/", "Outlook"]],
+        form: `<form class="conn-form" data-form="cal"><input class="input" name="url" type="password" autocomplete="off" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label="Ссылка на календарь"><button class="btn sm primary" type="submit">Подключить</button></form>` });
+
+      const b = bot || {};
+      const botSteps = [`Откройте @BotFather → отправьте <b>/newbot</b> → придумайте имя → скопируйте токен (вида 123456789:AA…).`,
+        `Вставьте токен ниже.`, `Напишите своему боту любое сообщение — здесь появится кнопка «Это я». Только вы сможете им управлять.`];
+      const pend = b.pending && !b.owner_id ? `<div class="conn-acts"><button class="btn sm primary" data-act="bot-owner" data-id="${+b.pending.id}">Это я: ${esc(b.pending.name || b.pending.username || b.pending.id)}</button></div>` : "";
+      const botCard = card({ icon: "bot", t: "Telegram-бот", what: "команды Джарвису с телефона и уведомления о важном", cost: "бесплатно", ok: on.bot?.on, steps: botSteps,
+        links: [["https://t.me/BotFather", "Открыть @BotFather"], ...(b.username ? [[`https://t.me/${encodeURIComponent(b.username)}`, `Написать @${esc(b.username)}`]] : [])],
+        form: (b.has_token ? `<div class="note conn-note">Токен сохранён${b.owner_id ? ", владелец привязан" : " — осталось написать боту и нажать «Это я»"}${b.auth_error ? ". Telegram отклонил токен — вставьте новый" : ""}.</div>` : "") + pend
+          + keyForm("telegram_bot", b.has_token ? "Новый токен, чтобы заменить" : "123456789:AA…", "Токен бота") });
+
+      const tgSteps = [`Войдите на my.telegram.org своим номером → «API development tools» → создайте приложение (название любое) → скопируйте <b>api_id</b> и <b>api_hash</b>.`,
+        `Вставьте их ниже, затем номер телефона — Telegram пришлёт код в приложение.`, `Введите код. Если включён облачный пароль — введите и его (он не сохраняется).`];
+      const tg = card({ icon: "messages-square", t: "Личный Telegram", what: "непрочитанные чаты, чтение и ответы по вашей просьбе (отправка — только после «да»)", cost: "бесплатно", ok: on.telegram?.on, steps: tgSteps,
+        links: [["https://my.telegram.org/apps", "Открыть my.telegram.org"]],
+        form: on.telegram?.on ? "" : `<form class="conn-form" data-form="tg1"><input class="input" name="api_id" inputmode="numeric" placeholder="api_id" aria-label="api_id"><input class="input" name="api_hash" type="password" autocomplete="off" placeholder="api_hash" aria-label="api_hash"><button class="btn sm" type="submit">1. Сохранить</button></form>
+          <form class="conn-form" data-form="tg2"><input class="input" name="phone" type="tel" placeholder="+998…" aria-label="Номер телефона"><button class="btn sm" type="submit">2. Прислать код</button></form>
+          <form class="conn-form" data-form="tg3"><input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" placeholder="код из Telegram" aria-label="Код"><input class="input" name="password" type="password" autocomplete="off" placeholder="облачный пароль, если есть" aria-label="Облачный пароль"><button class="btn sm primary" type="submit">3. Войти</button></form>` });
+
+      const mailSteps = [`Нужен <b>пароль приложения</b>, обычный пароль не подойдёт. Для Gmail сначала включите двухэтапную проверку.`, `Вставьте адрес и пароль приложения ниже — Джарвис проверит ящик. Он только читает письма; ответы — черновики, отправка только после вашего «да».`];
+      const mail = card({ icon: "mail", t: "Почта", what: "письма, ждущие ответа, дела и сроки из переписки", cost: "бесплатно", ok: on.email?.on, steps: mailSteps,
+        links: [["https://myaccount.google.com/apppasswords", "Пароль приложения Gmail"], ["https://id.yandex.ru/security/app-passwords", "Яндекс"], ["https://account.mail.ru/user/2-step-auth/passwords", "Mail.ru"]],
+        form: (on.email?.on ? `<div class="note conn-note">Подключено: ${esc(on.email.detail)}. Можно добавить ещё один ящик.</div>` : "")
+          + `<form class="conn-form" data-form="mail"><input class="input" name="address" type="email" placeholder="адрес почты" aria-label="Адрес почты"><input class="input" name="password" type="password" autocomplete="off" placeholder="пароль приложения" aria-label="Пароль приложения"><button class="btn sm primary" type="submit">Подключить</button></form>` });
+
+      const local = card({ icon: "brain", t: "Локальная модель (Ollama)", what: "бесплатно, приватно, без интернета", cost: "бесплатно", ok: has.local,
+        steps: [`Установите Ollama, затем в терминале: <code>ollama pull qwen2.5:7b</code>.`, `В <code>config.toml</code>, раздел <code>[orchestrator]</code>: <code>local_model = "qwen2.5:7b"</code>, и перезапустите Джарвиса.`],
+        links: [["https://ollama.com/download", "Скачать Ollama"]] });
+
+      const total = AIS.length + 5, done = aiOk + ["calendar", "bot", "telegram", "email"].filter((k) => on[k]?.on).length + (has.local ? 1 : 0);
+      const intro = `<div class="sec-b conn-intro"><div><b>Подключено ${done} из ${total}.</b> Ключ вставляете вы — Джарвис хранит его только в Диспетчере учётных данных Windows и обратно не показывает. После вставки сразу идёт проверочный запрос.</div>
+        <div class="note">Подписка ChatGPT Plus, Claude Pro или Gemini Advanced не даёт ключа API — ключ и оплата отдельные. Для работы хватает бесплатных Groq и Gemini.</div></div>`;
+      return sec("Подключения", "plug", intro)
+        + `<div class="cols-2"><div class="stack">${sec("Сервисы", "plug", `<ul class="conn-list">${cal}${botCard}${mail}${tg}</ul>`, { meta: "календарь, бот, почта, Telegram" })}</div>
+           <div class="stack">${sec("ИИ-модели", "brain", `<ul class="conn-list">${ais.join("")}${local}</ul>`, { meta: `ключей: ${aiOk} из ${AIS.length}` })}</div></div>`;
+    },
+
     async settings() {
       const s = await api("/api/j4/settings");
       const n = s.notify;
@@ -308,7 +377,7 @@
       const op = window.JVOrb?.prefs || { mode: "brain", neurons: 2 };
       const orb = `<div class="set-row"><div class="row-main"><div class="row-t">Сфера</div><div class="row-s">На главной и в «Ассистенте». Клик — слушать, двойной клик — мини-режим</div></div><select class="input" data-orb="mode">${[["brain", "3D-мозг"], ["light", "Лёгкая (для слабого ПК)"], ["off", "Не показывать"]].map(([k, t]) => `<option value="${k}" ${op.mode === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div class="set-row"><div class="row-main"><div class="row-t">Нейронов в мозге</div><div class="row-s">Больше — красивее, но нагрузка на видеокарту выше. В игре сфера не рисуется</div></div><select class="input" data-orb="neurons">${[[1, "Обычно · 1 400"], [2, "Больше · 2 800"], [3, "Максимум · 4 200"]].map(([k, t]) => `<option value="${k}" ${+op.neurons === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
-      return `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme + orb)}</div><div class="stack">${sec("Интеграции", "messages-square", integ)}${sec("ИИ-провайдеры", "brain", ai)}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
+      return `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme + orb)}</div><div class="stack">${sec("Интеграции", "messages-square", integ, { right: `<a class="link" href="#connect">${I("plug", 14)}Подключить</a>` })}${sec("ИИ-провайдеры", "brain", ai, { right: `<a class="link" href="#connect">${I("key-round", 14)}Ключи и ссылки</a>` })}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
     },
   };
 
@@ -390,6 +459,7 @@
   }
 
   const ACTS = {
+    async "bot-owner"(b) { await api("/api/remote", "POST", { owner_id: +b.dataset.id }); toast("Бот привязан к вам", "ok"); render(); },
     async "task-done"(b) { await api(`/api/tasks/${b.dataset.id}`, "PATCH", { done: true }); toast("Задача выполнена", "ok"); softRefresh(); },
     async "task-postpone"(b) {
       const base = b.dataset.due ? new Date(b.dataset.due) : new Date();
@@ -455,6 +525,37 @@
       if (k === "muted") await api("/api/j3/mute", "POST", { muted: on }); else await api("/api/j4/notify", "POST", { [k]: on });
       s.setAttribute("aria-checked", on); toast("Сохранено", "ok"); })));
     $$("[data-theme-select]", root).forEach((s) => s.addEventListener("change", () => setTheme(s.value)));
+    const cform = (name, fn) => $$(`[data-form=${name}]`, root).forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); busyBtn(f.querySelector("button"), () => fn(f)); }));
+    cform("key", async (f) => {
+      const value = f.value.value.trim(); if (!value) return toast("Вставьте ключ", "bad");
+      const r = await api("/api/keys", "POST", { name: f.dataset.name, value }); f.reset();
+      toast(r.message || "Сохранено", r.ok ? "ok" : "bad"); render();
+    });
+    cform("cal", async (f) => {
+      const url = f.url.value.trim().replace(/^webcal:/i, "https:");
+      if (!/^https:\/\/\S+$/i.test(url)) return toast("Нужна ссылка https://… на календарь (iCal/ICS)", "bad");
+      const r = await api("/api/connections/calendar_add", "POST", { url }); f.reset(); toast(r.message || "Календарь подключён", "ok"); softRefresh();
+    });
+    cform("mail", async (f) => {
+      const address = f.address.value.trim(), password = f.password.value.trim();
+      if (!address || !password) return toast("Нужны адрес и пароль приложения", "bad");
+      const r = await api("/api/connections/email_add", "POST", { address, password }); f.reset(); toast(r.message, r.ok ? "ok" : "bad"); render();
+    });
+    cform("tg1", async (f) => {
+      if (!/^\d+$/.test(f.api_id.value.trim()) || !f.api_hash.value.trim()) return toast("api_id — число, api_hash — строка с my.telegram.org", "bad");
+      await api("/api/connections/telegram_creds", "POST", { api_id: f.api_id.value.trim(), api_hash: f.api_hash.value.trim() }); f.api_hash.value = ""; toast("Сохранено. Теперь номер телефона", "ok");
+    });
+    cform("tg2", async (f) => {
+      const r = await api("/api/connections/telegram_code", "POST", { phone: f.phone.value.trim() });
+      toast(r.step === "already" ? "Telegram уже подключён" : r.step === "code_sent" ? "Код отправлен в Telegram" : String(r.step), r.step === "code_sent" || r.step === "already" ? "ok" : "bad");
+      if (r.step === "already") render();
+    });
+    cform("tg3", async (f) => {
+      const r = await api("/api/connections/telegram_signin", "POST", { code: f.code.value.trim(), password: f.password.value });
+      f.password.value = "";
+      if (r.ok) { toast("Telegram подключён", "ok"); render(); }
+      else toast(r.step === "password_needed" ? "Нужен облачный пароль Telegram — введите его и нажмите «Войти»" : String(r.step), "bad");
+    });
     $$("[data-orb]", root).forEach((s) => s.addEventListener("change", () => { if (s.dataset.orb === "mode") window.JVOrb?.setMode(s.value); else window.JVOrb?.setNeurons(s.value); toast("Сохранено", "ok"); }));
   }
 

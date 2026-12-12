@@ -211,9 +211,18 @@ def correct(record_id: str, new_text: str) -> Optional[MemoryRecord]:
     return rec
 
 
+HYPOTHESIS_BELOW = 0.7
+
+
+def is_hypothesis(r: MemoryRecord) -> bool:
+    """Вывод Джарвиса, а не слова владельца: привычки «замечено по истории», пока повторов мало (раздел 9 ТЗ)."""
+    return r.source == "замечено по истории" and r.confidence < HYPOTHESIS_BELOW
+
+
 def describe(r: MemoryRecord) -> str:
     when = f", {r.created[:10]}" if r.created else ""
-    return f"[{r.id}] {r.text} — {r.source}{when}"
+    hyp = "предположение, не подтверждено: " if is_hypothesis(r) else ""
+    return f"[{r.id}] {hyp}{r.text} — {r.source}{when}"
 
 
 def summary() -> dict:
@@ -290,7 +299,7 @@ def export(path: Optional[Path] = None) -> Path:
     """Выгрузка всей памяти в JSON для просмотра владельцем (раздел 9 ТЗ). Секреты не выгружаются."""
     out = path or core.DATA / "exports" / f"memory-{core.now():%Y%m%d-%H%M}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    recs = [r.to_dict() for r in records() if not is_secret(r.text)]
+    recs = [{**r.to_dict(), "hypothesis": is_hypothesis(r)} for r in records() if not is_secret(r.text)]
     import json
     out.write_text(json.dumps({"exported": core.now().isoformat(timespec="seconds"), "count": len(recs), "records": recs},
                               ensure_ascii=False, indent=1), encoding="utf-8")

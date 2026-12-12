@@ -78,6 +78,7 @@
     home: () => api("/api/v2/home").then((d) => { S.home = d; }),
     v3: () => api("/api/v3").then((d) => { S.v3 = d; }),
     conn: () => api("/api/connections").then((d) => { S.conn = d; }).catch(() => {}),
+    center: () => api("/api/j3/center").then((d) => { S.center = d; }),
   };
   const timers = {};
   function refresh(...what) {          // события приходят пачками: перечитать один раз через полсекунды
@@ -223,6 +224,15 @@
       const chips = (s.frequent || []).slice(0, 4);
       $("#chips").innerHTML = chips.map((t) => `<button class="ctx-chip" data-cmd="${esc(t)}" type="button" title="Выполнить">«${esc(t)}»</button>`).join("");
     }
+    const ce = S.center;
+    if (ce) {
+      const n = ce.waiting, loud = ce.loud;
+      $("#wCenter").textContent = n ? `${n} ${plural(n, "решение", "решения", "решений")}` : loud ? `${loud} ${plural(loud, "важное", "важных", "важных")}` : "Всё спокойно";
+      const top = ce.approvals[0], ev = ce.events[0], run = ce.workflows.filter((w) => ["running", "ready"].includes(w.status)).length;
+      $("#wCenterSub").textContent = top ? `№${top.n} · ${top.title}` : ev ? ev.title : run ? `${run} ${plural(run, "процесс идёт", "процесса идут", "процессов идут")}` : "одобрения · процессы · важное";
+      $("#wCenterBox").classList.toggle("is-hot", n > 0 || loud > 0);
+      $("#centerCount").hidden = !n; $("#centerCount").textContent = n || "";
+    }
     if (v) {
       const c = v.cloud || {};
       $("#wApi").textContent = c.enabled ? `${PROVIDER[c.provider] || "Groq"} · ${c.ms ?? "—"} мс` : "ИИ выключен";
@@ -341,6 +351,7 @@
 
   /* ---------- панель справа ---------- */
   const PANELS = {
+    center: ["Центр", "Что ждёт вашего решения, что Джарвис делает сам и что важно"],
     chat: ["Чат", "Все разговоры с Джарвисом: голосом, текстом и из Telegram"],
     tasks: ["Дела и планы", "Дела, напоминания, заметки и цели"],
     progress: ["Прогресс", "Как часто и как хорошо Джарвис помогает"],
@@ -397,7 +408,7 @@
   async function renderPanel(fresh) {
     const name = S.panel;
     if (!name) return;
-    const fn = { chat: pChat, tasks: pTasks, progress: pProgress, api: pApi, sphere: pSphere, voice: pVoice, services: pServices, study: pStudy, errors: pErrors }[name];
+    const fn = { center: pCenter, chat: pChat, tasks: pTasks, progress: pProgress, api: pApi, sphere: pSphere, voice: pVoice, services: pServices, study: pStudy, errors: pErrors }[name];
     if (fresh) { body().scrollTop = 0; foot(""); }
     try { await fn(fresh); } catch (e) { body().innerHTML = empty("Не удалось загрузить: " + e.message); }
   }
@@ -503,6 +514,102 @@
       } else if ((b = e.target.closest("[data-del-note]"))) {
         if (!(await confirmBox({ title: "Удалить заметку?", yes: "Удалить", danger: true }))) return;
         await busy(b, () => api(`/api/notes/${b.dataset.delNote}`, "DELETE")); await load.state(); renderPanel(false);
+      }
+    };
+  }
+
+
+  /* Центр (Jarvis 3.0): одобрения, процессы, важное, домашка, журнал */
+  const WF_ST = { ready: ["готов", ""], running: ["идёт", "ok"], done: ["готово", "ok"], review: ["ошибка — нужен пересмотр", "bad"],
+    waiting_approval: ["ждёт одобрения", "warn"], waiting_user: ["ждёт вас", "warn"], paused: ["пауза", "warn"], blocked: ["ждёт шаг", "warn"],
+    stopped: ["остановлен", ""], cancelled: ["отменён", ""] };
+  const STEP_ST = { todo: "○", running: "◐", done: "●", failed: "✕", skipped: "–", waiting: "⏸", blocked: "⧗" };
+  const AUDIT_T = { approval_requested: "запрошено одобрение", approval_shown: "показано", approval_granted: "одобрено",
+    approval_executed: "выполнено", approval_failed: "не выполнено", approval_rejected: "отклонено", approval_expired: "истекло",
+    forbidden_refused: "запрещённое — отказ", self_approval_refused: "попытка самоодобрения — отказ" };
+  const impCls = (n) => n >= 70 ? "bad" : n >= 40 ? "warn" : "";
+
+  async function pCenter(fresh) {
+    const T = [["appr", "Одобрения"], ["wf", "Процессы"], ["events", "Важное"], ["hw", "Домашка"], ["log", "Журнал"]];
+    if (fresh || !S.center) { body().innerHTML = skeleton(); await load.center(); paintWidgets(); }
+    S.tab.center = S.tab.center || (S.center.approvals.length ? "appr" : "events");
+    const c = S.center, k = S.tab.center;
+    const cnt = { appr: c.approvals.length, wf: c.workflows.filter((w) => ["waiting_approval", "waiting_user", "review"].includes(w.status)).length, events: c.loud };
+    let html = `<div class="tabs tabs-wrap" role="tablist">${T.map(([key, t]) => `<button class="tab-btn ${k === key ? "is-active" : ""}" data-tab="center:${key}" type="button" role="tab">${esc(t)}${cnt[key] ? ` <span class="nav-count">${cnt[key]}</span>` : ""}</button>`).join("")}</div>`;
+    if (k === "appr") {
+      html += c.approvals.length ? c.approvals.map((a) => {
+        const rows = Object.entries(a.preview || {}).map(([kk, v]) => `<dt>${esc(kk)}</dt><dd class="${String(v).length > 160 ? "is-long" : ""}">${esc(v)}</dd>`).join("");
+        return card(`№${a.n} · ${a.kind_title}`, `<div class="row-title">${esc(a.title)}</div><dl class="kv">${rows}</dl>
+          <div class="t-meta">Действует до ${esc(String(a.expires).replace("T", " ").slice(0, 16))}. Выполнится ровно это действие, один раз.</div>
+          ${a.kind === "email.send" ? `<form class="row" data-attach="${a.n}"><input class="input" name="path" placeholder="Путь к файлу, например D:/Документы/отчёт.pdf" style="flex:1"><button class="btn btn-ghost btn-sm" type="submit">Приложить файл</button></form>` : ""}
+          <div class="row" style="justify-content:flex-end"><button class="btn btn-ghost" data-appr="${a.n}:reject" type="button">Отклонить</button>
+          <button class="btn btn-primary" data-appr="${a.n}:approve" type="button">Одобрить и выполнить</button></div>`);
+      }).join("") : empty("Ничего не ждёт одобрения. Черновики писем и сдача домашки появятся здесь — без вашего «Одобрить» ничего не отправится.");
+      if (c.recent.length) html += card("Недавние решения", `<div class="stack">${c.recent.map((r) => `<div class="row-item"><div class="grow"><div class="row-title ellipsis">№${r.n} · ${esc(r.title)}</div>${r.result ? `<div class="t-meta">${esc(r.result)}</div>` : ""}</div><span class="pill ${r.status === "done" ? "ok" : r.status === "failed" ? "bad" : ""}">${esc({ done: "выполнено", failed: "не вышло", rejected: "отклонено", expired: "истекло", approved: "одобрено" }[r.status] || r.status)}</span></div>`).join("")}</div>`);
+    } else if (k === "wf") {
+      html += `<div class="row" style="flex-wrap:wrap"><button class="btn btn-secondary btn-sm" data-cmd="Разберись с моей почтой и подготовь всё необходимое" type="button">Разобрать почту</button>
+        <button class="btn btn-secondary btn-sm" id="goalBtn" type="button">Новая цель…</button></div>`;
+      html += c.workflows.length ? c.workflows.map((w) => {
+        const [st, cls] = WF_ST[w.status] || [w.status, ""];
+        const done = w.steps.filter((s) => s.status === "done").length;
+        const acts = w.status === "paused" ? `<button class="btn btn-secondary btn-sm" data-wf="${w.id}:resume" type="button">Продолжить</button>`
+          : ["done", "stopped", "cancelled"].includes(w.status) ? ""
+          : `<button class="btn btn-ghost btn-sm" data-wf="${w.id}:pause" type="button">Пауза</button><button class="btn btn-primary btn-sm" data-wf="${w.id}:run" type="button">Сделать шаг</button>`;
+        return card(w.title, `<div class="row between"><span class="pill ${cls}">${esc(st)}</span><span class="t-meta">${done} из ${w.steps.length}${w.auto ? " · сам в фоне" : ""}${w.due ? " · срок " + esc(w.due) : ""}${w.budget_usd != null ? ` · $${Number(w.spent_usd || 0).toFixed(2)} из $${w.budget_usd}` : ""}${w.start_at ? " · старт " + esc(String(w.start_at).replace("T", " ").slice(0, 16)) : ""}</span></div>
+          ${w.objective && w.objective !== w.title ? `<div class="t-meta">Цель: ${esc(w.objective)}</div>` : ""}
+          <ol class="step-list">${w.steps.map((s) => `<li title="${esc(s.result)}">${STEP_ST[s.status] || "○"} ${esc(s.text)}${s.result && s.status !== "todo" ? ` <span class="t-meta">— ${esc(s.result.slice(0, 140))}</span>` : ""}</li>`).join("")}</ol>
+          ${w.verification ? `<div class="t-meta">Проверка: ${esc(w.verification)}</div>` : ""}
+          ${w.deliverables.length ? `<div class="t-meta">Результаты: ${w.deliverables.map(esc).join("; ")}</div>` : ""}
+          ${acts ? `<div class="row" style="justify-content:flex-end">${acts}</div>` : ""}`);
+      }).join("") : empty("Процессов нет. Скажите «Разберись с моей почтой» или «Займись целью: …».");
+    } else if (k === "events") {
+      html += `<div class="row" style="flex-wrap:wrap"><button class="btn btn-secondary btn-sm" data-rep="daily" type="button">Отчёт дня</button>
+        <button class="btn btn-secondary btn-sm" data-rep="weekly" type="button">Отчёт недели</button>
+        <span class="grow"></span><span class="t-meta">Сообщать о важном сам</span>${sw(!c.muted, 'id="muteSw"')}</div><div id="repBox"></div>`;
+      html += c.events.length ? `<div class="stack">${c.events.map((e) => `<div class="row-item"><span class="imp pill ${impCls(e.importance)}" title="важность">${e.importance}</span>
+        <div class="grow"><div class="row-title">${esc(e.title)}</div><div class="t-meta">${esc(e.kind)}${e.detail ? " · " + esc(e.detail) : ""}${e.suggest ? " · предлагаю: " + esc(e.suggest) : ""}</div></div></div>`).join("")}</div>`
+        : empty("Ничего важного: сроков на сегодня нет, процессы в порядке, ошибок нет.");
+    } else if (k === "hw") {
+      html += `<form class="stack" id="hwForm"><textarea class="input" id="hwText" rows="3" placeholder="Текст задания, путь к файлу (pdf, docx…) или название из Classroom" maxlength="4000" required></textarea>
+        <div class="row" style="justify-content:flex-end"><span class="t-meta grow">Сделаю, проверю и сохраню. Сдавать без вашего одобрения не буду.</span><button class="btn btn-primary" type="submit">Сделать</button></div></form>`;
+      html += c.homework.length ? c.homework.map((h) => card(h.title || h.id, `<div class="row between"><span class="pill ${h.ok ? "ok" : "warn"}">${h.ok ? "готово, проверено" : "есть замечания"}</span><span class="t-meta">${esc(h.kind)}${h.due ? " · срок " + esc(h.due) : ""}</span></div>
+        <div class="t-meta">${esc(h.text)}</div><div class="row" style="justify-content:flex-end"><button class="btn btn-secondary btn-sm" data-hw="${esc(h.id)}" type="button">Сдать…</button></div>`)).join("")
+        : empty("Домашек пока нет.");
+    } else {
+      html += c.audit.length ? `<div class="stack">${c.audit.map((r) => `<div class="row-item"><div class="grow"><div class="row-title">${esc(AUDIT_T[r.event] || r.event)}${r.kind ? " · " + esc(r.kind) : ""}</div>
+        <div class="t-meta">${esc(String(r.at || "").replace("T", " ").slice(0, 16))}${r.by ? " · " + esc(r.by) : ""}${r.result ? " · " + esc(r.result) : ""}${r.note ? " · " + esc(r.note) : ""}</div></div></div>`).join("")}</div>`
+        : empty("Журнал пуст. Здесь видно каждое одобрение, отказ и выполнение.");
+    }
+    body().innerHTML = html;
+    $$("[data-attach]", body()).forEach((f) => { f.onsubmit = (e) => { e.preventDefault(); busy(f.querySelector("button"), async () => {
+      const r = await api("/api/j3/attach", "POST", { n: Number(f.dataset.attach), path: f.path.value.trim() });
+      toast(r.text, r.ok ? "ok" : "bad"); if (r.ok) { await load.center(); renderPanel(false); }
+    }); }; });
+    const hf = $("#hwForm");
+    if (hf) hf.onsubmit = (e) => { e.preventDefault(); busy(hf.querySelector("button"), async () => {
+      const r = await api("/api/j3/homework", "POST", { source: $("#hwText").value.trim() }); toast(r.text, "ok"); $("#hwText").value = "";
+    }); };
+    const ms = $("#muteSw");
+    if (ms) ms.onclick = () => busy(ms, async () => { await api("/api/j3/mute", "POST", { muted: !c.muted }); c.muted = !c.muted; renderPanel(false); });
+    const gb = $("#goalBtn");
+    if (gb) gb.onclick = () => { $("#commandInput").value = "Займись целью: "; $("#commandInput").focus(); };
+    body().onclick = async (e) => {
+      let b;
+      if ((b = e.target.closest("[data-appr]"))) {
+        const [n, action] = b.dataset.appr.split(":");
+        const a = c.approvals.find((x) => String(x.n) === n);
+        if (action === "approve" && !(await confirmBox({ title: `Одобрить №${n}?`, text: `${a?.kind_title || ""}: ${a?.title || ""}. Это действие будет выполнено сейчас.`, yes: "Одобрить и выполнить" }))) return;
+        await busy(b, async () => { const r = await api("/api/j3/approval", "POST", { n: Number(n), action }); toast(r.text, r.ok ? "ok" : "bad"); });
+        await load.center(); paintWidgets(); renderPanel(false);
+      } else if ((b = e.target.closest("[data-wf]"))) {
+        const [id, action] = b.dataset.wf.split(":");
+        await busy(b, async () => { const r = await api("/api/j3/workflow", "POST", { id, action }); toast(r.text, r.ok ? "ok" : "bad"); });
+        await load.center(); paintWidgets(); renderPanel(false);
+      } else if ((b = e.target.closest("[data-hw]"))) {
+        await busy(b, async () => { const r = await api("/api/j3/homework", "POST", { hid: b.dataset.hw }); toast(r.text, r.ok ? "ok" : "bad"); });
+        S.tab.center = "appr"; await load.center(); paintWidgets(); renderPanel(false);
+      } else if ((b = e.target.closest("[data-rep]"))) {
+        await busy(b, async () => { const r = await api("/api/j3/report", "POST", { kind: b.dataset.rep }); $("#repBox").innerHTML = card(b.textContent, `<div class="report-box">${esc(r.text)}</div>`); });
       }
     };
   }
@@ -722,6 +829,7 @@
     try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { setTimeout(connect, wsRetry); return; }
     ws.onopen = () => {
       S.online = true; wsRetry = 1000;
+      load.center().then(paint).catch(() => { $("#wCenter").textContent = "нужен перезапуск"; $("#wCenterSub").textContent = "трей → «Перезапустить Джарвиса»"; });
       for (const w of ["state", "v3", "home"]) load[w]().then(paint).catch(() => { if (w === "home") homeMissing(); });
     };
     ws.onclose = () => {
@@ -750,6 +858,8 @@
         case "game": if (S.state) S.state.game = { ...(S.state.game || {}), on: ev.on, name: ev.name || "" }; setStatus(S.status); paintWidgets(); break;
         case "data": case "settings": refresh("state", "home"); break;
         case "v3": case "connections": refresh("v3"); break;
+        case "approval": case "j3": refresh("center"); if (ev.type === "approval") toast(`Ждёт одобрения №${ev.n}: ${ev.title}`, "info"); break;
+        case "proactive": refresh("center"); toast(ev.text || "Есть важное", "info"); break;
         case "reload": location.reload(); break;
       }
     };
@@ -764,5 +874,5 @@
   mountSphere();
   try { if (localStorage.getItem("jarvis.v2.mini")) miniMode(true); } catch { /* приватное окно */ }
   connect();
-  setInterval(() => { if (!document.hidden && S.online && !QUIET.on && !QUIET.away) refresh("v3"); }, 60000);   // задержка ИИ и лимиты меняются без событий
+  setInterval(() => { if (!document.hidden && S.online && !QUIET.on && !QUIET.away) refresh("v3", "center"); }, 60000);   // задержка ИИ и лимиты меняются без событий
 })();

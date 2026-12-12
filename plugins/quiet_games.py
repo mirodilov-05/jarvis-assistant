@@ -18,7 +18,11 @@ import core
 
 IDLE, BELOW_NORMAL = 0x40, 0x4000
 NOT_GAMES = {"pythonw.exe", "python.exe", "msedgewebview2.exe", "node.exe", "windowsterminal.exe", "powershell.exe",
-             "cmd.exe", "taskmgr.exe"}
+             "cmd.exe", "taskmgr.exe",
+             # системные окна во весь экран — не игры (было «Game mode ON SnippingTool.exe» при снимке экрана)
+             "snippingtool.exe", "screenclippinghost.exe", "screensketch.exe", "photos.exe", "microsoft.photos.exe",
+             "video.ui.exe", "microsoft.media.player.exe", "magnify.exe", "screenrecorder.exe", "gamebar.exe",
+             "gamebarftserver.exe", "msteams.exe", "ms-teams.exe", "zoom.exe", "obs64.exe", "sharex.exe", "lightshot.exe"}
 STATE: dict = {"on": False, "prio": {}, "wa_paused": False}
 _lock = threading.Lock()
 

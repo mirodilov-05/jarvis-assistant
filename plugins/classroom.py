@@ -180,12 +180,19 @@ def add_parsed(p: dict, created: str = "") -> bool:
     items = _load()
     for it in items:
         if it["course"].lower() == p["course"].lower() and it["title"].lower() == p["title"].lower():
+            changed = False
             if p.get("due") and it.get("due") != p["due"]:
                 it["due"] = p["due"]
+                changed = True
+            if p.get("link") and it.get("link") != p["link"]:          # ссылка на задание — для сдачи (Jarvis 3.0)
+                it["link"] = p["link"]
+                changed = True
+            if changed:
                 _save(items)
             return False
     items.append({"course": p["course"], "title": p["title"], "kind": p["kind"], "due": p.get("due"),
-                  "done": False, "created": created or core.now().isoformat(timespec="minutes")})
+                  "done": False, "created": created or core.now().isoformat(timespec="minutes"),
+                  **({"link": p["link"]} if p.get("link") else {})})
     _save(items)
     return True
 
@@ -363,7 +370,8 @@ def api_sync() -> int:
             due = None
             if dd.get("year"):
                 due = f"{dd['year']}-{int(dd['month']):02d}-{int(dd['day']):02d}"
-            p = {"course": c.get("name", ""), "title": w.get("title", ""), "kind": "assignment", "due": due}
+            p = {"course": c.get("name", ""), "title": w.get("title", ""), "kind": "assignment", "due": due,
+                 "link": w.get("alternateLink", "")}
             if p["title"] and add_parsed(p):
                 added += 1
             if state in ("TURNED_IN", "GRADED", "RETURNED") and state != "RETURNED":

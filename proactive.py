@@ -194,9 +194,78 @@ def src_errors() -> list[Event]:
                   suggest="откройте Claude Code — он прочитает data/Для_Claude.md")] if new else []
 
 
+MODEL_CHECK_H = 24
+LIST_MODELS = None        # тесты подменяют: (provider) -> list[str]
+
+
+def _list_models(name: str) -> list[str]:
+    """Список моделей провайдера по его официальному адресу /models. Только где ключ уже есть; без ключа — []."""
+    if LIST_MODELS is not None:
+        return LIST_MODELS(name)
+    from orchestrator import providers as pv
+    if name == "anthropic":
+        if not pv.CLASSES["anthropic"]().has_key():
+            return []
+        import anthropic
+        key = pv._key("anthropic")
+        client = anthropic.Anthropic(api_key=key, timeout=15) if key else anthropic.Anthropic(timeout=15)
+        return [m.id for m in client.models.list(limit=100)]
+    key = pv._key(name)
+    if not key:
+        return []
+    import requests
+    r = requests.get(f"{pv.SPEC[name][1]}/models", headers={"Authorization": f"Bearer {key}"}, timeout=15)
+    r.raise_for_status()
+    data = r.json()
+    items = data.get("data") or data.get("models") or []
+    return sorted({str(m.get("id") or m.get("name", "")).replace("models/", "") for m in items} - {""})
+
+
+def check_models(state: dict) -> list[str]:
+    """Раз в сутки: какие модели появились у подключённых провайдеров. Первый раз только запоминает список."""
+    last = state.get("models_at", "")
+    if last and (core.now() - dt.datetime.fromisoformat(last)).total_seconds() < MODEL_CHECK_H * 3600:
+        return []
+    from orchestrator import providers as pv
+    known = state.setdefault("models", {})
+    found = []
+    for name in pv.CLASSES:
+        if name == "local":
+            continue
+        try:
+            ids = _list_models(name)
+        except Exception:  # noqa: BLE001
+            core.log.info("proactive: список моделей %s недоступен", name)
+            continue
+        if not ids:
+            continue
+        if name in known:
+            new = [m for m in ids if m not in set(known[name])]
+            found += [f"{name}: {m}" for m in new[:5]]
+        known[name] = ids
+    state["models_at"] = core.now().isoformat(timespec="seconds")
+    if found:
+        state["models_new"] = {"at": state["models_at"], "items": found}
+    return found
+
+
+def src_ai_models() -> list[Event]:
+    """Сеть здесь не трогается: только то, что нашёл последний суточный check_models (в фоне, из scan)."""
+    new = _load().get("models_new") or {}
+    if not new.get("items"):
+        return []
+    if (core.now() - dt.datetime.fromisoformat(new["at"])).days >= 3:
+        return []
+    items = new["items"]
+    return [Event("models:" + ",".join(items)[:120], "новые ИИ-модели", f"появились модели: {', '.join(items[:4])}"
+                  + (f" и ещё {len(items) - 4}" if len(items) > 4 else ""), 45,
+                  suggest="спросите «что нового в модели …» — решите, стоит ли переключать роль консилиума")]
+
+
 SOURCES: dict[str, Callable[[], list[Event]]] = {
     "deadlines": src_deadlines, "projects": src_projects, "repos": src_repos, "mail": src_mail,
-    "approvals": src_approvals, "workflows": src_workflows, "computer": src_computer, "errors": src_errors}
+    "approvals": src_approvals, "workflows": src_workflows, "computer": src_computer, "errors": src_errors,
+    "ai_models": src_ai_models}
 
 
 # ---------- анализ и уведомления ----------
@@ -257,6 +326,21 @@ def _telegram(text: str) -> bool:
 
 def scan(notify: bool = True) -> dict:
     """Один проход. {loud: [...], digest: [...], quiet: n}. Состояние повторов — в data/proactive.json."""
+    if "ai_models" not in set(core.setting("proactive", "off_sources", []) or []):
+        try:
+            st = _load()
+            if check_models(st):
+                with _LOCK:
+                    cur = _load()
+                    cur.update({k: st[k] for k in ("models", "models_at", "models_new") if k in st})
+                    _save(cur)
+            elif st.get("models_at") != _load().get("models_at"):
+                with _LOCK:
+                    cur = _load()
+                    cur.update({k: st[k] for k in ("models", "models_at") if k in st})
+                    _save(cur)
+        except Exception:  # noqa: BLE001
+            core.log.exception("proactive models")
     with _LOCK:
         state = _load()
         events = collect()

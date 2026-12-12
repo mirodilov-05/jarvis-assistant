@@ -103,17 +103,24 @@ def audit_tail(n: int = 20) -> list[dict]:
 
 
 def load() -> list[dict]:
+    """Одобрения хранятся зашифрованными (secure_store, DPAPI): в них тексты писем и превью действий."""
+    import secure_store
     try:
-        d = json.loads(_p().read_text(encoding="utf-8"))
+        d = secure_store.read_json(_p(), [])
         return d if isinstance(d, list) else []
     except (OSError, ValueError):
+        # не расшифровался (другая учётная запись Windows) или битый: не затираем — откладываем копию рядом
+        core.log.exception("approvals: файл не прочитан")
+        try:
+            _p().replace(_p().with_suffix(f".unreadable-{core.now():%Y%m%d-%H%M%S}.json"))
+        except OSError:
+            pass
         return []
 
 
 def _save(items: list[dict]) -> None:
-    tmp = _p().with_suffix(".tmp")
-    tmp.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(_p())
+    import secure_store
+    secure_store.write_json(_p(), items)
 
 
 def _put(a: dict) -> None:
@@ -203,6 +210,21 @@ def show(ref) -> Optional[str]:
         _put(a)
         audit("approval_shown", id=a["id"], kind=a["kind"])
     return preview_text(a)
+
+
+def amend(ref, preview: dict[str, str], payload: dict | None = None, why: str = "изменено") -> Optional[dict]:
+    """Изменить ждущее одобрение (например, приложить файл). Превью снова нужно посмотреть: shown сбрасывается."""
+    a = get(ref)
+    if not a or a["status"] != "pending" or _expired(a):
+        return None
+    a["preview"].update({k: str(v) for k, v in preview.items()})
+    if payload:
+        a["payload"].update(payload)
+    a["shown"] = False
+    a["history"].append(f"{core.now():%d.%m %H:%M} {why} — нужно посмотреть заново")
+    _put(a)
+    audit("approval_amended", id=a["id"], kind=a["kind"], note=why)
+    return a
 
 
 def approve(ref, by: str = "владелец") -> tuple[bool, str]:

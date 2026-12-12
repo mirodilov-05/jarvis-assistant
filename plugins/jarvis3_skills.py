@@ -12,6 +12,7 @@
 - «Выключи (включи) уведомления Джарвиса», «Журнал действий», «Выгрузи память».
 Голосом долгая работа идёт в фоне: микрофон не держится, итог Джарвис говорит, когда готово.
 """
+import re
 import threading
 
 import approvals
@@ -115,20 +116,78 @@ def notify_toggle(ctx: Ctx) -> str:
     return "Буду сам сообщать о важном." if on else "Молчу о важном, пока не попросите. Сводка — «что требует внимания»."
 
 
+GOAL_BUDGET = re.compile(r",?\s*(?:лимит|не дороже|бюджет)\s*\$?\s*(\d+(?:[.,]\d+)?)\s*(?:\$|долл\w*|бакс\w*)?", re.I)
+GOAL_REPEAT = re.compile(r",?\s*(каждый день|ежедневно|каждую неделю|еженедельно|каждый час)", re.I)
+GOAL_AT = re.compile(r",?\s*(?:(завтра|сегодня)\s+)?в\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*час\w*)?(?=$|[,.;\s])", re.I)
+
+
+def goal_options(text: str) -> tuple[str, dict]:
+    """«…, лимит 2 доллара, каждый день в 9» → (цель без условий, {budget_usd, repeat_h, start_at})."""
+    import datetime as dt
+    opts: dict = {}
+    m = GOAL_BUDGET.search(text)
+    if m:
+        opts["budget_usd"] = float(m.group(1).replace(",", "."))
+        text = text[:m.start()] + text[m.end():]
+    m = GOAL_REPEAT.search(text)
+    if m:
+        w = m.group(1).lower()
+        opts["repeat_h"] = 1 if "час" in w else 168 if "недел" in w else 24
+        text = text[:m.start()] + text[m.end():]
+    m = GOAL_AT.search(text)
+    if m:
+        now = core.now()
+        at = now.replace(hour=int(m.group(2)) % 24, minute=int(m.group(3) or 0), second=0, microsecond=0)
+        if (m.group(1) or "").lower() == "завтра" or (not m.group(1) and at <= now):
+            at += dt.timedelta(days=1)
+        opts["start_at"] = at.isoformat(timespec="minutes")
+        text = text[:m.start()] + text[m.end():]
+    return text.strip(" ,.;"), opts
+
+
 @skill("jarvis3.goal", title={"ru": "Взять цель: план от ИИ и процесс с фоновым выполнением безопасных шагов"},
        patterns={"ru": [r"^(?:джарвис )?(?:займись|возьмись за|работай над) (?:целью|задачей)[,:]? (?P<g>.{5,})$"]},
-       examples={"ru": ["Займись целью: подготовиться к собеседованию в пятницу"]}, priority=3)
+       examples={"ru": ["Займись целью: подготовиться к собеседованию в пятницу",
+                        "Займись целью: следить за ценами на ноутбук, каждый день в 9, лимит 1 доллар"]}, priority=3)
 def goal(ctx: Ctx) -> str:
-    g = ctx.text.split(":", 1)[1].strip() if ":" in ctx.text else ctx.group("g")
+    raw = ctx.text.split(":", 1)[1].strip() if ":" in ctx.text else ctx.group("g")
+    g, opts = goal_options(raw)
     steps = au.plan(g)
     if not steps:
         return "Составить план не смог: ни одна ИИ-модель не ответила. Можно задать шаги самому: «новый процесс …: шаг; шаг»."
     listed = "; ".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+    extra = []
+    if "budget_usd" in opts:
+        extra.append(f"лимит на ИИ ${opts['budget_usd']:g}")
+    if opts.get("start_at"):
+        extra.append(f"начну {opts['start_at'][8:10]}.{opts['start_at'][5:7]} в {opts['start_at'][11:16]}")
+    if opts.get("repeat_h"):
+        extra.append({1: "повтор каждый час", 24: "повтор каждый день", 168: "повтор каждую неделю"}[opts["repeat_h"]])
 
     def save() -> str:
-        wf = au.create(g[:60], steps, goal=g, auto=True)
+        wf = au.create(g[:60], steps, goal=g, auto=True, **opts)
+        if opts.get("start_at"):
+            return f"Взял цель «{g[:60]}». Начну {opts['start_at'].replace('T', ' в ')}; безопасные шаги — сам, рискованные — спрошу."
         return f"Взял цель. {au.tick(wf)} Дальше безопасные шаги делаю сам в фоне, рискованные — спрошу."
-    return core.ask_confirm(ctx, f"План: {listed}. Взять в работу? Да или нет.", save)
+    return core.ask_confirm(ctx, f"План: {listed}." + (f" Условия: {', '.join(extra)}." if extra else "")
+                            + " Взять в работу? Да или нет.", save)
+
+
+@skill("jarvis3.attach", title={"ru": "Приложить файл или готовую домашку к письму из одобрений"},
+       patterns={"ru": [r"^(?:джарвис )?(?:приложи|прикрепи|добавь) (?:домашку|домашнее задание) (?P<hid>[0-9a-f]{6}) к (?:письму|одобрению) (?:номер |№ ?)?(?P<n>\d+)$",
+                        r"^(?:джарвис )?(?:приложи|прикрепи) (?:файл )?(?P<path>[a-z]:.+?) к (?:письму|одобрению) (?:номер )?(?P<n>\d+)$"]},
+       examples={"ru": ["Приложи домашку 1a2b3c к письму 4", "Приложи файл D:\\отчёт.pdf к письму 4"]}, priority=3)
+def attach(ctx: Ctx) -> str:
+    hid = ctx.group("hid")
+    if hid:
+        rec = homework.get(hid)
+        if not rec:
+            return f"Домашки {hid} нет."
+        path = next((f for f in rec["files"] if f.endswith(".docx")), rec["files"][0])
+    else:                                   # шаблон видит текст без знаков препинания — путь берём из исходной фразы
+        m = re.search(r"([a-zA-Z]:[\\/].+?)\s+к\s+(?:письму|одобрению)", ctx.text, re.I)
+        path = m.group(1).strip(' "«»') if m else ctx.group("path")
+    return mail_assistant.attach(int(ctx.group("n")), path)[1]
 
 
 @skill("jarvis3.audit", title={"ru": "Журнал действий: одобрения, отказы, выполнение"},
@@ -151,7 +210,7 @@ def memory_export(ctx: Ctx) -> str:
     return f"Выгрузил память: {path}. Пароли и ключи в файл не попадают."
 
 
-core._LONG_OK.update({"jarvis3.mail", "jarvis3.mail_triage", "jarvis3.homework", "jarvis3.homework_submit",
+core._LONG_OK.update({"jarvis3.attach", "jarvis3.mail", "jarvis3.mail_triage", "jarvis3.homework", "jarvis3.homework_submit",
                       "jarvis3.attention", "jarvis3.weekly", "jarvis3.notify_toggle", "jarvis3.goal", "jarvis3.audit",
                       "jarvis3.memory_export"})
 

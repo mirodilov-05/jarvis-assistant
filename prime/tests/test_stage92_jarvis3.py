@@ -282,8 +282,11 @@ def t_homework():
     a = hw.request_submit(rec["id"])
     prev = ap.show(a["n"])
     check("сдача: превью с файлами и сроком", "answer.md" in prev and "Срок" in prev, prev)
-    ok, text = ap.approve(a["n"])
-    check("автосдача не подключена → честный отказ, а не «сдано»", not ok and "загрузите файл сами" in text, text)
+    opened = []
+    with mock.patch.object(hw, "OPEN_URL", opened.append), mock.patch.object(hw, "OPEN_FOLDER", opened.append):
+        ok, text = ap.approve(a["n"])
+    check("сдача: открывает папку с файлом и честно говорит «сам НЕ сдал»",
+          ok and "НЕ сдал" in text and any(str(x).endswith(".docx") for x in opened), (text, opened))
     with mock.patch.object(hw, "ASK_LLM", lambda *a: None):
         r3 = hw.do("Реши задачу")
     check("ни одна модель не ответила → честно, без файлов", not r3["ok"] and "не смог" in r3["text"])

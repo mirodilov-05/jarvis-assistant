@@ -28,6 +28,7 @@ Jarvis 3.0 (раздел 3 ТЗ) — тот же движок, расширен�
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import re
 import threading
@@ -85,11 +86,15 @@ def _step(s) -> dict:
 
 
 def create(title: str, steps: list, goal: str = "", due: str = "", priority: int = 2, auto: bool = False,
-           kind: str = "") -> dict:
-    """steps — фразы-команды или шаги-инструменты {"tool", "args", "text", "after", "retries"}."""
+           kind: str = "", budget_usd: float | None = None, start_at: str = "", repeat_h: float = 0) -> dict:
+    """steps — фразы-команды или шаги-инструменты {"tool", "args", "text", "after", "retries"}.
+
+    budget_usd — сколько денег на ИИ можно потратить на весь процесс (None — без лимита);
+    start_at — не начинать в фоне раньше этого времени (ISO); repeat_h — повторять каждые N часов."""
     wf = {"id": uuid.uuid4().hex[:6], "title": title.strip(), "goal": goal or title.strip(), "status": "ready",
           "created": _now(), "steps": [_step(s) for s in steps], "due": due, "priority": priority, "auto": auto,
           "kind": kind, "files": [], "approvals": [], "verify": "",
+          "budget_usd": budget_usd, "spent_usd": 0.0, "start_at": start_at, "repeat_h": repeat_h,
           "log": [f"{_now()} создан, шагов: {len(steps)}"]}
     with _LOCK:
         wfs = load()
@@ -173,6 +178,20 @@ def _run_tool(step: dict, wf: dict) -> bool:
     return ok
 
 
+def _cost_now() -> float:
+    """Сколько долларов ушло на ИИ за последние 2 суток (журнал оркестратора). Разница до/после шага — цена шага."""
+    try:
+        import orchestrator
+        return float(sum(v["dollars"] for v in orchestrator.spend(2).values()))
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def over_budget(wf: dict) -> bool:
+    b = wf.get("budget_usd")
+    return b is not None and float(wf.get("spent_usd") or 0) >= float(b)
+
+
 def _run(step: dict, wf: dict | None = None) -> bool:
     if step.get("tool"):
         return _run_tool(step, wf if wf is not None else {})
@@ -223,10 +242,18 @@ def tick(wf: dict, approved: bool = False, budget: int = MAX_STEPS) -> str:
             wf["status"] = "waiting_approval"
             step["status"] = "waiting"
             break
+        if over_budget(wf):
+            wf["status"] = "waiting_user"
+            step["status"] = "waiting"
+            step["result"] = (f"лимит денег на процесс исчерпан: ${float(wf.get('spent_usd') or 0):.2f} из "
+                              f"${float(wf['budget_usd']):.2f} — поднимите лимит или продолжите сами")
+            break
         approved = False                       # «да» относится только к одному шагу
         step["status"] = "running"             # контрольная точка: перезапуск посреди шага не потеряет его
         _put(wf)
+        c0 = _cost_now()
         ok = _run(step, wf)
+        wf["spent_usd"] = round(float(wf.get("spent_usd") or 0) + max(0.0, _cost_now() - c0), 4)
         budget -= 1
         done_now.append(step["text"])
         wf["log"].append(f"{_now()} {'✓' if ok else '✗'} {step['text']} → {step['result'][:80]}")
@@ -359,10 +386,27 @@ def recover() -> int:
 def run_due(budget: int = MAX_STEPS) -> list[str]:
     """Фон: процессы с auto=True, не на паузе — следующий безопасный шаг. Рискованное ждёт владельца."""
     out = []
+    now = _now()
     for wf in sorted(load(), key=lambda w: (w.get("priority", 2), w.get("due") or "9999")):
-        if wf.get("auto") and wf["status"] in ("ready", "running"):
-            out.append(tick(wf, budget=budget))
+        if wf.get("auto") and wf["status"] == "done" and wf.get("repeat_h"):
+            _repeat(wf)
+        if not wf.get("auto") or wf["status"] not in ("ready", "running"):
+            continue
+        if wf.get("start_at") and wf["start_at"][:16] > now:      # расписание: ещё рано
+            continue
+        out.append(tick(wf, budget=budget))
     return out
+
+
+def _repeat(wf: dict) -> None:
+    """Повторяющийся процесс: после «готово» — те же шаги заново через repeat_h часов."""
+    nxt = core.now() + dt.timedelta(hours=float(wf["repeat_h"]))
+    for st in wf["steps"]:
+        st.update(status="todo", result="", tries=0)
+        st.pop("verify_failed", None)
+    wf.update(status="ready", verify="", start_at=nxt.isoformat(timespec="minutes"))
+    wf["log"].append(f"{_now()} повтор: следующий запуск {nxt:%d.%m %H:%M}")
+    _put(wf)
 
 
 def observe(wf: dict) -> dict:

@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Джарвис 2.0</title>
-<link rel="stylesheet" href="v2.css?v=9" />
+<link rel="stylesheet" href="v2.css?v=11" />
 </head>
 <body>
 <div class="app-shell" id="appShell" data-state="starting">
@@ -19,6 +19,7 @@
         <button class="btn btn-ghost btn-sm" id="miniBtn" type="button" title="Маленькая плашка вместо окна (двойной клик по сфере)">Мини-режим</button>
       </div>
       <nav class="top-nav" aria-label="Разделы">
+        <button class="btn btn-secondary btn-sm" data-open="center" type="button" title="Одобрения, процессы, важное, домашка, журнал">Центр <span class="nav-count" id="centerCount" hidden></span></button>
         <button class="btn btn-secondary btn-sm" data-open="chat" type="button">Чат</button>
         <button class="btn btn-secondary btn-sm" data-open="tasks" type="button">Дела</button>
         <button class="btn btn-secondary btn-sm" data-open="progress" type="button">Прогресс</button>
@@ -52,6 +53,11 @@
       </section>
 
       <section class="mini-widgets" aria-label="Коротко">
+        <button class="mini-widget" data-open="center" type="button" id="wCenterBox">
+          <span class="t-group">Ждёт вас</span>
+          <span class="mini-widget-val" id="wCenter"><span class="skeleton" style="width:60%"></span></span>
+          <span class="mini-widget-sub" id="wCenterSub">&nbsp;</span>
+        </button>
         <button class="mini-widget" data-open="tasks" type="button">
           <span class="t-group">Дела и планы</span>
           <span class="mini-widget-val" id="wTasks"><span class="skeleton" style="width:70%"></span></span>
@@ -125,6 +131,6 @@
 <div class="toast-stack" id="toasts" aria-live="polite"></div>
 
 <script src="sphere.js?v=8"></script>
-<script src="v2.js?v=9"></script>
+<script src="v2.js?v=11"></script>
 </body>
 </html>

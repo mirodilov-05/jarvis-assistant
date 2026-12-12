@@ -49,7 +49,7 @@ READ = {
     "video.explain", "video.list", "vision.look", "voice_id.status", "weather.now", "wellbeing.status",
     "whatsapp.chat", "whatsapp.unread", "youtube.comments", "youtube.stats",
     "memory.overview", "memory.where", "memory.conflicts", "tasks.burning", "tasks.priority", "tasks.all_due",
-    "tasks.source", "workspace.overview", "capability.list", "capability.show", "orchestrator.status", "orchestrator.spend", "executive.projects", "executive.report", "comms.suggestions", "comms.status", "privacy.show", "privacy.history", "browser.automation_status", "autonomy.status", "connect.status", "connect.live_check", "connect.howto", "autonomy.report", "approvals.list", "approvals.show", "jarvis3.mail_triage", "jarvis3.attention", "jarvis3.weekly", "jarvis3.audit",
+    "tasks.source", "workspace.overview", "capability.list", "capability.show", "orchestrator.status", "orchestrator.spend", "executive.projects", "executive.report", "comms.suggestions", "comms.status", "privacy.show", "privacy.history", "browser.automation_status", "autonomy.status", "connect.status", "connect.live_check", "connect.howto", "finance.payback", "finance.roi", "finance.compound", "finance.loan", "autonomy.report", "approvals.list", "approvals.show", "jarvis3.mail_triage", "jarvis3.attention", "jarvis3.weekly", "jarvis3.audit",
 }
 
 # --- R2: меняет или удаляет данные на ноутбуке, питание и системные настройки -------------------------------------
@@ -60,7 +60,7 @@ LOCAL_CHANGE = {
     "office.docx_write", "office.xlsx_new", "office.xlsx_row", "office.xlsx_row_check", "packs.install", "pc.optimize", "pc.optimize_undo",
     "pro.kill", "rec.delete", "setup.fix", "shield.block", "shield.unblock", "shield.vpn_switch", "study.delete",
     "study.rename", "system.shutdown", "system.sleep", "tasks.clear", "tasks.delete", "voice_id.forget",
-    "memory.fix", "memory.forget_fact", "memory.forget_about", "memory.dedup", "memory.retention", "executive.project_add", "executive.task_add", "executive.task_done", "executive.task_block", "comms.sync", "comms.accept", "comms.dismiss", "privacy.deny_app", "privacy.allow_app", "privacy.deny_word", "privacy.cloud", "privacy.mode", "privacy.clear", "autonomy.create", "autonomy.plan", "autonomy.run", "autonomy.done_step", "autonomy.skip_step", "autonomy.stop", "autonomy.pause", "autonomy.pause_all", "jarvis3.goal", "capability.install", "capability.rollback",
+    "memory.fix", "memory.forget_fact", "memory.forget_about", "memory.dedup", "memory.retention", "executive.project_add", "executive.task_add", "executive.task_done", "executive.task_block", "comms.sync", "comms.accept", "comms.dismiss", "privacy.deny_app", "privacy.allow_app", "privacy.deny_word", "privacy.cloud", "privacy.mode", "privacy.clear", "autonomy.create", "autonomy.plan", "autonomy.run", "autonomy.done_step", "autonomy.skip_step", "autonomy.stop", "autonomy.pause", "autonomy.pause_all", "jarvis3.goal", "jarvis3.attach", "capability.install", "capability.rollback",
 }
 
 # --- R3: действие наружу — уходит другим людям или в чужой сервис от имени владельца --------------------------------

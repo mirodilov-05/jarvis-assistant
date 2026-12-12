@@ -81,7 +81,8 @@ def read_assignment(source: str) -> dict:
             if len(hit) == 1:
                 it = hit[0]
                 return {"title": it["title"], "text": f"{it['course']}: {it['title']}. {it.get('description', '')}".strip(),
-                        "from": "Google Classroom", "due": it.get("due") or "", "course": it["course"]}
+                        "from": "Google Classroom", "due": it.get("due") or "", "course": it["course"],
+                        "link": it.get("link") or ""}
     except Exception:  # noqa: BLE001
         core.log.exception("homework classroom lookup")
     return {"title": src[:60], "text": src, "from": "текст задания", "due": ""}
@@ -223,7 +224,7 @@ def do(source: str) -> dict:
             + (f"Ссылки проверьте вручную: {len(check['links'])}. " if check["links"] else "")
             + f"Файлы: {files[0]}. {when.capitalize()}. Сдать — «Сдай домашку {hid}» (покажу, что и куда, и спрошу одобрение).")
     rec = {"id": hid, "ok": ok and rv["ok"] is not False, "title": task["title"], "kind": plan["kind"], "files": files,
-           "check": check, "text": text, "due": plan["due"], "from": task["from"]}
+           "check": check, "text": text, "due": plan["due"], "from": task["from"], "link": task.get("link", "")}
     (folder / "meta.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
     return rec
 
@@ -237,17 +238,42 @@ def request_submit(hid: str) -> Optional[dict]:
     rec = get(hid)
     if not rec:
         return None
+    where = rec.get("link") or ("https://classroom.google.com/" if rec.get("from") == "Google Classroom" else "")
     return approvals.request("homework.submit", f"сдать «{rec['title'][:80]}»", {
         "Работа": rec["title"], "Файлы": "; ".join(rec["files"]), "Куда": rec.get("from", ""),
-        "Срок": rec.get("due") or "не указан", "Проверка": rec["text"][:400]}, {"hid": hid}, source="homework")
+        "Срок": rec.get("due") or "не указан", "Проверка": rec["text"][:400],
+        "Что сделаю": ("открою страницу задания и папку с готовым файлом. Прикрепить файл и нажать «Сдать» — вам: "
+                       "Google не даёт сторонним программам сдавать задания учителя" if where else
+                       "открою папку с готовым файлом — загрузить его на платформу нужно вам")},
+        {"hid": hid, "url": where}, source="homework")
+
+
+OPEN_URL = None          # тесты подменяют: (url) -> None
+OPEN_FOLDER = None       # тесты подменяют: (path) -> None
 
 
 @approvals.executor("homework.submit")
 def _exec_submit(payload: dict) -> tuple[bool, str]:
-    # Честно: загрузка на учебные платформы не подключена — Джарвис не делает вид, что сдал.
+    """Сдачу за владельца Джарвис не делает: Classroom API принимает turnIn только от приложения, создавшего задание.
+    Делает всё, кроме последнего клика: открывает задание и выделяет файл в папке — и честно говорит, что осталось."""
     rec = get(payload.get("hid", ""))
-    where = rec["files"][0] if rec else "папка домашки"
-    return False, f"автоматическая сдача на платформу не подключена — загрузите файл сами: {where}"
+    if not rec:
+        return False, "домашка не найдена"
+    file = next((f for f in rec["files"] if f.endswith(".docx")), rec["files"][0])
+    if not Path(file).exists():
+        return False, f"файла уже нет: {file}"
+    url = payload.get("url") or ""
+    try:
+        if url:
+            (OPEN_URL or __import__("webbrowser").open)(url)
+        if OPEN_FOLDER:
+            OPEN_FOLDER(file)
+        else:
+            subprocess.Popen(["explorer", "/select,", str(Path(file))])
+    except Exception as e:  # noqa: BLE001
+        return False, f"не смог открыть: {e}. Файл: {file}"
+    return True, ((f"открыл задание и папку с файлом {Path(file).name}. Осталось: «Добавить» → «Файл» → «Сдать». "
+                   "Сам задание НЕ сдал.") if url else f"открыл папку с файлом {Path(file).name} — загрузите его сами. Сам НЕ сдал.")
 
 
 def _register_tools():

@@ -24,7 +24,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import mimetypes
 import re
+from pathlib import Path
 from typing import Optional
 
 import approvals
@@ -236,6 +238,13 @@ def _send_and_verify(d: dict) -> tuple[bool, str]:
     msg["From"], msg["To"], msg["Subject"] = acc["address"], d["to"], d["subject"]
     msg["Message-ID"] = mid = make_msgid(domain=acc["address"].split("@")[-1])
     msg.set_content(d["body"])
+    for path in d.get("attachments") or []:
+        f = Path(path)
+        if not f.is_file():
+            return False, f"вложение пропало: {f.name} — письмо не отправлено"
+        ctype, _ = mimetypes.guess_type(f.name)
+        main, sub = (ctype or "application/octet-stream").split("/", 1)
+        msg.add_attachment(f.read_bytes(), maintype=main, subtype=sub, filename=f.name)
     try:
         if port == 465:
             with smtplib.SMTP_SSL(host, port, timeout=30) as s:
@@ -288,6 +297,37 @@ def _exec_send(payload: dict) -> tuple[bool, str]:
                 x.update(status="sent", sent_at=core.now().isoformat(timespec="minutes"))
         workspaces.save(data)
     return ok, detail
+
+
+MAX_ATTACH = 20 * 1024 * 1024
+SECRET_FILES = re.compile(r"(?i)(\.env$|\.pem$|\.key$|\.pfx$|\.p12$|id_rsa|id_ed25519|credentials|secrets?\.|"
+                          r"\.kdbx$|wallet|\\\.ssh\\|/\.ssh/|token)")
+
+
+def attach(ref, path: str) -> tuple[bool, str]:
+    """Приложить файл к письму, которое ждёт одобрения (ref — номер одобрения). Превью обновляется, смотреть заново."""
+    import workspaces
+    a = approvals.get(ref)
+    if not a or a["kind"] != "email.send" or a["status"] != "pending":
+        return False, "Такого письма в одобрениях нет."
+    f = Path(str(path).strip().strip('"«»')).expanduser()
+    if not f.is_file():
+        return False, f"Файла нет: {f}"
+    if SECRET_FILES.search(str(f)):
+        return False, "Этот файл похож на ключи или пароли — такое к письмам не прикладываю."
+    data = workspaces.load()
+    d = next((x for x in data["drafts"] if x["id"] == a["payload"].get("draft_id")), None)
+    if not d or d.get("status") != "draft":
+        return False, "Черновик этого письма не найден или уже отправлен."
+    files = [x for x in d.get("attachments") or [] if x != str(f)] + [str(f.resolve())]
+    size = sum(Path(x).stat().st_size for x in files if Path(x).is_file())
+    if size > MAX_ATTACH:
+        return False, f"Вместе вложения весят {size // 1048576} МБ — больше 20 МБ почта не примет."
+    d["attachments"] = files
+    workspaces.save(data)
+    names = "; ".join(f"{Path(x).name} ({max(1, Path(x).stat().st_size // 1024)} КБ)" for x in files)
+    approvals.amend(a["n"], {"Вложения": names}, why=f"приложен файл {f.name}")
+    return True, f"Приложил {f.name} к письму №{a['n']}. Вложения: {names}. Посмотрите письмо заново перед одобрением."
 
 
 def stale_drafts(hours: int = 12) -> list[dict]:

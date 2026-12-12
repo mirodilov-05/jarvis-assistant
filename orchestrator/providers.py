@@ -30,7 +30,7 @@ SPEC = {
 
 
 class ProviderError(RuntimeError):
-    """kind: no_key | rate_limit | server | network | refused | bad_request | auth | timeout."""
+    """kind: no_key | rate_limit | server | network | refused | bad_request | auth | no_money | timeout."""
 
     def __init__(self, provider: str, kind: str, detail: str = ""):
         super().__init__(f"{provider}: {kind} {detail}".strip())
@@ -159,6 +159,8 @@ class ChatCompletionsProvider(Provider):
             raise ProviderError(self.name, "rate_limit", r.text[:200])
         if r.status_code in (401, 403):
             raise ProviderError(self.name, "auth", "ключ не принят")
+        if r.status_code == 402 or "insufficient_balance" in r.text[:400].lower():
+            raise ProviderError(self.name, "no_money", "на счёте нет денег")
         if r.status_code >= 500:
             raise ProviderError(self.name, "server", str(r.status_code))
         if r.status_code >= 400:

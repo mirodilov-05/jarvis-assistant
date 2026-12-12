@@ -362,3 +362,10 @@ body.is-mini .app, body.is-mini .tabbar { display: none !important; }
   .orb-side { align-items: center; text-align: center; }
   .orb-said { font-size: var(--t-lg); }
 }
+
+/* ИИ: на узком экране кнопки строки уходят вниз, название не сжимается в столбик */
+@media (max-width: 640px) {
+  .ai-row { flex-wrap: wrap; }
+  .ai-row .row-main { flex: 1 1 calc(100% - 120px); min-width: 0; }
+  .ai-row .row-acts { flex-basis: 100%; justify-content: flex-end; }
+}

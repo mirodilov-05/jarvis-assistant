@@ -328,3 +328,105 @@ async def api_homework(r):
     ok = await asyncio.to_thread(attention.mark_homework_submitted, hid, bool(b.get("submitted", True)))
     core.emit({"type": "j4"})
     return _json({"ok": ok, "message": "Отмечено: вы сдали сами." if ok else "Не нашёл работу."}, 200 if ok else 404)
+
+
+# ---- ИИ: провайдеры, роли, расходы, лимиты (окно «ИИ») ----------------------------------------------------------------
+# Ключи сюда не попадают: только «есть ключ», результат живой проверки и цифры из журнала оркестратора.
+AI_TITLE = {"anthropic": "Claude", "openai": "GPT", "gemini": "Gemini", "deepseek": "DeepSeek", "groq": "Groq",
+            "xai": "Grok", "local": "Локальная модель"}
+ROLE_TITLE = {"architect": "Архитектура и планы", "reviewer": "Проверка логики", "research": "Исследования",
+              "engineer": "Код", "debugger": "Отладка", "academic": "Учёба", "business": "Бизнес", "security": "Безопасность",
+              "verifier": "Независимая проверка", "pm": "Проекты и сроки"}
+AI_TESTED: dict = {}                         # provider -> {"ok", "message", "at"}: последняя живая проверка
+
+
+def ai_overview() -> dict:
+    import orchestrator as orch
+    spend = orch.spend(30)
+    provs = []
+    for st in orch.status():
+        n = st["provider"]
+        t = AI_TESTED.get(n)
+        provs.append({"id": n, "title": AI_TITLE.get(n, n), "model": st["model"], "key": st["key"], "disabled": st["disabled"],
+                      "broken": st["broken"], "unusable": st.get("unusable", ""), "where": st["where"], "spend": spend.get(n, {"calls": 0, "tokens": 0, "dollars": 0, "ok": 0}),
+                      "tested": t})
+    prefs = core.setting("orchestrator", "roles", {}) or {}
+    roles = [{"id": r, "title": ROLE_TITLE.get(r, r), "who": list(v["who"]), "now": orch.pick(r), "pref": prefs.get(r, "")}
+             for r, v in orch.ROLES.items()]
+    b = orch.Budget.from_settings()
+    return {"providers": provs, "roles": roles,
+            "budget": {"max_dollars": b.dollars, "max_seconds": b.seconds, "max_tokens": b.tokens, "critique_rounds": b.rounds},
+            "total_30d": round(sum(v["dollars"] for v in spend.values()), 4)}
+
+
+def ai_test(name: str) -> tuple[bool, str]:
+    """Живая проверка: один короткий запрос к провайдеру (стоит доли цента). «Ключ есть» ≠ «работает»."""
+    import orchestrator as orch
+    import cloud
+    try:
+        if name in ("groq", "gemini") or name in cloud.EXTRA:
+            cloud.test(name)
+        else:
+            orch.provider(name).complete("Ответь одним словом.", [{"role": "user", "content": "ok"}], max_tokens=5)
+        res = (True, "работает")
+    except Exception as e:  # noqa: BLE001
+        text = str(e)
+        if "402" in text or "balance" in text.lower():
+            res = (False, "ключ принят, но на счёте нет денег")
+        elif "401" in text or "403" in text or "invalid" in text.lower():
+            res = (False, "ключ не принят")
+        elif "429" in text:
+            res = (False, "лимит запросов, попробуйте позже")
+        else:
+            res = (False, text[:120] or e.__class__.__name__)
+    import time as _t
+    AI_TESTED[name] = {"ok": res[0], "message": res[1], "at": _t.time()}
+    if res[0]:
+        orch.UNUSABLE.pop(name, None)            # удачная проверка снимает паузу сразу
+    elif res[1] in ("ключ принят, но на счёте нет денег", "ключ не принят"):
+        orch.mark_unusable(name, res[1])         # консилиум не будет звать его впустую
+    return res
+
+
+@core.api_route("GET", "/api/j4/ai")
+async def api_ai(_r):
+    return _json(await asyncio.to_thread(ai_overview))
+
+
+@core.api_route("POST", "/api/j4/ai")
+async def api_ai_post(r):
+    import orchestrator as orch
+    b = await _body(r)
+    action, name = str(b.get("action", "")), str(b.get("provider", ""))
+    if action in ("test", "toggle") and name not in orch.SPEC:
+        return _json({"ok": False, "message": "нет такого провайдера"}, 400)
+    if action == "test":
+        ok, msg = await asyncio.to_thread(ai_test, name)
+        return _json({"ok": ok, "message": f"{AI_TITLE.get(name, name)}: {msg}"})
+    if action == "toggle":
+        off = set(orch.disabled())
+        (off.discard if b.get("on") else off.add)(name)
+        core.save_setting("orchestrator", "disabled", sorted(off))
+        return _json({"ok": True, "message": f"{AI_TITLE.get(name, name)}: {'включён' if b.get('on') else 'выключен'}"})
+    if action == "role":
+        role, prov = str(b.get("role", "")), str(b.get("provider", ""))
+        if role not in orch.ROLES or (prov and prov not in orch.ROLES[role]["who"]):
+            return _json({"ok": False, "message": "нет такой роли или модели"}, 400)
+        roles = dict(core.setting("orchestrator", "roles", {}) or {})
+        if prov:
+            roles[role] = prov
+        else:
+            roles.pop(role, None)
+        core.save_setting("orchestrator", "roles", roles)
+        return _json({"ok": True, "message": f"{ROLE_TITLE.get(role, role)}: {AI_TITLE.get(prov, 'автоматически') if prov else 'автоматически'}"})
+    if action == "budget":
+        try:
+            vals = {"max_dollars": max(0.01, min(20.0, float(b["max_dollars"]))),
+                    "max_seconds": max(10, min(900, int(b["max_seconds"]))),
+                    "critique_rounds": max(0, min(2, int(b["critique_rounds"])))}
+        except (KeyError, TypeError, ValueError):
+            return _json({"ok": False, "message": "неверные значения"}, 400)
+        for k, v in vals.items():
+            core.save_setting("orchestrator", k, v)
+        return _json({"ok": True, "message": "Лимиты сохранены"})
+    return _json({"ok": False, "message": "неизвестное действие"}, 400)

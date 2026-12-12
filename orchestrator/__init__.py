@@ -82,6 +82,22 @@ KINDS = {
 LABELS = ("Факты", "Выводы", "Предположения", "Неизвестно")
 LEDGER_PATH: Path | None = None              # тесты подменяют; по умолчанию core.DATA/orchestrator.db
 _FAILS: dict[str, list[float]] = {}          # circuit breaker: время последних провалов провайдера
+# нет денег на счёте / ключ не принят: ждать 5 минут бессмысленно — провайдер пропускается час (или до удачной проверки)
+UNUSABLE: dict[str, tuple[float, str]] = {}
+UNUSABLE_SECS = 3600.0
+
+
+def mark_unusable(name: str, why: str, secs: float = UNUSABLE_SECS) -> None:
+    UNUSABLE[name] = (time.time() + secs, why)
+
+
+def unusable(name: str) -> str:
+    """Причина, по которой провайдер сейчас пропускается, или ''."""
+    until, why = UNUSABLE.get(name, (0.0, ""))
+    if until and until < time.time():
+        UNUSABLE.pop(name, None)
+        return ""
+    return why
 _LOCK = threading.Lock()
 PROVIDERS: dict[str, Provider] = {}          # тесты подменяют use({...})
 
@@ -99,6 +115,7 @@ def use(providers: dict[str, Provider] | None) -> None:
     if providers:
         PROVIDERS.update(providers)
     _FAILS.clear()
+    UNUSABLE.clear()
 
 
 def provider(name: str) -> Provider:
@@ -120,7 +137,7 @@ def broken(name: str) -> bool:
 
 
 def available(name: str) -> bool:
-    return name not in disabled() and not broken(name) and provider(name).has_key()
+    return name not in disabled() and not broken(name) and not unusable(name) and provider(name).has_key()
 
 
 AUTO_ASK = re.compile(r"\b(подумай (?:как следует|хорошенько|глубоко|серь[её]зно)|разбери (?:подробно|глубоко|по шагам)|"
@@ -145,7 +162,11 @@ def worth_auto(text: str) -> bool:
 
 def pick(role: str, avoid: set[str] | None = None) -> str | None:
     """Провайдер для роли: первый доступный по списку роли; avoid — по возможности не те же, что уже участвуют."""
-    order = ROLES[role]["who"]
+    order = list(ROLES[role]["who"])
+    pref = (_setting("roles", {}) or {}).get(role)    # владелец выбрал модель для роли в окне «ИИ» — она первая
+    if pref in order:
+        order.remove(pref)
+        order.insert(0, pref)
     first = [p for p in order if available(p) and p not in (avoid or set())]
     if first:
         return first[0]
@@ -245,6 +266,8 @@ def ask(role: str, prompt: str, budget: Budget, run: str, avoid: set[str] | None
             r = provider(name).complete(ROLES[role]["system"] + system_extra, [{"role": "user", "content": prompt}], max_tokens)
         except ProviderError as e:
             _FAILS.setdefault(name, []).append(time.time())
+            if e.kind in ("no_money", "auth"):
+                mark_unusable(name, "на счёте нет денег" if e.kind == "no_money" else "ключ не принят")
             _log_call(run, role, name, None, e.kind)
             continue
         _FAILS.pop(name, None)
@@ -424,5 +447,5 @@ def status() -> list[dict]:
     for name, (model, _url, where, pr) in SPEC.items():
         p = provider(name)
         out.append({"provider": name, "model": p.model, "key": p.has_key(), "disabled": name in disabled(),
-                    "broken": broken(name), "where": where, "price": pr})
+                    "broken": broken(name), "unusable": unusable(name), "where": where, "price": pr})
     return out

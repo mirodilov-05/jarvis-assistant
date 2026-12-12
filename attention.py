@@ -369,9 +369,51 @@ def src_proactive() -> list[dict]:
     return out
 
 
+TG_CACHE: dict = {"at": 0.0, "rows": [], "busy": False}
+TG_TTL = 180.0
+
+
+def _tg_refresh(tg) -> None:
+    try:
+        TG_CACHE["rows"] = tg.unread_dialogs()
+        TG_CACHE["at"] = __import__("time").time()
+    except Exception:  # noqa: BLE001 — нет сети или сессии: лента просто без Telegram
+        core.log.info("attention: Telegram unread not read")
+    finally:
+        TG_CACHE["busy"] = False
+
+
+def src_telegram() -> list[dict]:
+    """Личные непрочитанные (не каналы, не группы, не заглушённые) из вашего Telegram. Только при подключённом
+    личном Telegram. Сеть — в фоне раз в 3 минуты: лента никогда не ждёт Telegram."""
+    import re
+    import threading
+    import time
+    tg = _plugin("telegram")
+    if tg is None or not tg.connected():
+        return []
+    if time.time() - TG_CACHE["at"] > TG_TTL and not TG_CACHE["busy"]:
+        TG_CACHE["busy"] = True
+        threading.Thread(target=_tg_refresh, args=(tg,), daemon=True, name="attention-tg").start()
+    urgent = re.compile(r"срочн|позвони|перезвони|ответь|сегодня|дедлайн|до вечера|важно|asap|срок", re.I)
+    out = []
+    for d in TG_CACHE["rows"]:
+        if not d.get("is_user") or d.get("muted"):
+            continue
+        last = d.get("last") or ""
+        hot = bool(urgent.search(last))
+        n = int(d.get("unread") or 1)
+        score = 64 if hot else 50 if n >= 3 else 42
+        reason = ("в сообщении: срочность — «" + last[:80] + "»") if hot else f"непрочитанных: {n} · «{last[:80]}»"
+        out.append(_item(f"tg:{d['name']}", "Telegram", f"Сообщение от {d['name']}", score, reason=reason,
+                         action=f"Прочитай сообщения от {d['name']}", kind="telegram", group="telegram"))
+    return out
+
+
 SOURCES: dict[str, Callable[[], list[dict]]] = {
     "tasks": src_tasks, "reminders": src_reminders, "calendar": src_calendar, "projects": src_projects,
-    "approvals": src_approvals, "workflows": src_workflows, "homework": src_homework, "proactive": src_proactive}
+    "approvals": src_approvals, "workflows": src_workflows, "homework": src_homework, "proactive": src_proactive,
+    "telegram": src_telegram}
 
 
 def _plugin(name: str):

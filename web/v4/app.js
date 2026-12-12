@@ -19,6 +19,7 @@
     approvals: { t: "Одобрения", i: "shield-check" },
     activity: { t: "Активность", i: "activity" },
     connect: { t: "Подключения", i: "plug" },
+    ai: { t: "ИИ", i: "brain" },
     settings: { t: "Настройки", i: "settings" },
   };
   const LV = { critical: "Срочно", high: "Важно", normal: "Обычное", background: "Фон" };
@@ -372,6 +373,31 @@
            <div class="stack">${sec("ИИ-модели", "brain", `<ul class="conn-list">${ais.join("")}${local}</ul>`, { meta: `ключей: ${aiOk} из ${AIS.length}` })}</div></div>`;
     },
 
+    /* ИИ: Джарвис — координатор, модели — его исполнители. Настоящий статус, живая проверка, роли, расходы, лимиты. */
+    async ai() {
+      const a = await api("/api/j4/ai");
+      const name = Object.fromEntries(a.providers.map((p) => [p.id, p.title]));
+      // [класс, короткая метка, пояснение под названием]: длинный текст в метке ломал строку
+      const state = (p) => p.disabled ? ["", "выключен", "Джарвис его не зовёт"] : !p.key ? ["", p.id === "local" ? "не настроена" : "нет ключа", ""]
+        : p.unusable ? ["bad", "пропускается", `${p.unusable} — Джарвис обходится другими моделями`] : p.broken ? ["bad", "сбои", "три ошибки подряд — пауза 5 минут"]
+        : p.tested ? (p.tested.ok ? ["ok", "работает", ""] : ["bad", "не работает", p.tested.message]) : ["", "не проверен", "ключ есть — нажмите «Проверить»"];
+      const usage = (p) => p.spend.calls ? `за 30 дней: ${p.spend.calls} запросов, ${p.spend.tokens.toLocaleString("ru")} токенов${p.spend.dollars ? `, $${p.spend.dollars}` : ""}` : "за 30 дней не использовался";
+      const btn = (p) => p.key && !p.disabled ? `<button class="btn sm ghost" data-act="ai-test" data-id="${p.id}">${I("refresh-cw", 13)}Проверить</button>`
+        : !p.key ? `<a class="btn sm ghost" href="#connect">${I("key-round", 13)}Ключ</a>` : "";
+      const prov = `<ul class="rows">${a.providers.map((p) => { const [k, t, why] = state(p); return `<li class="row ai-row"><span class="lead">${I("brain")}</span><div class="row-main"><div class="row-t">${esc(p.title)} <span class="note">· ${esc(p.model || "модель не выбрана")}</span></div><div class="row-s">${why ? `${esc(why)} · ` : ""}${usage(p)}</div></div><span class="tag ${k}">${esc(t)}</span><div class="row-acts always">${btn(p)}<button class="switch" role="switch" aria-checked="${!p.disabled}" data-act="ai-toggle" data-id="${p.id}" aria-label="${esc(p.title)}"></button></div></li>`; }).join("")}</ul>`;
+      const roles = `<ul class="rows">${a.roles.map((r) => `<li class="row"><div class="row-main"><div class="row-t">${esc(r.title)}</div><div class="row-s">${r.now ? `сейчас отвечает: ${esc(name[r.now] || r.now)}` : "нет доступной модели — подключите ключ"}</div></div><select class="input" data-ai-role="${r.id}" aria-label="${esc(r.title)}"><option value="">Автоматически</option>${r.who.map((w) => `<option value="${w}" ${r.pref === w ? "selected" : ""}>${esc(name[w] || w)}</option>`).join("")}</select></li>`).join("")}</ul>`;
+      const b = a.budget;
+      const num = (k, v, step, label, hint) => `<div class="set-row"><div class="row-main"><div class="row-t">${label}</div><div class="row-s">${hint}</div></div><input class="input" style="width:96px" type="number" step="${step}" data-ai-budget="${k}" value="${v}" aria-label="${label}"></div>`;
+      const budget = num("max_dollars", b.max_dollars, "0.05", "Деньги на одну задачу, $", "Консилиум останавливается, когда потратит столько")
+        + num("max_seconds", b.max_seconds, "10", "Время на задачу, сек", "Дольше — останавливается и отвечает тем, что есть")
+        + num("critique_rounds", b.critique_rounds, "1", "Раундов проверки (0–2)", "Сколько раз другая модель ищет ошибки в ответах")
+        + `<div class="conn-acts"><button class="btn sm primary" data-act="ai-budget">Сохранить лимиты</button><span class="note">Всего за 30 дней: $${a.total_30d}</span></div>`;
+      const how = `<div class="sec-b note">Вы говорите только с Джарвисом. Простые команды («открой YouTube», «сколько будет 25×40») он делает сам, без облачных ИИ. Сложные — «подумай хорошенько…», «консилиум: …», код, исследования, планы — раздаёт моделям по ролям: каждая отвечает независимо, другая модель ищет ошибки, а Джарвис сводит итог в «Факты / Выводы / Предположения / Неизвестно» и сам решает, чему верить. Ключи хранятся в Windows и в окно не передаются.</div>`;
+      return sec("Как Джарвис использует ИИ", "sparkles", how)
+        + `<div class="cols-2"><div class="stack">${sec("Модели", "brain", prov, { right: `<a class="link" href="#connect">${I("key-round", 14)}Ключи</a>` })}</div>
+           <div class="stack">${sec("Кто за что отвечает", "list-checks", roles, { meta: "по ролям" })}${sec("Лимиты расходов", "settings", budget)}</div></div>`;
+    },
+
     async settings() {
       const s = await api("/api/j4/settings");
       const n = s.notify;
@@ -382,7 +408,7 @@
         ${sw("windows", n.windows, "Уведомления Windows", "Всплывающее окно в углу экрана")}${sw("telegram", n.telegram, "Telegram", "Сообщение от вашего бота Джарвиса")}${sw("voice", n.voice, "Голосом", "Не во время игры и не в тихие часы")}
         ${sw("muted", s.proactive_muted, "Не сообщать о важном самому", "Джарвис будет собирать важное только в ленту и отчёты")}`;
       const integ = `<ul class="rows">${s.integrations.map((x) => `<li class="row"><span class="lead">${I(x.on ? "circle-check" : "wifi-off")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${esc(x.detail)}</div></div><span class="tag ${x.on ? "ok" : ""}">${x.on ? "подключено" : "нет"}</span></li>`).join("")}</ul>`;
-      const ai = `<ul class="rows">${s.ai.map((x) => `<li class="row"><span class="lead">${I("brain")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${x.key ? (x.detail ? esc(x.detail) : "ключ сохранён в диспетчере учётных данных Windows") : "ключа нет"}</div></div><span class="tag ${x.key ? "ok" : ""}">${x.key ? "ключ есть" : "не подключено"}</span></li>`).join("")}</ul><div class="sec-b note" style="padding-top:8px">«Ключ есть» — ещё не значит «работает»: проверка ключа, выбор моделей, лимиты расходов и маршрутизация — в классическом окне, раздел API. Ключи в окно не передаются.</div>`;
+      const ai = `<ul class="rows">${s.ai.map((x) => `<li class="row"><span class="lead">${I("brain")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${x.key ? (x.detail ? esc(x.detail) : "ключ сохранён в диспетчере учётных данных Windows") : "ключа нет"}</div></div><span class="tag ${x.key ? "ok" : ""}">${x.key ? "ключ есть" : "не подключено"}</span></li>`).join("")}</ul><div class="sec-b note" style="padding-top:8px">«Ключ есть» — ещё не значит «работает». Проверка ключей, кто за что отвечает и лимиты расходов — на странице <a class="link" href="#ai">ИИ</a>. Ключи в окно не передаются.</div>`;
       const adv = `<ul class="rows">${[["Голос и озвучка", "голос, скорость, звуки интерфейса"], ["Ключи и ИИ-модели", "проверка ключей, модели, бюджет"], ["Навыки, память, агенты", "что умеет Джарвис, что он запомнил"], ["Безопасность и права", "что можно делать без спроса"], ["Диагностика", "проверка компьютера, журнал ошибок"]].map(([t, d]) => `<li class="row"><div class="row-main"><div class="row-t">${t}</div><div class="row-s">${d}</div></div><a class="btn sm ghost" href="/static/v2/index.html">${I("external-link", 13)}Открыть</a></li>`).join("")}</ul>`;
       const theme = `<div class="set-row"><div class="row-main"><div class="row-t">Тема</div><div class="row-s">Светлая или тёмная</div></div><select class="input" data-theme-select>${[["dark", "Тёмная"], ["light", "Светлая"]].map(([k, t]) => `<option value="${k}" ${document.documentElement.dataset.theme === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
       const op = window.JVOrb?.prefs || { mode: "brain", neurons: 2 };
@@ -470,6 +496,9 @@
   }
 
   const ACTS = {
+    async "ai-test"(b) { b.disabled = true; try { const r = await api("/api/j4/ai", "POST", { action: "test", provider: b.dataset.id }); toast(r.message, r.ok ? "ok" : "bad"); } finally { render(); } },
+    async "ai-toggle"(b) { const on = b.getAttribute("aria-checked") !== "true"; const r = await api("/api/j4/ai", "POST", { action: "toggle", provider: b.dataset.id, on }); toast(r.message, "ok"); render(); },
+    async "ai-budget"() { const v = Object.fromEntries($$("[data-ai-budget]").map((i) => [i.dataset.aiBudget, i.value])); const r = await api("/api/j4/ai", "POST", { action: "budget", ...v }); toast(r.message, "ok"); render(); },
     async miniapp(b) {
       const on = b.getAttribute("aria-checked") !== "true";
       const r = await api("/api/miniapp", "POST", { enabled: on }); toast(r.message, "ok"); render();
@@ -541,6 +570,7 @@
       if (k === "muted") await api("/api/j3/mute", "POST", { muted: on }); else await api("/api/j4/notify", "POST", { [k]: on });
       s.setAttribute("aria-checked", on); toast("Сохранено", "ok"); })));
     $$("[data-theme-select]", root).forEach((s) => s.addEventListener("change", () => setTheme(s.value)));
+    $$("[data-ai-role]", root).forEach((s) => s.addEventListener("change", () => api("/api/j4/ai", "POST", { action: "role", role: s.dataset.aiRole, provider: s.value }).then((r) => { toast(r.message, "ok"); render(); }).catch((e) => toast(e.message, "bad"))));
     const cform = (name, fn) => $$(`[data-form=${name}]`, root).forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); busyBtn(f.querySelector("button"), () => fn(f)); }));
     cform("key", async (f) => {
       const value = f.value.value.trim(); if (!value) return toast("Вставьте ключ", "bad");

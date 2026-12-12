@@ -324,7 +324,7 @@
         `Вставьте ссылку ниже. Джарвис только читает события.`];
       const cal = card({ icon: "calendar", t: "Календарь", what: "события на главной, напоминания перед занятиями и встречами", cost: "бесплатно", ok: on.calendar?.on, steps: calSteps,
         links: [["https://calendar.google.com/calendar/r/settings", "Google Календарь"], ["https://calendar.yandex.ru/", "Яндекс Календарь"], ["https://outlook.live.com/calendar/", "Outlook"]],
-        form: `<form class="conn-form" data-form="cal"><input class="input" name="url" type="password" autocomplete="off" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label="Ссылка на календарь"><button class="btn sm primary" type="submit">Подключить</button></form>` });
+        form: `<form class="conn-form" data-form="cal"><input class="input" name="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label="Ссылка на календарь"><button class="btn sm primary" type="submit">Подключить</button></form>` });
 
       const b = bot || {};
       const botSteps = [`Откройте @BotFather → отправьте <b>/newbot</b> → придумайте имя → скопируйте токен (вида 123456789:AA…).`,
@@ -550,6 +550,7 @@
     cform("cal", async (f) => {
       const url = f.url.value.trim().replace(/^webcal:/i, "https:");
       if (!/^https:\/\/\S+$/i.test(url)) return toast("Нужна ссылка https://… на календарь (iCal/ICS)", "bad");
+      if (!/\.ics(\?|$)|\/ical\//i.test(url)) return toast("Это не ссылка iCal. Нужен «Секретный адрес в формате iCal» — он заканчивается на .ics", "bad");
       const r = await api("/api/connections/calendar_add", "POST", { url }); f.reset(); toast(r.message || "Календарь подключён", "ok"); softRefresh();
     });
     cform("mail", async (f) => {

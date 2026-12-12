@@ -386,6 +386,15 @@ def _loop() -> None:
         STATE.update(running=False, error=str(e)[:200])
         log.warning("Telegram bot can't start: %s", e)
         return
+    import cloud_link
+    if cloud_link.active():                     # сообщения идут через облако (vercel/): вебхук + пульс, без опроса
+        cloud_link.run(safe_dispatch, _stop)
+        STATE["running"] = False
+        return
+    try:
+        call("deleteWebhook")                   # облако выключили: иначе getUpdates отвечает 409
+    except Exception:  # noqa: BLE001
+        log.warning("deleteWebhook failed")
     while not _stop.is_set():
         try:
             updates = call("getUpdates", http_timeout=40, offset=offset, timeout=30)   # long polling
@@ -400,17 +409,22 @@ def _loop() -> None:
         STATE["error"] = ""
         for u in updates:
             offset = u["update_id"] + 1
-            try:
-                _dispatch(u)
-            except Exception as e:  # noqa: BLE001
-                log.exception("Telegram update failed")
-                chat = (u.get("message") or u.get("callback_query", {}).get("message") or {}).get("chat", {}).get("id")
-                if chat and chat == owner_id():
-                    try:
-                        send(chat, "Ошибка: " + str(e)[:200])
-                    except Exception:  # noqa: BLE001
-                        pass
+            safe_dispatch(u)
     STATE["running"] = False
+
+
+def safe_dispatch(u: dict) -> None:
+    """Одно обновление Telegram (с ноутбука или из облака); ошибка — коротко владельцу, бот не падает."""
+    try:
+        _dispatch(u)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Telegram update failed")
+        chat = (u.get("message") or u.get("callback_query", {}).get("message") or {}).get("chat", {}).get("id")
+        if chat and chat == owner_id():
+            try:
+                send(chat, "Ошибка: " + str(e)[:200])
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _dispatch(u: dict) -> None:
@@ -499,6 +513,11 @@ def restart() -> None:
 
 def stop() -> None:
     _stop.set()
+    try:
+        import cloud_link
+        cloud_link._wake.set()                 # облачный цикл не ждёт 2 минуты до выхода
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def notify(text: str) -> tuple[bool, str]:

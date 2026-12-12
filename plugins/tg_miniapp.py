@@ -521,6 +521,22 @@ def make_app():
             return web.json_response({"ok": False, "message": str(e)}, status=400)
         return web.json_response({"ok": True, "message": f"Сохранил: {where}"})
 
+    async def j_cloud_update(r):
+        """Облако (vercel/) пересылает сообщение бота, пока ноутбук на связи. Подпись — от токена бота."""
+        import cloud_link
+        body = await r.read()
+        bot = _bot()
+        if not cloud_link.active() or not cloud_link.verify(body, r.headers.get("X-Jarvis-Ts", ""), r.headers.get("X-Jarvis-Sig", ""), bot.token()):
+            return web.json_response({"ok": False}, status=401)
+        try:
+            update = json.loads(body)
+        except ValueError:
+            raise web.HTTPBadRequest()
+        if cloud_link.first_time(update):
+            cloud_link.STATE["forwarded"] += 1
+            threading.Thread(target=bot.safe_dispatch, args=(update,), name="cloud-update", daemon=True).start()
+        return web.json_response({"ok": True})
+
     app = web.Application(middlewares=[auth], client_max_size=UPLOAD_MAX + 1024 * 1024)
     app.router.add_get("/", _file(WEB / "index.html", "text/html; charset=utf-8"))
     app.router.add_get("/app.js", _file(WEB / "app.js", "text/javascript; charset=utf-8"))
@@ -537,6 +553,7 @@ def make_app():
     app.router.add_get("/api/files", j_files)
     app.router.add_post("/api/file", j_file)
     app.router.add_post("/api/upload", j_upload)
+    app.router.add_post("/cloud/update", j_cloud_update)
     return app
 
 
@@ -618,6 +635,9 @@ def _tunnel() -> None:
 def set_url(url: str) -> None:
     STATE["url"], STATE["error"] = url, ""
     core.log.info("Mini App: %s", url)
+    import cloud_link
+    if cloud_link.active():
+        cloud_link.poke()                       # облако узнаёт новый адрес туннеля сразу
     menu(url)
     core.emit({"type": "v3"})
 
@@ -628,7 +648,15 @@ def menu(url: str | None) -> None:
     if not bot.token():
         return
     try:
+        import cloud_link
+        if url and cloud_link.active():          # постоянный адрес облака: кнопка не меняется при каждом запуске
+            fixed = cloud_link.url() + "/app"
+            if STATE.get("menu") != fixed:
+                bot.call("setChatMenuButton", menu_button={"type": "web_app", "text": "Джарвис", "web_app": {"url": fixed}})
+                STATE["menu"] = fixed
+            return
         if url:
+            STATE["menu"] = url
             bot.call("setChatMenuButton", menu_button={"type": "web_app", "text": "Джарвис", "web_app": {"url": url}})
             if bot.owner_id():
                 bot.call("sendMessage", chat_id=bot.owner_id(), text="Мини-приложение Джарвиса готово: кнопка «Джарвис» внизу чата.",
@@ -692,6 +720,32 @@ def _autostart() -> None:
 async def api_status(_r):
     from aiohttp import web
     return web.json_response(status())
+
+
+@core.api_route("POST", "/api/cloudbot")
+async def api_cloudbot(r):
+    """{url: "https://….vercel.app"} — бот через облако 24/7; пустой url — обратно опрос с ноутбука."""
+    from aiohttp import web
+    import cloud_link
+    body = await r.json()
+    u = str(body.get("url", "") or "").strip().rstrip("/")
+    if u and not re.fullmatch(r"https://[a-z0-9.-]+\.[a-z]{2,}", u):
+        return web.json_response({"ok": False, "message": "Нужен адрес вида https://имя.vercel.app"}, status=400)
+    was = cloud_link.active()
+    core.save_setting("cloud_bot", "url", u)
+    bot = _bot()
+    if was and not u:
+        await asyncio.to_thread(cloud_link.leave_cloud)
+    threading.Thread(target=bot.restart, name="bot-restart", daemon=True).start()
+    return web.json_response({"ok": True, "message": "Бот теперь работает через облако." if u else "Бот снова работает с ноутбука.",
+                              **cloud_link.status()})
+
+
+@core.api_route("GET", "/api/cloudbot")
+async def api_cloudbot_get(_r):
+    from aiohttp import web
+    import cloud_link
+    return web.json_response(cloud_link.status())
 
 
 @core.api_route("POST", "/api/miniapp")

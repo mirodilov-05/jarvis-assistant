@@ -1,0 +1,290 @@
+"""Общее для облачной части Джарвиса на Vercel (бесплатный тариф).
+
+Как это работает:
+  • Telegram шлёт каждое сообщение бота сюда (вебхук /api/telegram) — облако работает 24/7.
+  • Ноутбук включён → сообщение сразу пересылается ему (через его туннель мини-приложения) и Джарвис на ноутбуке
+    отвечает как раньше: команды, экран, файлы.
+  • Ноутбук выключен → облако отвечает само через ИИ (Groq, запасной — Gemini); команды для компьютера
+    («открой…», «громче»…) ставит в очередь, ноутбук заберёт их, когда включится.
+  • /app — постоянная ссылка на мини-приложение (ведёт на ноутбук, пока он на связи).
+
+Все секреты — только в переменных окружения Vercel (их вставляет владелец). Ключи подписи выводятся из токена бота,
+поэтому отдельных паролей не нужно: их знают только Vercel и ноутбук. Нет сторонних библиотек — только stdlib.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ONLINE_SECS = 6 * 60            # ноутбук шлёт пульс каждые 2 минуты
+QUEUE_MAX = 50
+HISTORY = 12                    # реплики разговора без ноутбука, которые помнит облако
+MAX_SKEW = 300                  # подпись запроса ноутбука действительна 5 минут
+
+LAPTOP_CMD = re.compile(
+    r"^\s*(?:джарвис[,\s]+)?(?:/screen|/file|открой|закрой|запусти|включи|выключи|перезагрузи|заблокируй|сверни|разверни|"
+    r"сделай (?:громче|тише|скриншот)|громче|тише|звук|громкость|пауза|следующ|предыдущ|скриншот|покажи экран|что на экране|"
+    r"напиши (?:здесь|тут|в )|напечатай|введи|нажми|кликни|скинь|пришли (?:файл|мне файл)|найди (?:файл|на компьютере|на ноуте)|"
+    r"скачай|установи|удали|переименуй|перемести|скопируй|яркость)", re.I)
+
+
+def env(*names: str, default: str = "") -> str:
+    for n in names:
+        v = (os.environ.get(n) or "").strip()
+        if v:
+            return v
+    return default
+
+
+def token() -> str:
+    return env("TELEGRAM_BOT_TOKEN", "TG_TOKEN")
+
+
+def owner() -> int:
+    try:
+        return int(env("OWNER_ID", "TG_OWNER_ID", default="0"))
+    except ValueError:
+        return 0
+
+
+# ---------- подписи (та же схема — в cloud_link.py на ноутбуке) ----------
+
+def _derive(label: str, tok: str | None = None) -> str:
+    return hmac.new((tok if tok is not None else token()).encode(), label.encode(), hashlib.sha256).hexdigest()
+
+
+def webhook_secret(tok: str | None = None) -> str:
+    return _derive("jarvis-webhook", tok)[:48]
+
+
+def sign(body: bytes, ts: str, tok: str | None = None) -> str:
+    return hmac.new(_derive("jarvis-agent", tok).encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+
+
+def verify(body: bytes, ts: str, sig: str, now: float | None = None, tok: str | None = None) -> bool:
+    try:
+        if abs((now if now is not None else time.time()) - int(ts)) > MAX_SKEW:
+            return False
+    except (TypeError, ValueError):
+        return False
+    return bool(sig) and hmac.compare_digest(sign(body, ts, tok), sig)
+
+
+# ---------- HTTP ----------
+
+def http(url: str, data: bytes | None = None, headers: dict | None = None, timeout: float = 10) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read() if e.fp else b""
+
+
+def post_json(url: str, obj, headers: dict | None = None, timeout: float = 10) -> tuple[int, dict]:
+    code, raw = http(url, json.dumps(obj, ensure_ascii=False).encode(), {"Content-Type": "application/json", **(headers or {})}, timeout)
+    try:
+        return code, json.loads(raw or b"{}")
+    except ValueError:
+        return code, {}
+
+
+def tg(method: str, **params) -> dict:
+    code, d = post_json(f"https://api.telegram.org/bot{token()}/{method}", params, timeout=15)
+    return d.get("result") if d.get("ok") else {}
+
+
+def send(chat: int, text: str) -> None:
+    for i in range(0, max(len(text), 1), 3900):
+        tg("sendMessage", chat_id=chat, text=text[i:i + 3900] or "…")
+
+
+# ---------- хранилище: Upstash Redis (REST) ----------
+
+def redis(*cmd):
+    url, tok = env("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL"), env("KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_TOKEN")
+    if not url or not tok:
+        raise RuntimeError("нет хранилища Upstash Redis")
+    code, d = post_json(url, list(cmd), {"Authorization": f"Bearer {tok}"}, timeout=8)
+    if code != 200 or "error" in d:
+        raise RuntimeError(f"Redis: {d.get('error') or code}")
+    return d.get("result")
+
+
+def laptop() -> dict:
+    try:
+        raw = redis("GET", "jarvis:laptop")
+        d = json.loads(raw) if raw else {}
+    except Exception:  # noqa: BLE001
+        d = {}
+    d["online"] = bool(d.get("url")) and time.time() - float(d.get("seen") or 0) < ONLINE_SECS
+    return d
+
+
+def set_laptop(url: str, name: str) -> None:
+    redis("SET", "jarvis:laptop", json.dumps({"url": url, "name": name[:60], "seen": time.time()}))
+
+
+def queue_add(update: dict) -> None:
+    redis("RPUSH", "jarvis:queue", json.dumps(update, ensure_ascii=False))
+    redis("LTRIM", "jarvis:queue", -QUEUE_MAX, -1)
+
+
+def queue_take() -> list[dict]:
+    items = redis("LRANGE", "jarvis:queue", 0, -1) or []
+    if items:
+        redis("DEL", "jarvis:queue")
+    out = []
+    for i in items:
+        try:
+            out.append(json.loads(i))
+        except ValueError:
+            pass
+    return out
+
+
+def ago(ts: float) -> str:
+    if not ts:
+        return "давно"
+    m = int((time.time() - ts) // 60)
+    return "только что" if m < 2 else f"{m} мин назад" if m < 120 else f"{m // 60} ч назад" if m < 48 * 60 else f"{m // 1440} дн назад"
+
+
+# ---------- ИИ без ноутбука ----------
+
+SYSTEM = ("Ты — Джарвис, личный ассистент владельца. Сейчас ты отвечаешь из облака: ноутбук владельца выключен или "
+          "без сети, поэтому управлять компьютером, открывать программы и файлы прямо сейчас ты не можешь — если об этом "
+          "просят, скажи, что выполнишь, когда ноутбук включится. Отвечай по-русски (или на языке вопроса), коротко и по "
+          "делу. Не выдумывай факты: если не уверен — так и скажи. Сегодня {date} (UTC).")
+
+
+def ai(text: str, history: list[dict]) -> str:
+    msgs = [{"role": "system", "content": SYSTEM.format(date=time.strftime("%Y-%m-%d %H:%M", time.gmtime()))}, *history[-HISTORY:],
+            {"role": "user", "content": text[:4000]}]
+    groq = env("GROQ_API_KEY")
+    if groq:
+        code, d = post_json("https://api.groq.com/openai/v1/chat/completions",
+                            {"model": env("GROQ_MODEL", default="openai/gpt-oss-120b"), "messages": msgs, "max_tokens": 700,
+                             "temperature": 0.4}, {"Authorization": f"Bearer {groq}"}, timeout=20)
+        reply = ((d.get("choices") or [{}])[0].get("message") or {}).get("content") if code == 200 else ""
+        if reply:
+            return reply.strip()
+    gem = env("GEMINI_API_KEY")
+    if gem:
+        contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+                    for m in msgs[1:]]
+        code, d = post_json(f"https://generativelanguage.googleapis.com/v1beta/models/{env('GEMINI_MODEL', default='gemini-flash-latest')}"
+                            f":generateContent?key={gem}",
+                            {"systemInstruction": {"parts": [{"text": msgs[0]["content"]}]}, "contents": contents}, timeout=20)
+        parts = (((d.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []) if code == 200 else []
+        reply = "".join(p.get("text", "") for p in parts).strip()
+        if reply:
+            return reply
+    return ""
+
+
+def history() -> list[dict]:
+    try:
+        return [json.loads(x) for x in (redis("LRANGE", "jarvis:chat", -HISTORY, -1) or [])]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def remember(role: str, text: str) -> None:
+    try:
+        redis("RPUSH", "jarvis:chat", json.dumps({"role": role, "content": text[:2000]}, ensure_ascii=False))
+        redis("LTRIM", "jarvis:chat", -HISTORY, -1)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def transcribe(file_id: str) -> str:
+    """Голосовое без ноутбука — в текст через Groq Whisper."""
+    groq = env("GROQ_API_KEY")
+    f = tg("getFile", file_id=file_id)
+    if not groq or not f.get("file_path") or int(f.get("file_size") or 0) > 20 * 2**20:
+        return ""
+    code, audio = http(f"https://api.telegram.org/file/bot{token()}/{f['file_path']}", timeout=20)
+    if code != 200:
+        return ""
+    b = uuid.uuid4().hex
+    body = (f"--{b}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nwhisper-large-v3-turbo\r\n"
+            f"--{b}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice.ogg\"\r\n"
+            f"Content-Type: audio/ogg\r\n\r\n").encode() + audio + f"\r\n--{b}--\r\n".encode()
+    code, raw = http("https://api.groq.com/openai/v1/audio/transcriptions", body,
+                     {"Authorization": f"Bearer {groq}", "Content-Type": f"multipart/form-data; boundary={b}"}, timeout=25)
+    try:
+        return json.loads(raw).get("text", "").strip() if code == 200 else ""
+    except ValueError:
+        return ""
+
+
+# ---------- главное: одно обновление Telegram ----------
+
+def forward(url: str, update: dict) -> bool:
+    body = json.dumps(update, ensure_ascii=False).encode()
+    ts = str(int(time.time()))
+    try:
+        code, raw = http(url.rstrip("/") + "/cloud/update", body,
+                         {"Content-Type": "application/json", "X-Jarvis-Ts": ts, "X-Jarvis-Sig": sign(body, ts)}, timeout=9)
+    except Exception:  # noqa: BLE001 — туннель пропал, ноутбук уснул
+        return False
+    return code == 200
+
+
+def handle_update(u: dict) -> str:
+    """-> что сделано (для журнала и тестов): ignored | forwarded | queued | answered | status."""
+    me = owner()
+    msg = u.get("message") or {}
+    cq = u.get("callback_query") or {}
+    sender = (msg.get("from") or cq.get("from") or {}).get("id")
+    if not me or sender != me or (msg and (msg.get("chat") or {}).get("type") != "private"):
+        return "ignored"
+    lap = laptop()
+    if lap["online"] and forward(lap["url"], u):
+        return "forwarded"
+    chat = (msg.get("chat") or (cq.get("message") or {}).get("chat") or {}).get("id") or me
+    when = ago(float(lap.get("seen") or 0))
+    if cq:
+        queue_add(u)
+        tg("answerCallbackQuery", callback_query_id=cq.get("id"), text="Ноутбук не в сети — выполню, когда он включится.")
+        return "queued"
+    text = (msg.get("text") or msg.get("caption") or "").strip()
+    media = msg.get("voice") or msg.get("audio") or msg.get("video_note")
+    if media and not text:
+        text = transcribe(media.get("file_id", ""))
+        if not text:
+            queue_add(u)
+            send(chat, f"💤 Ноутбук не в сети ({when}). Голосовое разберу, когда он включится.")
+            return "queued"
+        send(chat, f"🎙 {text}")
+        u = {**u, "message": {**msg, "text": text, "voice": None, "audio": None, "video_note": None}}
+    if msg.get("document") or msg.get("photo") or msg.get("video"):
+        queue_add(u)
+        send(chat, f"💤 Ноутбук не в сети ({when}). Файл сохраню на нём, как только он включится.")
+        return "queued"
+    if text.lower() in ("/status", "статус", "ноутбук", "ноут"):
+        send(chat, "☁️ Облако Джарвиса работает. Ноутбук: " + ("на связи." if lap["online"] else f"не в сети (последний раз — {when})."))
+        return "status"
+    if text == "/start":
+        send(chat, "Я Джарвис. Пока ноутбук выключен, отвечаю отсюда, из облака; команды для компьютера выполню, когда он включится.")
+        return "status"
+    if LAPTOP_CMD.search(text):
+        queue_add(u)
+        send(chat, f"💤 Ноутбук не в сети ({when}). «{text[:200]}» — выполню, как только он включится, и пришлю результат.")
+        return "queued"
+    reply = ai(text, history())
+    if not reply:
+        send(chat, "☁️ Ноутбук не в сети, а облачный ИИ сейчас не ответил (нет ключа Groq/Gemini или лимит). Повторите позже.")
+        return "answered"
+    remember("user", text)
+    remember("assistant", reply)
+    send(chat, "☁️ " + reply)
+    return "answered"

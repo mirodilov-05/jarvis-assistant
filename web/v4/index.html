@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Джарвис</title>
-<link rel="stylesheet" href="app.css?v=1" />
+<link rel="stylesheet" href="app.css?v=2" />
 <script>
   // тема до отрисовки, чтобы не мигало
   (function () { try { var t = localStorage.getItem("jv-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {} })();
@@ -38,7 +38,24 @@
       </div>
     </header>
 
-    <main id="main" class="main" tabindex="-1"></main>
+    <main id="main" class="main" tabindex="-1">
+      <section class="orb-zone" id="orbZone" aria-label="Сфера Джарвиса">
+        <div class="orb" id="orb" role="button" tabindex="0" aria-label="Сфера Джарвиса: нажмите — слушать, двойной клик — мини-режим" title="Клик — слушать · двойной клик — мини-режим"></div>
+        <div class="orb-side">
+          <div class="states" id="orbStates" role="status" aria-label="Состояние Джарвиса">
+            <span class="st" data-st="idle">Жду</span><span class="st" data-st="listening">Слушаю</span><span class="st" data-st="thinking">Думаю</span><span class="st" data-st="speaking">Говорю</span><span class="st" data-st="done">Готово</span><span class="st" data-st="error">Ошибка</span><span class="st" data-st="gaming">Игра</span><span class="st" data-st="offline">Нет связи</span>
+          </div>
+          <div class="orb-said" id="orbSaid" aria-live="polite">Скажите «Джарвис» или нажмите на сферу</div>
+          <div class="orb-reply" id="orbReply" aria-live="polite"></div>
+          <div class="chips" id="orbChips" aria-label="Частые команды"></div>
+          <div class="orb-acts">
+            <button class="btn sm ghost" id="orbMini" type="button" title="Маленькая плашка вместо окна (или двойной клик по сфере)">Мини-режим</button>
+            <button class="btn sm" id="orbStop" type="button" hidden>Стоп</button>
+          </div>
+        </div>
+      </section>
+      <div id="pageBody"></div>
+    </main>
 
     <form class="cmd" id="cmd" autocomplete="off" aria-label="Команда Джарвису">
       <span class="cmd-state" id="cmdState" title="Что сейчас делает Джарвис"></span>
@@ -51,10 +68,18 @@
 
 <nav class="tabbar" id="tabbar" aria-label="Основные разделы"></nav>
 <div class="sheet" id="sheet" hidden><div class="sheet-body" id="sheetBody"></div></div>
+<div class="mini-hud" id="miniHud" role="region" aria-label="Мини-режим Джарвиса" hidden>
+  <div class="mini-sphere" id="miniSphere" title="Двойной клик — развернуть"></div>
+  <div class="mini-info"><div class="mini-state" id="miniState">жду</div><div class="mini-phrase" id="miniPhrase">Скажите «Джарвис»</div></div>
+  <button class="icon-btn" id="miniMic" type="button" aria-label="Слушать"></button>
+  <button class="btn sm primary" id="miniExpand" type="button">Развернуть</button>
+</div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog class="dialog" id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
 
 <script src="icons.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="../v2/sphere.js?v=8"></script>
+<script src="orb.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

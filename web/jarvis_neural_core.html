@@ -202,8 +202,8 @@
     <script type="importmap">
     {
         "imports": {
-            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-            "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            "three": "/static/vendor/three/build/three.module.js",
+            "three/addons/": "/static/vendor/three/examples/jsm/"
         }
     }
     </script>
@@ -383,11 +383,13 @@
 
         const SPHERE_RADIUS = 2.65;
         const FLOOR_Y = -4.5;
-        const BG_INNER_COUNT = 1180;
-        const BG_OUTER_COUNT = 220; // 1400 фоновых нейронов + 36 главных
+        // сколько нейронов: ?neurons=1 (как раньше, 1400) · 2 (по умолчанию, 2800) · 3 (максимум, 4200) — выбирается в настройках окна
+        const NEURONS = Math.max(1, Math.min(3, Number(new URLSearchParams(location.search).get('neurons')) || 2));
+        const BG_INNER_COUNT = Math.round(1180 * NEURONS);
+        const BG_OUTER_COUNT = Math.round(220 * NEURONS); // фоновые нейроны + 36 главных
         // чёткость: во встроенной сфере холст маленький, поэтому рисуем с запасом пикселей — линии и точки не мылятся
         const PR = EMBED ? Math.min((window.devicePixelRatio || 1) * 1.75, 3) : Math.min(window.devicePixelRatio || 1, 2);
-        const BG_MICRO_PULSE_COUNT = 120;
+        const BG_MICRO_PULSE_COUNT = Math.round(120 * NEURONS);   // импульсы бегут по волокнам
         const ACCRETION_SPARK_COUNT = 140;
         const MAX_COMETS = 48;
         const COMET_TRAIL = 12;
@@ -904,7 +906,7 @@
 
             // ~1,800 Ultra-Thin Architectural Neural Filaments
             const totalBg = bgPositions.length;
-            const maxEdges = 3000;
+            const maxEdges = Math.round(3000 * NEURONS);
             for (let i = 0; i < totalBg && bgEdges.length < maxEdges; i++) {
                 let links = 0;
                 for (let j = i + 1; j < totalBg && links < 3 && bgEdges.length < maxEdges; j++) {
@@ -2507,6 +2509,10 @@
                 if (e.origin !== location.origin || e.source !== parent) return;
                 const m = e.data || {};
                 if (m.jv === 'say') (m.phase === 'user' ? embedCommand : embedReply)(String(m.text || ''));
+                else if (m.jv === 'pause') {
+                    pauseState.on = !!m.on;
+                    if (!pauseState.on && pauseState.stopped) { pauseState.stopped = false; clock.getDelta(); animate(); }
+                }
                 else if (m.jv === 'level') {
                     const c = heroMap['jarvis_core'];
                     if (c && !bridge.active) c.activation = Math.max(c.activation, Math.min(0.9, Number(m.v) || 0));
@@ -2514,7 +2520,7 @@
             });
         }
 
-        window.__jarvis = { bridge, get live() { return bridge.live; }, get seq() { return bridge.seq; } };
+        window.__jarvis = { bridge, get live() { return bridge.live; }, get seq() { return bridge.seq; }, get paused() { return pauseState.on; }, get frames() { return pauseState.frames; }, neurons: BG_INNER_COUNT + BG_OUTER_COUNT };
 
         // ============================================================================
         // 9. POINTER INTERACTION (HOVER INSPECTOR + CLICK SYNAPTIC CASCADE)
@@ -2650,8 +2656,11 @@
         const tempColor = new THREE.Color();
         const heroDummy = new THREE.Object3D();
 
+        const pauseState = { on: false, stopped: false, frames: 0 };
         function animate() {
+            if (pauseState.on) { pauseState.stopped = true; return; }
             requestAnimationFrame(animate);
+            pauseState.frames += 1;
             const dt = Math.min(clock.getDelta(), 0.05);
             const elapsed = clock.getElapsedTime();
 

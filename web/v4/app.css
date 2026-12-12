@@ -273,6 +273,36 @@ a:hover { text-decoration: underline; }
 .skel { height: 14px; border-radius: 4px; background: linear-gradient(90deg, var(--hover), var(--panel-2), var(--hover)); background-size: 200% 100%; animation: sk 1.3s infinite; margin: 10px var(--s4); }
 @keyframes sk { to { background-position: -200% 0; } }
 
+/* ---- сфера-мозг (orb.js): сцена всегда тёмная, в светлой теме — как тёмная карточка ---------------------------- */
+.orb-zone { display: grid; grid-template-columns: minmax(220px, 340px) 1fr; gap: var(--s5); align-items: center; max-width: 1240px; margin: 0 auto var(--s5); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.orb-zone[data-size="big"] { grid-template-columns: minmax(280px, 520px) 1fr; }
+.orb { position: relative; aspect-ratio: 1 / 1; max-height: 300px; width: 100%; border-radius: calc(var(--radius) - 2px); background: radial-gradient(circle at 50% 45%, #0b1424 0%, #04060a 70%); overflow: hidden; cursor: pointer; justify-self: center; }
+.orb-zone[data-size="big"] .orb { max-height: 460px; }
+.orb iframe, .orb canvas { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; pointer-events: none; background: transparent; }
+.orb:hover { box-shadow: 0 0 0 1px var(--accent) inset; }
+.orb-side { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.orb-side .states { padding: 0; }
+.st[data-st="listening"].on, .st[data-st="done"].on { color: var(--green); border-color: var(--green); background: var(--green-soft); }
+.st[data-st="thinking"].on { color: #9b8cff; border-color: #9b8cff; background: rgba(155, 140, 255, .12); }
+.st[data-st="error"].on, .st[data-st="offline"].on { color: var(--red); border-color: var(--red); background: var(--red-soft); }
+.st[data-st="gaming"].on { color: var(--amber); border-color: var(--amber); background: var(--amber-soft); }
+.orb-said { font: 500 var(--t-xl)/1.3 var(--font-display); color: var(--fg); overflow-wrap: anywhere; }
+.orb-reply { color: var(--fg-2); font-size: var(--t-md); max-height: 6.2em; overflow: auto; overflow-wrap: anywhere; }
+.orb-reply:empty, .chips:empty { display: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--border-strong); background: var(--panel-2); color: var(--fg-2); border-radius: 99px; padding: 3px 11px; font-size: var(--t-xs); cursor: pointer; }
+.chip:hover { color: var(--fg); border-color: var(--accent); }
+.orb-acts { display: flex; gap: 6px; }
+
+/* мини-режим: маленькая плашка, всё остальное спрятано и не рисуется */
+body.is-mini .app, body.is-mini .tabbar { display: none !important; }
+.mini-hud { position: fixed; top: 16px; left: 16px; width: 340px; max-width: calc(100vw - 32px); height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: var(--panel); border: 1px solid var(--border-strong); border-radius: 16px; box-shadow: var(--shadow); z-index: 40; }
+.mini-sphere { width: 44px; height: 44px; border-radius: 50%; background: #04060a; flex-shrink: 0; overflow: hidden; cursor: pointer; }
+.mini-sphere canvas { width: 100%; height: 100%; display: block; }
+.mini-info { flex: 1; min-width: 0; }
+.mini-state { font-size: var(--t-xs); font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .4px; }
+.mini-phrase { font-size: var(--t-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
 /* ---- адаптив ------------------------------------------------------------------------------------------------------- */
@@ -312,4 +342,9 @@ a:hover { text-decoration: underline; }
   .att .row-main { flex-basis: calc(100% - 20px); }
   .att .row-acts { margin-left: 12px; }
   .att .att-primary { margin-left: auto; }
+  .orb-zone, .orb-zone[data-size="big"] { grid-template-columns: 1fr; gap: var(--s3); }
+  .orb { max-height: 210px; max-width: 210px; }
+  .orb-zone[data-size="big"] .orb { max-height: 300px; max-width: 300px; }
+  .orb-side { align-items: center; text-align: center; }
+  .orb-said { font-size: var(--t-lg); }
 }

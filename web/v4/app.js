@@ -117,6 +117,7 @@
     $$("[data-page]").forEach((a) => { if (a.dataset.page === S.page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     $("#pageTitle").textContent = S.page === "home" && S.home ? `${S.home.greeting}` : PAGES[S.page].t;
     $("#sheet").hidden = true;
+    window.JVOrb?.page(S.page);
     render();
     $("#main").scrollTop = 0;
   }
@@ -124,7 +125,7 @@
   let renderSeq = 0;
   async function render() {
     const seq = ++renderSeq;
-    const main = $("#main");
+    const main = $("#pageBody");
     const fn = VIEWS[S.page];
     if (!main.dataset.page || main.dataset.page !== S.page) main.innerHTML = `<div class="page">${sec("Загрузка", "loader-circle", skel(4))}</div>`;
     main.dataset.page = S.page;
@@ -261,8 +262,7 @@
       const items = hist.items || [];
       const chat = items.length ? items.map((m) => `${m.user && m.user !== "-" ? `<div class="msg me">${esc(m.user)}</div>` : ""}<div class="msg jv">${esc(m.reply)}<span class="when">${esc((m.time || m.at || "").toString().slice(11, 16))}${m.source ? " · " + esc(m.source) : ""}</span></div>`).join("")
         : empty("Разговоров пока нет. Напишите внизу или нажмите микрофон.", "sparkles", false);
-      return sec("Состояние", "bot", `<div class="states" id="states">${statesHtml(h)}</div>`)
-        + sec("Разговор", "messages-square", `<div class="chat" id="chat">${chat}</div>`, { meta: "голос, окно и Telegram", right: `<button class="link" data-act="stop">${I("pause", 14)}Замолчать</button>` });
+      return sec("Разговор", "messages-square", `<div class="chat" id="chat">${chat}</div>`, { meta: "голос, окно и Telegram", right: `<button class="link" data-act="stop">${I("pause", 14)}Замолчать</button>` });
     },
 
     async comms() {
@@ -305,7 +305,10 @@
       const ai = `<ul class="rows">${s.ai.map((x) => `<li class="row"><span class="lead">${I("brain")}</span><div class="row-main"><div class="row-t">${esc(x.title)}</div><div class="row-s">${x.key ? (x.detail ? esc(x.detail) : "ключ сохранён в диспетчере учётных данных Windows") : "ключа нет"}</div></div><span class="tag ${x.key ? "ok" : ""}">${x.key ? "ключ есть" : "не подключено"}</span></li>`).join("")}</ul><div class="sec-b note" style="padding-top:8px">«Ключ есть» — ещё не значит «работает»: проверка ключа, выбор моделей, лимиты расходов и маршрутизация — в классическом окне, раздел API. Ключи в окно не передаются.</div>`;
       const adv = `<ul class="rows">${[["Голос и озвучка", "голос, скорость, звуки интерфейса"], ["Ключи и ИИ-модели", "проверка ключей, модели, бюджет"], ["Навыки, память, агенты", "что умеет Джарвис, что он запомнил"], ["Безопасность и права", "что можно делать без спроса"], ["Диагностика", "проверка компьютера, журнал ошибок"]].map(([t, d]) => `<li class="row"><div class="row-main"><div class="row-t">${t}</div><div class="row-s">${d}</div></div><a class="btn sm ghost" href="/static/v2/index.html">${I("external-link", 13)}Открыть</a></li>`).join("")}</ul>`;
       const theme = `<div class="set-row"><div class="row-main"><div class="row-t">Тема</div><div class="row-s">Светлая или тёмная</div></div><select class="input" data-theme-select>${[["dark", "Тёмная"], ["light", "Светлая"]].map(([k, t]) => `<option value="${k}" ${document.documentElement.dataset.theme === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
-      return `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme)}</div><div class="stack">${sec("Интеграции", "messages-square", integ)}${sec("ИИ-провайдеры", "brain", ai)}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
+      const op = window.JVOrb?.prefs || { mode: "brain", neurons: 2 };
+      const orb = `<div class="set-row"><div class="row-main"><div class="row-t">Сфера</div><div class="row-s">На главной и в «Ассистенте». Клик — слушать, двойной клик — мини-режим</div></div><select class="input" data-orb="mode">${[["brain", "3D-мозг"], ["light", "Лёгкая (для слабого ПК)"], ["off", "Не показывать"]].map(([k, t]) => `<option value="${k}" ${op.mode === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+        <div class="set-row"><div class="row-main"><div class="row-t">Нейронов в мозге</div><div class="row-s">Больше — красивее, но нагрузка на видеокарту выше. В игре сфера не рисуется</div></div><select class="input" data-orb="neurons">${[[1, "Обычно · 1 400"], [2, "Больше · 2 800"], [3, "Максимум · 4 200"]].map(([k, t]) => `<option value="${k}" ${+op.neurons === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
+      return `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme + orb)}</div><div class="stack">${sec("Интеграции", "messages-square", integ)}${sec("ИИ-провайдеры", "brain", ai)}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
     },
   };
 
@@ -452,6 +455,7 @@
       if (k === "muted") await api("/api/j3/mute", "POST", { muted: on }); else await api("/api/j4/notify", "POST", { [k]: on });
       s.setAttribute("aria-checked", on); toast("Сохранено", "ok"); })));
     $$("[data-theme-select]", root).forEach((s) => s.addEventListener("change", () => setTheme(s.value)));
+    $$("[data-orb]", root).forEach((s) => s.addEventListener("change", () => { if (s.dataset.orb === "mode") window.JVOrb?.setMode(s.value); else window.JVOrb?.setNeurons(s.value); toast("Сохранено", "ok"); }));
   }
 
   function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem("jv-theme", t); } catch { /* */ } paintTheme(); }
@@ -462,8 +466,7 @@
     const el = $("#cmdState");
     el.dataset.s = s; el.textContent = STATE_T[s] || s;
     $("#micBtn").classList.toggle("on", s === "listening" || s === "recording");
-    const st = $("#states");
-    if (st) st.innerHTML = statesHtml(S.home);
+    window.JVOrb?.status(s, S.online);
   }
 
   $("#cmd").addEventListener("submit", async (e) => {
@@ -471,17 +474,27 @@
     const inp = $("#cmdInput"), text = inp.value.trim();
     if (!text || S.busy) return;
     S.busy = true; inp.value = ""; setStatus("thinking");
+    window.JVOrb?.say("user", text);
     if (S.page === "assistant") $("#chat")?.insertAdjacentHTML("beforeend", `<div class="msg me">${esc(text)}</div>`);
     try {
       const r = await api("/api/command", "POST", { text, speak: false });
       if (S.page === "assistant") { $("#chat")?.insertAdjacentHTML("beforeend", `<div class="msg jv">${esc(r.reply)}</div>`); $("#main").scrollTop = 1e9; }
-      else toast(r.reply, "info");
+      else if (S.page !== "home") toast(r.reply, "info");
       setStatus("done");
+      window.JVOrb?.say("reply", r.reply || "");
+      loadChips();
       if (S.page === "assistant") loadHome().catch(() => {}); else softRefresh();
-    } catch (err) { toast(err.message, "bad"); setStatus(S.online ? "idle" : "offline"); }
+    } catch (err) { toast(err.message, "bad"); setStatus(S.online ? "idle" : "offline"); window.JVOrb?.say("reply", "Ошибка: " + err.message); }
     finally { S.busy = false; }
   });
-  $("#micBtn").addEventListener("click", () => api("/api/listen", "POST").then(() => toast("Слушаю — говорите", "ok")).catch((e) => toast(e.message, "bad")));
+  function sendText(text) { $("#cmdInput").value = text; $("#cmd").requestSubmit(); }
+  const listen = () => api("/api/listen", "POST").then(() => toast("Слушаю — говорите", "ok")).catch((e) => toast(e.message, "bad"));
+  // частые команды под сферой — из настоящей истории (как чипы в классическом окне)
+  let chipsT = 0;
+  function loadChips() { clearTimeout(chipsT); chipsT = setTimeout(() => api("/api/v2/home").then((h) => window.JVOrb?.chips(h.stats?.frequent || [])).catch(() => {}), 800); }
+  // игра идёт — сфера не рисуется (как в классическом окне)
+  function loadGame() { api("/api/state").then((st) => window.JVOrb?.game(!!st.game?.on)).catch(() => {}); }
+  $("#micBtn").addEventListener("click", listen);
   $("#themeBtn").addEventListener("click", () => setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
   $("#bellBtn").addEventListener("click", () => { location.hash = "#home"; setTimeout(() => $(".att")?.scrollIntoView({ behavior: "smooth" }), 300); });
   $("#moreBtn").addEventListener("click", () => { $("#sheet").hidden = false; });
@@ -504,7 +517,7 @@
     let ws;
     try { ws = new WebSocket(`ws://${location.host}/ws`); } catch { setTimeout(connect, wsRetry); return; }
     S.ws = ws;
-    ws.onopen = () => { wsRetry = 1500; setConn(true); setStatus("idle"); softRefresh(); };
+    ws.onopen = () => { wsRetry = 1500; setConn(true); setStatus("idle"); softRefresh(); loadChips(); loadGame(); };
     ws.onclose = () => { setConn(false); wsRetry = Math.min(wsRetry * 1.6, 20000); setTimeout(connect, wsRetry); };
     ws.onmessage = (m) => {
       let ev; try { ev = JSON.parse(m.data); } catch { return; }
@@ -512,7 +525,10 @@
         case "status": setStatus(ev.state === "idle" || ev.state === "ready" ? "idle" : ev.state); break;
         case "message":
           if (S.page === "assistant" && ev.role === "jarvis" && !S.busy) $("#chat")?.insertAdjacentHTML("beforeend", `<div class="msg jv">${esc(ev.text)}</div>`);
+          if (!S.busy) window.JVOrb?.say(ev.role === "user" ? "user" : "reply", ev.text || "");
           break;
+        case "level": window.JVOrb?.level(ev.v); break;
+        case "game": window.JVOrb?.game(!!ev.on); break;
         case "approval": toast(`Ждёт одобрения №${ev.n}: ${ev.title}`, "info"); softRefresh(); break;
         case "attention": toast(ev.text, ev.level === "critical" ? "bad" : "info"); softRefresh(); break;
         case "proactive": toast(ev.text || "Есть важное", "info"); softRefresh(); break;
@@ -530,7 +546,10 @@
   function tick() { const d = new Date(); $("#clock").textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 
   buildNav();
+  $("#miniMic").innerHTML = I("mic", 16);
+  window.JVOrb?.init({ listen, send: sendText, toast, stop: () => api("/api/stop", "POST").catch(() => {}), restate: () => setStatus(S.status) });
   setStatus("offline");
+  loadChips(); loadGame();
   tick(); setInterval(tick, 15000);
   setInterval(() => { if (!document.hidden) softRefresh(); }, 5 * 60 * 1000);   // сроки «через N минут» стареют сами
   window.addEventListener("hashchange", route);

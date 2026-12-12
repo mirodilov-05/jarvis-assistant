@@ -303,6 +303,27 @@ def t_files():
     check("иконки Lucide с лицензией, без сети", "ISC" in icons and "http" not in icons.replace("https://lucide.dev", ""))
     check("окно Джарвиса открывает новое пространство, классическое доступно",
           'else "v4"' in (ROOT / "app_window.py").read_text(encoding="utf-8") and "/static/v2/index.html" in html)
+    # сфера-мозг в новом окне и функции классического окна
+    orb = (v4 / "orb.js").read_text(encoding="utf-8")
+    neural = (ROOT / "web" / "jarvis_neural_core.html").read_text(encoding="utf-8")
+    check("сфера: блок сферы стоит вне перерисовки страницы", 'id="orbZone"' in html and 'id="pageBody"' in html
+          and '$("#pageBody")' in js and html.index('id="orbZone"') < html.index('id="pageBody"'))
+    check("сфера: подключены orb.js и лёгкая сфера классического окна", "orb.js" in html and "../v2/sphere.js" in html)
+    check("сфера: 3D-мозг, лёгкая или выкл, число нейронов", all(x in orb for x in ('"brain"', '"light"', '"off"', "/neural?embed=1&neurons=")))
+    check("сфера: клик — слушать, двойной клик — мини-режим", '"dblclick"' in orb and "hooks.listen" in orb and 'id="miniHud"' in html)
+    check("сфера: голос, путь команды и игра доходят до сферы", all(x in js for x in ('case "level"', 'case "game"', 'JVOrb?.say("user"', 'JVOrb?.say("reply"')))
+    check("сфера: не рисуется вне главной/ассистента, в мини-режиме, в игре и в фоне",
+          'jv: "pause"' in orb and "document.hidden" in orb and "O.game" in orb and "m.jv === 'pause'" in neural
+          and "if (pauseState.on) { pauseState.stopped = true; return; }" in neural)
+    check("мозг: больше нейронов (по умолчанию 2800, максимум 4200)", "|| 2))" in neural and "Math.round(1180 * NEURONS)" in neural
+          and "Math.round(220 * NEURONS)" in neural and "Math.round(3000 * NEURONS)" in neural)
+    vend = ROOT / "web" / "vendor" / "three"
+    check("мозг: three.js лежит в проекте — интернет не нужен", "unpkg.com" not in neural and "/static/vendor/three/build/three.module.js" in neural
+          and all((vend / f).exists() for f in ("build/three.module.js", "examples/jsm/controls/OrbitControls.js",
+                                                  "examples/jsm/postprocessing/UnrealBloomPass.js", "examples/jsm/postprocessing/OutputPass.js",
+                                                  "examples/jsm/shaders/OutputShader.js"))
+          and "SPDX-License-Identifier: MIT" in (vend / "build/three.module.js").read_text(encoding="utf-8")[:300])
+    check("настройки: выбор сферы и числа нейронов", 'data-orb="mode"' in js and 'data-orb="neurons"' in js)
     import notify_win
     calls = []
 

@@ -214,12 +214,16 @@ def summary(lang: str, detailed: bool = True) -> str:
     try:
         dialogs = unread_dialogs()
     except Exception as e:  # noqa: BLE001
-        return ("Телеграм сейчас недоступен." if lang == "ru" else "Telegram hozir ishlamayapti.") + f" ({str(e)[:60]})."
+        return ("Telegram hozir ishlamayapti." if lang == "uz" else "Telegram is unavailable now." if lang == "en"
+                else "Телеграм сейчас недоступен.") + f" ({str(e)[:60]})."
     if not dialogs:
-        return "В Телеграме непрочитанных нет." if lang == "ru" else "Telegramda o'qilmagan xabar yo'q."
+        return {"uz": "Telegramda o'qilmagan xabar yo'q.", "en": "No unread messages in Telegram.",
+                "ja": "Telegramに未読メッセージはありません。"}.get(lang, "В Телеграме непрочитанных нет.")
     personal = [d for d in dialogs if d["is_user"] and not d["muted"]]
     total = sum(d["unread"] for d in dialogs)
-    if lang == "ru":
+    if lang == "en":
+        s = f"Telegram: {total} unread" + (f", personal chats: {len(personal)}." if personal else ".")
+    elif lang != "uz":
         s = f"В Телеграме {total} {plural_ru(total, 'непрочитанное сообщение', 'непрочитанных сообщения', 'непрочитанных сообщений')}"
         s += f", личных чатов: {len(personal)}." if personal else "."
     else:

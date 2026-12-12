@@ -28,7 +28,19 @@ import execution
 log = logging.getLogger("jarvis.gemini_agent")
 
 MAX_STEPS = 6
-INSIDE: dict = {"on": False}            # агент сейчас выполняет шаг: мозг не должен снова звать агента
+INSIDE: dict = {"on": False, "heard": ""}   # агент выполняет шаг (мозг не зовёт агента снова); heard — ваши слова
+# шаги, которые меняют поведение Джарвиса надолго: агент делает их, только если в ваших словах это есть
+_SETTING_STEP = {
+    re.compile(r"(?:переключи|поставь|говори|отвечай|смени)\w*\s.*(?:англ|english|япон|рус|узбек|язык)", re.I):
+        re.compile(r"англ|english|инглиш|япон|japan|рус|узбек|язык|language|tilni", re.I),
+    re.compile(r"^(?:джарвис\s+)?(?:спи|засыпай|усни|не слушай|режим сна|иди спать)", re.I):
+        re.compile(r"\b(?:спи|спать|засыпай|усни|не слушай|режим сна)\b", re.I),
+}
+
+
+def _setting_not_asked(command: str) -> bool:
+    heard = INSIDE.get("heard") or ""
+    return any(cmd.search(command) and not said.search(heard) for cmd, said in _SETTING_STEP.items())
 NO_SKILL = "Нет навыка для этой команды."
 LAST: dict = {}                         # последний прогон: шаги, модель, время (для окна и тестов)
 STOP = threading.Event()                # «стоп»: агент заканчивает текущий шаг и больше ничего не делает
@@ -163,6 +175,9 @@ def _ask_owner(command: str, source: str, who) -> execution.ExecutionResult:
 
 def run_command(command: str, source: str) -> tuple[str, bool, bool]:
     """Одна команда через обычный маршрут Джарвиса. -> (ответ, не получилось, Джарвис ждёт «да/нет»)."""
+    if _setting_not_asked(command):
+        log.warning("agent step refused: %r — the owner did not ask for it (heard %r)", command, INSIDE.get("heard", "")[:60])
+        return "Не делаю: вы этого не просили. Скажите прямо, если нужно.", True, False
     had_pending = bool(core.PENDING)
     core.LAST_ACTION.update(skill="", tools="", failed=False, verdict="", turn="", post=None)
     INSIDE["on"] = True
@@ -204,6 +219,7 @@ def run(text: str, source: str = "голос", resume: Optional[dict] = None) ->
         core.LAST_ACTION.update(skill="gemini.agent", tools="", failed=True)
         return FORBIDDEN_REPLY
     STOP.clear()
+    INSIDE["heard"] = text
     turn = _journal_turn()
     done_before = _done_actions(resume)
     user_msg = task

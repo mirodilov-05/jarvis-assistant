@@ -84,8 +84,32 @@ def t_near_names():
     check("на деле: «открой github town» открывает github.com", "https://github.com" in opened and "Не нашёл" not in reply, f"{reply} {opened}")
 
 
+def t_noise_and_agent():
+    check("голос: «მაშიგე იგიე…» (шум из игры) — не команда", core.is_noise("მაშიგე იგიე მასიდან ბოსტანებ", "голос")
+          and core.route("მაშიგე იგიე მასიდან ბოსტანებ", "ru", "голос", core.CONFIG) == "")
+    check("русский, английский, японский — команды", not any(core.is_noise(t, "голос") for t in ("открой гитхаб", "open github", "ゆーちゅーぶ")))
+    check("в окне и Telegram текст не отсеивается", not core.is_noise("მაშიგე", "текст"))
+    import gemini_agent as ga
+    ga.INSIDE["heard"] = "მაშიგე იგიე მასიდან"
+    with mock.patch.object(core, "route", lambda *a, **k: "переключил"):
+        reply, failed, _ = ga.run_command("Переключи на английский", "голос")
+    check("ИИ-агент не меняет язык, если вы о нём не говорили", failed and "не просили" in reply)
+    ga.INSIDE["heard"] = "Джарвис, переключись на английский язык"
+    with mock.patch.object(core, "route", lambda *a, **k: "Switched."):
+        reply, failed, _ = ga.run_command("Переключи на английский", "голос")
+    check("а если сказали прямо — меняет", reply == "Switched." and not failed)
+    ga.INSIDE["heard"] = "да умолкни"
+    check("и не усыпляет без слова «спи»", ga._setting_not_asked("Спи"))
+    ga.INSIDE["heard"] = ""
+    tg = sys.modules["jarvis_plugin_telegram"]
+    with mock.patch.object(tg, "connected", lambda: True), mock.patch.object(tg, "unread_dialogs", lambda limit=100: []):
+        check("сводка Telegram по-английски — английская, а не узбекская", tg.summary("en") == "No unread messages in Telegram."
+              and tg.summary("ru") == "В Телеграме непрочитанных нет.")
+
+
 def main():
     core.load_plugins()
+    t_noise_and_agent()
     t_sleep()
     t_type_after_open()
     t_near_names()

@@ -1395,7 +1395,18 @@ def _wait_front(name: str, limit: float = 8.0) -> None:
         log.exception("wait for the opened window")
 
 
+_OWN_SCRIPT = re.compile(r"[A-Za-zА-Яа-яЁё\u3040-\u30ff\u4e00-\u9fff]{2,}")
+
+
+def is_noise(text: str, source: str) -> bool:
+    """Распознавание выдало слова не на ваших языках (12.12: шум → «მაშიგე…» → ИИ переключил язык на английский)."""
+    return source == "голос" and bool(text.strip()) and not _OWN_SCRIPT.search(text)
+
+
 def route(text: str, lang: str, source: str, config: dict) -> str:
+    if is_noise(text, source):
+        log.info("noise, not a command: %r", text[:60])
+        return ""
     text = re.sub(r"\s{2,}", " ", _POLITE.sub("", text)).strip(" ,")   # «открой, пожалуйста, телеграм» = «открой телеграм»
     text = _FOR_ME.sub(r"\1", text)
     if not text:

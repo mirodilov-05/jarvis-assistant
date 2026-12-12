@@ -22,6 +22,10 @@ SPEC = {
     "deepseek": ("deepseek-chat", "https://api.deepseek.com/v1", "https://platform.deepseek.com/api_keys", None),
     "gemini": ("gemini-flash-latest", "https://generativelanguage.googleapis.com/v1beta/openai", "https://aistudio.google.com/apikey", None),
     "groq": ("openai/gpt-oss-120b", "https://api.groq.com/openai/v1", "https://console.groq.com/keys", None),
+    "xai": ("grok-4-fast", "https://api.x.ai/v1", "https://console.x.ai/", None),
+    # локальная модель (Ollama, LM Studio — любой сервер chat/completions на этом ПК): ключ не нужен, нужна модель
+    # в [orchestrator] local_model; адрес — [orchestrator] local_url
+    "local": ("", "http://127.0.0.1:11434/v1", "https://ollama.com/download → ollama pull qwen2.5:7b → [orchestrator] local_model", (0.0, 0.0)),
 }
 
 
@@ -87,12 +91,20 @@ class Provider:
 class AnthropicProvider(Provider):
     name = "anthropic"
 
+    def has_key(self) -> bool:                          # ключ в Диспетчере или вход `ant auth login` / ANTHROPIC_API_KEY
+        if _key(self.name):
+            return True
+        import connect_setup
+        return connect_setup.anthropic_profile()
+
     def complete(self, system: str, messages: list[dict], max_tokens: int = 2000) -> Reply:
         import anthropic
         key = _key(self.name)
-        if not key:
+        if not key and not self.has_key():
             raise ProviderError(self.name, "no_key")
-        client = anthropic.Anthropic(api_key=key, timeout=self.timeout, max_retries=1)
+        # без ключа SDK сам берёт ANTHROPIC_API_KEY или профиль `ant auth login`
+        client = (anthropic.Anthropic(api_key=key, timeout=self.timeout, max_retries=1) if key
+                  else anthropic.Anthropic(timeout=self.timeout, max_retries=1))
         t0 = time.time()
         try:
             r = client.beta.messages.create(
@@ -122,17 +134,23 @@ class AnthropicProvider(Provider):
 class ChatCompletionsProvider(Provider):
     """OpenAI / DeepSeek / Gemini / Groq: официальный HTTP chat/completions каждого провайдера."""
 
-    def complete(self, system: str, messages: list[dict], max_tokens: int = 2000) -> Reply:
-        import requests
+    def _auth(self) -> dict:
         key = _key(self.name)
         if not key:
             raise ProviderError(self.name, "no_key")
+        return {"Authorization": f"Bearer {key}"}
+
+    def _base(self) -> str:
+        return SPEC[self.name][1]
+
+    def complete(self, system: str, messages: list[dict], max_tokens: int = 2000) -> Reply:
+        import requests
+        headers = self._auth()
         body = {"model": self.model, "messages": [{"role": "system", "content": system}, *messages]}
         body["max_completion_tokens" if self.name == "openai" else "max_tokens"] = max_tokens
         t0 = time.time()
         try:
-            r = requests.post(f"{SPEC[self.name][1]}/chat/completions", json=body, timeout=self.timeout,
-                              headers={"Authorization": f"Bearer {key}"})
+            r = requests.post(f"{self._base()}/chat/completions", json=body, timeout=self.timeout, headers=headers)
         except requests.Timeout as e:
             raise ProviderError(self.name, "timeout") from e
         except requests.RequestException as e:
@@ -160,4 +178,25 @@ def _make(name: str) -> type[ChatCompletionsProvider]:
     return type(f"{name.title()}Provider", (ChatCompletionsProvider,), {"name": name})
 
 
-CLASSES: dict[str, type[Provider]] = {"anthropic": AnthropicProvider, **{n: _make(n) for n in ("openai", "deepseek", "gemini", "groq")}}
+class LocalProvider(ChatCompletionsProvider):
+    """Локальная модель: приватно, бесплатно, работает без интернета. Включается, когда задана [orchestrator] local_model."""
+    name = "local"
+
+    def __init__(self, model: str | None = None, timeout: float = 120.0):
+        super().__init__(model or _setting("local_model", "") or "", timeout)
+
+    def has_key(self) -> bool:
+        return bool(self.model)
+
+    def _auth(self) -> dict:
+        if not self.model:
+            raise ProviderError(self.name, "no_key", "не задана [orchestrator] local_model")
+        return {}
+
+    def _base(self) -> str:
+        return str(_setting("local_url", SPEC["local"][1])).rstrip("/")
+
+
+CLASSES: dict[str, type[Provider]] = {"anthropic": AnthropicProvider,
+                                      **{n: _make(n) for n in ("openai", "deepseek", "gemini", "groq", "xai")},
+                                      "local": LocalProvider}

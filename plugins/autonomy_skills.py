@@ -51,7 +51,42 @@ def plan(ctx: Ctx) -> str:
        examples={"ru": ["Запусти процесс переезд"]}, priority=3)
 def run(ctx: Ctx) -> str:
     wf, err = _wf(ctx)
-    return err or _go(ctx, wf)
+    if err:
+        return err
+    au.resume(wf)                                  # «продолжи» снимает паузу
+    return _go(ctx, wf)
+
+
+@skill("autonomy.pause", title={"ru": "Поставить процесс на паузу"},
+       patterns={"ru": [r"^(?:джарвис )?(?:поставь (?:на паузу )?процесс (?P<n>.+?)(?: на паузу)?|приостанови процесс (?P<n2>.+))$"]},
+       examples={"ru": ["Приостанови процесс переезд"]}, priority=3)
+def pause(ctx: Ctx) -> str:
+    name = ctx.group("n") or ctx.group("n2")
+    wf = au.find(name)
+    if not wf:
+        return f"Процесса «{name}» нет."
+    au.pause(wf)
+    return f"Процесс «{wf['title']}» на паузе. Продолжить — «продолжи процесс {wf['title']}»."
+
+
+@skill("autonomy.pause_all", title={"ru": "Пауза всех процессов (экстренная остановка фоновой работы)"},
+       patterns={"ru": [r"^(?:джарвис )?(?:останови|приостанови|поставь на паузу) (?:все|всю) (?:процессы|фоновую работу|автономную работу)$"]},
+       examples={"ru": ["Останови все процессы"]}, priority=3)
+def pause_all(ctx: Ctx) -> str:
+    n = 0
+    for wf in au.load():
+        if wf["status"] not in ("done", "stopped", "paused"):
+            au.pause(wf)
+            n += 1
+    return f"Поставил на паузу процессов: {n}. Ничего не откатываю; продолжить — «продолжи процесс …»."
+
+
+@skill("autonomy.report", title={"ru": "Подробный отчёт процесса: цель, план, ошибки, одобрения, проверка, результаты"},
+       patterns={"ru": [r"^(?:джарвис )?(?:отчёт|отчет|подробности) (?:по )?процесс\w* (?P<n>.+)$"]},
+       examples={"ru": ["Отчёт по процессу переезд"]}, priority=3)
+def report(ctx: Ctx) -> str:
+    wf, err = _wf(ctx)
+    return err or au.full_report(wf)
 
 
 @skill("autonomy.done_step", title={"ru": "Отметить, что шаг процесса сделан владельцем"},
@@ -95,11 +130,33 @@ def status(ctx: Ctx) -> str:
     if not wfs:
         return "Процессов нет."
     names = {"ready": "готов к запуску", "running": "идёт", "waiting_approval": "ждёт вашего «да»",
-             "waiting_user": "ждёт вашего шага", "review": "нужен пересмотр", "done": "завершён"}
+             "waiting_user": "ждёт вашего шага", "review": "нужен пересмотр", "done": "завершён", "paused": "на паузе",
+             "blocked": "ждёт другой шаг"}
     return "Процессы: " + "; ".join(
         f"«{w['title']}» — {names.get(w['status'], w['status'])}, "
         f"{sum(1 for s in w['steps'] if s['status'] in ('done', 'skipped'))}/{len(w['steps'])}" for w in wfs) + "."
 
 
 core._LONG_OK.update({"autonomy.create", "autonomy.plan", "autonomy.run", "autonomy.done_step", "autonomy.skip_step",
-                      "autonomy.stop"})
+                      "autonomy.stop", "autonomy.pause", "autonomy.pause_all", "autonomy.report"})
+
+
+def _runner():
+    """Фон: раз в 5 минут двигает процессы с auto=True (только безопасные шаги)."""
+    import time
+    while True:
+        time.sleep(300)
+        try:
+            au.run_due()
+        except Exception:  # noqa: BLE001
+            core.log.exception("workflow runner")
+
+
+try:
+    if au.recover():
+        core.log.info("workflows recovered after restart")
+except Exception:  # noqa: BLE001
+    core.log.exception("workflow recover")
+if not core.setting("autonomy", "background_off", False):
+    import threading
+    threading.Thread(target=_runner, daemon=True, name="workflow-runner").start()

@@ -284,3 +284,14 @@ def drop_episodes(ids: list[int]) -> int:
         return 0
     with db._LOCK, db.conn(PATHS.get("cognitive")) as c:
         return c.executemany("DELETE FROM episodes WHERE id = ?", [(i,) for i in ids]).rowcount
+
+
+def export(path: Optional[Path] = None) -> Path:
+    """Выгрузка всей памяти в JSON для просмотра владельцем (раздел 9 ТЗ). Секреты не выгружаются."""
+    out = path or core.DATA / "exports" / f"memory-{core.now():%Y%m%d-%H%M}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    recs = [r.to_dict() for r in records() if not is_secret(r.text)]
+    import json
+    out.write_text(json.dumps({"exported": core.now().isoformat(timespec="seconds"), "count": len(recs), "records": recs},
+                              ensure_ascii=False, indent=1), encoding="utf-8")
+    return out

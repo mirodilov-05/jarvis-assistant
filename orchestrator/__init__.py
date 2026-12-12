@@ -42,13 +42,42 @@ ROLES = {
                            "так и пиши. Отвечай по-русски."},
     "engineer": {"who": ["deepseek", "anthropic", "openai", "groq", "gemini"],
                  "system": "Ты инженер: код, отладка, тесты, оптимизация. Пиши рабочий код и объясняй риски. Отвечай по-русски."},
+    # Jarvis 3.0: специализированные агенты (раздел 8 ТЗ)
+    "debugger": {"who": ["deepseek", "anthropic", "openai", "xai", "groq", "gemini"],
+                 "system": "Ты отладчик: найди причину ошибки по фактам (трассировка, код), предложи минимальное исправление "
+                           "и как проверить. Не гадай без данных. Отвечай по-русски."},
+    "academic": {"who": ["anthropic", "openai", "gemini", "deepseek", "groq"],
+                 "system": "Ты преподаватель: объясняй понятно, решай по шагам, проверяй расчёты. Не выдумывай источники "
+                           "и цитаты. Отвечай по-русски."},
+    "business": {"who": ["openai", "anthropic", "gemini", "xai", "groq"],
+                 "system": "Ты бизнес-аналитик: рынок, конкуренты, экономика, риски, цифры с допущениями. Отделяй факты "
+                           "от оценок. Отвечай по-русски."},
+    "security": {"who": ["anthropic", "openai", "deepseek", "gemini", "groq"],
+                 "system": "Ты специалист по безопасности: ищи утечки секретов, лишние права, инъекции, небезопасные "
+                           "действия без подтверждения. Отвечай по-русски."},
+    "verifier": {"who": ["openai", "anthropic", "gemini", "deepseek", "xai", "groq"],
+                 "system": "Ты независимый проверяющий: проверь утверждения, расчёты и соответствие задаче. Не соглашайся "
+                           "по умолчанию. Отвечай по-русски."},
+    "pm": {"who": ["anthropic", "openai", "gemini", "groq"],
+           "system": "Ты руководитель проектов: цели, задачи, сроки, зависимости, риски, следующий шаг. Отвечай по-русски."},
 }
+for _r in ROLES.values():                      # локальная модель — последний резерв любой роли (приватно, без сети)
+    if "local" not in _r["who"]:
+        _r["who"].append("local")
+for _r in ("research", "reviewer"):            # Grok — дополнительный поиск и альтернативный анализ
+    if "xai" not in ROLES[_r]["who"]:
+        ROLES[_r]["who"].insert(3, "xai")
+# основы слов: \b только в начале, иначе «архитектур» не находит «архитектуру»
 KINDS = {
-    "code": (r"\b(код|функци|баг|ошибк\w* в коде|python|питон|javascript|typescript|тест\w*|отлад|рефактор|скрипт|api)\b",
+    "code": (r"\b(код|функци|баг|ошибк\w* в коде|python|питон|javascript|typescript|тест\w*|отлад|рефактор|скрипт|api)",
              ["engineer", "architect"]),
-    "architecture": (r"\b(архитектур|спроектир|систем\w* для|масштаб|технич\w* долг)\b", ["architect", "engineer"]),
-    "research": (r"\b(исследу|сравни|рын\w*|конкурент|найди информац|изучи|что лучше|обзор|тренд)\b", ["research", "architect"]),
-    "plan": (r"\b(план|стратеги|организуй|запуск|цел\w*|проект\w*|roadmap|дорожн)\b", ["architect", "research"]),
+    "architecture": (r"\b(архитектур|спроектир|систем\w* для|масштаб|технич\w* долг)", ["architect", "engineer"]),
+    "research": (r"\b(исследу|сравни|рын\w*|конкурент|найди информац|изучи|что лучше|обзор|тренд)", ["research", "architect"]),
+    "plan": (r"\b(план|стратеги|организуй|запуск|цел\w*|проект\w*|roadmap|дорожн)", ["architect", "research"]),
+    "debug": (r"\b(не работает|ошибк|traceback|исключени|падает|сломал|отлад)", ["debugger", "engineer"]),
+    "study": (r"\b(домашк|урок|экзамен|задач\w* по|объясни тему|учеб|курсов)", ["academic", "verifier"]),
+    "business": (r"\b(бизнес|выручк|прибыл|окупаем|юнит-?экономик|маркетинг|продаж|инвест)", ["business", "research"]),
+    "security": (r"\b(безопасност|уязвим|утечк|взлом|права доступа|шифрован)", ["security", "architect"]),
 }
 LABELS = ("Факты", "Выводы", "Предположения", "Неизвестно")
 LEDGER_PATH: Path | None = None              # тесты подменяют; по умолчанию core.DATA/orchestrator.db
@@ -92,6 +121,26 @@ def broken(name: str) -> bool:
 
 def available(name: str) -> bool:
     return name not in disabled() and not broken(name) and provider(name).has_key()
+
+
+AUTO_ASK = re.compile(r"\b(подумай (?:как следует|хорошенько|глубоко|серь[её]зно)|разбери (?:подробно|глубоко|по шагам)|"
+                      r"глубок\w* анализ|взвесь (?:все )?(?:за и против|варианты)|посоветуйся с (?:моделями|нейросетями))\b", re.I)
+AUTO_KINDS = {"code", "architecture", "research", "plan"}
+
+
+def worth_auto(text: str) -> bool:
+    """Сложный вопрос без слова «консилиум» — сразу в консилиум, а не в один мозг.
+    Только если [orchestrator] auto включён (по умолчанию да) и подключены хотя бы 2 разные модели.
+    Сложный — явная просьба подумать глубоко или длинная (12+ слов) задача про код, архитектуру, исследование, план."""
+    if not _setting("auto", True):
+        return False
+    low = text.lower().strip()
+    words = len(low.split())
+    if AUTO_ASK.search(low):
+        hit = words >= 4
+    else:
+        hit = words >= 12 and any(re.search(KINDS[k][0], low) for k in AUTO_KINDS)
+    return hit and sum(1 for p in CLASSES if available(p)) >= 2
 
 
 def pick(role: str, avoid: set[str] | None = None) -> str | None:

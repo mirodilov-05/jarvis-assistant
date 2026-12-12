@@ -9,6 +9,22 @@
   - за один запуск не больше MAX_STEPS шагов; бесконечных циклов нет;
   - всё записывается в data/workflows.json (переживает перезапуск) и в журнал процесса.
 План может составить оркестратор (orchestrator, роль architect) — тогда он показывается и сохраняется только после «да».
+
+Jarvis 3.0 (раздел 3 ТЗ) — тот же движок, расширенный:
+  - шаг-инструмент {"tool": имя, "args": {...}}: вызов зарегистрированной функции (TOOLS), а не фразы. Так почта,
+    домашка и проверки проектов идут одной цепочкой без ручного вызова модулей; инструмент сам ничего наружу не
+    отправляет — внешнее действие оформляется через approvals.request;
+  - повторы: у инструмента retries — сколько раз повторить при сбое, прежде чем остановиться на пересмотре;
+  - зависимости: step["after"] — номера шагов (с 1), которые должны быть сделаны раньше;
+  - пауза / продолжение / отмена; срок (due) и приоритет процесса;
+  - восстановление после перезапуска: recover() переводит прерванный шаг «running» обратно в очередь;
+  - проверка перед «готово»: VERIFYING — все шаги сделаны и ни одна проверка инструмента не провалилась,
+    иначе «нужен пересмотр»; без проверки процесс не завершается;
+  - фоновое выполнение: run_due() двигает процессы с auto=True (только безопасные шаги — остальное ждёт);
+  - наблюдаемость: observe(wf) — id, цель, план, состояние по ТЗ, инструменты, журнал, ошибки, одобрения,
+    проверка, результаты (файлы).
+Состояния ТЗ: CREATED, PLANNING, READY, RUNNING, WAITING_FOR_APPROVAL, BLOCKED, VERIFYING, COMPLETED, FAILED, CANCELLED
+(state()), внутри хранятся прежние короткие имена.
 """
 from __future__ import annotations
 
@@ -58,9 +74,22 @@ def split_steps(text: str) -> list[str]:
     return [p.strip(" ,.") for p in parts if p and p.strip(" ,.")]
 
 
-def create(title: str, steps: list[str], goal: str = "") -> dict:
+def _step(s) -> dict:
+    base = {"text": "", "status": "todo", "risk": "", "result": "", "at": "", "tries": 0}
+    if isinstance(s, dict):
+        base.update(s)
+        base["text"] = base["text"] or s.get("tool", "")
+    else:
+        base["text"] = s
+    return base
+
+
+def create(title: str, steps: list, goal: str = "", due: str = "", priority: int = 2, auto: bool = False,
+           kind: str = "") -> dict:
+    """steps — фразы-команды или шаги-инструменты {"tool", "args", "text", "after", "retries"}."""
     wf = {"id": uuid.uuid4().hex[:6], "title": title.strip(), "goal": goal or title.strip(), "status": "ready",
-          "created": _now(), "steps": [{"text": s, "status": "todo", "risk": "", "result": "", "at": ""} for s in steps],
+          "created": _now(), "steps": [_step(s) for s in steps], "due": due, "priority": priority, "auto": auto,
+          "kind": kind, "files": [], "approvals": [], "verify": "",
           "log": [f"{_now()} создан, шагов: {len(steps)}"]}
     with _LOCK:
         wfs = load()
@@ -89,8 +118,27 @@ def _put(wf: dict) -> None:
         save(wfs)
 
 
-def classify(step: str) -> tuple[str, str]:
-    """(риск, навык). Навыка нет → ('manual', '')."""
+TOOLS: dict[str, dict] = {}      # имя → {"fn": fn(args, wf) -> (ok, text, extra), "risk": "R0".."R1", "retries": n}
+
+
+def tool(name: str, risk: str = "R1", retries: int = 1):
+    """Регистрация инструмента для шагов. Риск выше R1 не разрешён: внешнее — только через approvals.request."""
+    if risk not in ("R0", "R1"):
+        raise ValueError("инструмент процесса не может сам менять мир наружу — оформите approvals.request")
+
+    def deco(fn):
+        TOOLS[name] = {"fn": fn, "risk": risk, "retries": retries}
+        return fn
+    return deco
+
+
+def classify(step) -> tuple[str, str]:
+    """(риск, навык). Навыка нет → ('manual', ''). Шаг-инструмент — риск инструмента."""
+    if isinstance(step, dict):
+        if step.get("tool"):
+            t = TOOLS.get(step["tool"])
+            return (t["risk"], step["tool"]) if t else ("manual", "")
+        step = step.get("text", "")
     import tool_registry
     real = [m for m in tool_registry.candidates(step) if m.name not in core.PASS_ON_SKILLS
             and not m.name.startswith(("llm.", "brain.", "nova."))]
@@ -100,7 +148,34 @@ def classify(step: str) -> tuple[str, str]:
     return worst.risk, worst.name
 
 
-def _run(step: dict) -> bool:
+def _run_tool(step: dict, wf: dict) -> bool:
+    t = TOOLS[step["tool"]]
+    tries = int(step.get("retries", t["retries"])) + 1
+    ok, text, extra = False, "", {}
+    for _ in range(max(1, tries)):
+        step["tries"] = step.get("tries", 0) + 1
+        try:
+            ok, text, extra = t["fn"](step.get("args", {}) or {}, wf)
+        except Exception as e:  # noqa: BLE001
+            core.log.exception("workflow tool %s", step["tool"])
+            ok, text, extra = False, f"сбой инструмента: {e}", {}
+        if ok:
+            break
+    extra = extra or {}
+    for f in extra.get("files", []):
+        if f not in wf.setdefault("files", []):
+            wf["files"].append(f)
+    for a in extra.get("approvals", []):
+        wf.setdefault("approvals", []).append(a)
+    if extra.get("verify_failed"):
+        step["verify_failed"] = extra["verify_failed"]
+    step.update(result=(text or "нет ответа")[:300], at=_now(), status="done" if ok else "failed")
+    return ok
+
+
+def _run(step: dict, wf: dict | None = None) -> bool:
+    if step.get("tool"):
+        return _run_tool(step, wf if wf is not None else {})
     core.LAST_ACTION.update(skill="", failed=False, verdict=None)
     reply = core.route(step["text"], "ru", SOURCE, core.CONFIG)
     failed = bool(core.LAST_ACTION.get("failed")) or not reply
@@ -116,16 +191,25 @@ def tick(wf: dict, approved: bool = False, budget: int = MAX_STEPS) -> str:
     """Выполнить следующие шаги. Возвращает отчёт; если нужен ответ владельца — вопрос (и PENDING через caller)."""
     if wf["status"] in ("done", "stopped"):
         return f"Процесс «{wf['title']}» уже {'завершён' if wf['status'] == 'done' else 'остановлен'}."
+    if wf["status"] == "paused":
+        return f"Процесс «{wf['title']}» на паузе. Продолжить — «продолжи процесс {wf['title']}»."
     done_now = []
-    for step in wf["steps"]:
+    for i, step in enumerate(wf["steps"], 1):
         if step["status"] in ("done", "skipped"):
             continue
+        need = [n for n in step.get("after", []) or [] if 1 <= n <= len(wf["steps"])
+                and wf["steps"][n - 1]["status"] not in ("done", "skipped")]
+        if need:                               # зависимость не сделана — шаг ждёт (порядок по списку её и так соблюдает)
+            wf["status"] = "blocked"
+            step["status"] = "todo"
+            step["result"] = f"ждёт шаг {need[0]}"
+            break
         if step["status"] == "failed":
             wf["status"] = "review"
             break
         if budget <= 0:
             break
-        risk, skill_name = classify(step["text"])
+        risk, skill_name = classify(step if step.get("tool") else step["text"])
         step["risk"] = risk
         if risk == "manual":
             wf["status"] = "waiting_user"
@@ -140,7 +224,9 @@ def tick(wf: dict, approved: bool = False, budget: int = MAX_STEPS) -> str:
             step["status"] = "waiting"
             break
         approved = False                       # «да» относится только к одному шагу
-        ok = _run(step)
+        step["status"] = "running"             # контрольная точка: перезапуск посреди шага не потеряет его
+        _put(wf)
+        ok = _run(step, wf)
         budget -= 1
         done_now.append(step["text"])
         wf["log"].append(f"{_now()} {'✓' if ok else '✗'} {step['text']} → {step['result'][:80]}")
@@ -148,11 +234,25 @@ def tick(wf: dict, approved: bool = False, budget: int = MAX_STEPS) -> str:
             wf["status"] = "review"
             break
     else:
-        wf["status"] = "done"
-    if wf["status"] not in ("done", "review", "waiting_user", "waiting_approval"):
+        wf["status"] = "done" if verify(wf) else "review"
+    if wf["status"] not in ("done", "review", "waiting_user", "waiting_approval", "blocked"):
         wf["status"] = "running"
     _put(wf)
     return report(wf, done_now)
+
+
+def verify(wf: dict) -> bool:
+    """VERIFYING: процесс «готов», только если все шаги сделаны/пропущены и ни одна проверка инструмента не провалилась."""
+    bad = [s for s in wf["steps"] if s["status"] not in ("done", "skipped") or s.get("verify_failed")]
+    wf["verify"] = "ok" if not bad else "не прошла: " + "; ".join(
+        f"{s['text']} ({s.get('verify_failed') or s['status']})" for s in bad)[:300]
+    wf["log"].append(f"{_now()} проверка: {wf['verify']}")
+    if bad:
+        for s in bad:
+            if s["status"] == "done":
+                s["status"] = "failed"
+                s["result"] = f"проверка не прошла: {s.get('verify_failed')}"
+    return not bad
 
 
 def waiting_step(wf: dict) -> Optional[dict]:
@@ -174,6 +274,11 @@ def report(wf: dict, done_now: list[str] | None = None) -> str:
         return head + f" Шаг «{st['text']}» я сам сделать не могу — скажите «в процессе {wf['title']} шаг сделан», когда сделаете."
     if wf["status"] == "review" and st:
         return head + f" Шаг «{st['text']}» не получился: {st['result']}. Нужен пересмотр: «пропусти шаг в процессе {wf['title']}» или «останови процесс {wf['title']}»."
+    if wf["status"] == "blocked":
+        st = next((s for s in wf["steps"] if s["status"] == "todo" and s.get("result", "").startswith("ждёт")), None)
+        return head + (f" Шаг «{st['text']}» {st['result']}." if st else " Процесс заблокирован.")
+    if wf.get("due") and wf["due"] < core.now().date().isoformat() and wf["status"] != "done":
+        head += f" Срок {wf['due']} прошёл."
     return head + " Продолжу по команде «продолжи процесс»."
 
 
@@ -205,3 +310,79 @@ def plan(goal: str) -> list[str]:
         return []
     steps = [re.sub(r"^\s*\d+[.)]\s*", "", ln).strip(" -•*") for ln in r.text.splitlines() if re.match(r"^\s*\d+[.)]", ln)]
     return [s for s in steps if 3 < len(s) < 160][:7]
+
+
+# ---------- Jarvis 3.0: состояние, пауза, восстановление, фон, наблюдаемость ----------
+
+STATES = {"ready": "READY", "running": "RUNNING", "waiting_approval": "WAITING_FOR_APPROVAL", "waiting_user": "BLOCKED",
+          "blocked": "BLOCKED", "paused": "BLOCKED", "review": "FAILED", "done": "COMPLETED", "stopped": "CANCELLED",
+          "created": "CREATED", "planning": "PLANNING", "verifying": "VERIFYING"}
+
+
+def state(wf: dict) -> str:
+    return STATES.get(wf.get("status", ""), "CREATED")
+
+
+def pause(wf: dict) -> None:
+    if wf["status"] not in ("done", "stopped"):
+        wf["status"] = "paused"
+        wf["log"].append(f"{_now()} пауза")
+        _put(wf)
+
+
+def resume(wf: dict) -> None:
+    if wf["status"] == "paused":
+        wf["status"] = "running"
+        wf["log"].append(f"{_now()} продолжен")
+        _put(wf)
+
+
+def recover() -> int:
+    """После перезапуска: шаг, прерванный посреди выполнения, снова в очереди (не считается сделанным)."""
+    n = 0
+    with _LOCK:
+        wfs = load()
+        for wf in wfs:
+            for st in wf["steps"]:
+                if st["status"] == "running":
+                    st["status"] = "todo"
+                    st["result"] = "прерван перезапуском — выполню снова"
+                    wf["log"].append(f"{_now()} восстановлен после перезапуска: {st['text']}")
+                    if wf["status"] == "running":
+                        wf["status"] = "ready"
+                    n += 1
+        if n:
+            save(wfs)
+    return n
+
+
+def run_due(budget: int = MAX_STEPS) -> list[str]:
+    """Фон: процессы с auto=True, не на паузе — следующий безопасный шаг. Рискованное ждёт владельца."""
+    out = []
+    for wf in sorted(load(), key=lambda w: (w.get("priority", 2), w.get("due") or "9999")):
+        if wf.get("auto") and wf["status"] in ("ready", "running"):
+            out.append(tick(wf, budget=budget))
+    return out
+
+
+def observe(wf: dict) -> dict:
+    return {"id": wf["id"], "objective": wf.get("goal", ""), "plan": [s["text"] for s in wf["steps"]],
+            "state": state(wf), "tools": sorted({s.get("tool") for s in wf["steps"] if s.get("tool")}),
+            "log": wf.get("log", [])[-20:], "errors": [f"{s['text']}: {s['result']}" for s in wf["steps"] if s["status"] == "failed"],
+            "approvals": wf.get("approvals", []), "verification": wf.get("verify", ""), "deliverables": wf.get("files", []),
+            "due": wf.get("due", ""), "priority": wf.get("priority", 2)}
+
+
+def full_report(wf: dict) -> str:
+    o = observe(wf)
+    parts = [f"Процесс «{wf['title']}» [{wf['id']}] — {o['state']}.", f"Цель: {o['objective']}.",
+             "План: " + "; ".join(f"{i}. {t} — {s['status']}" for i, (t, s) in enumerate(zip(o["plan"], wf["steps"]), 1)) + "."]
+    if o["errors"]:
+        parts.append("Ошибки: " + "; ".join(o["errors"]) + ".")
+    if o["approvals"]:
+        parts.append("Ждут одобрения: " + ", ".join(f"№{n}" for n in o["approvals"]) + ".")
+    if o["verification"]:
+        parts.append(f"Проверка: {o['verification']}.")
+    if o["deliverables"]:
+        parts.append("Результаты: " + "; ".join(o["deliverables"]) + ".")
+    return " ".join(parts)

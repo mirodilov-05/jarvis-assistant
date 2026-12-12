@@ -42,3 +42,7 @@ gpu = [
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+# tests: prime/tests (stages 41, 43 use pytest)
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]

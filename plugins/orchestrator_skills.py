@@ -10,8 +10,10 @@ from core import Ctx, skill
 NAMES = {"клод": "anthropic", "claude": "anthropic", "антропик": "anthropic", "anthropic": "anthropic",
          "gpt": "openai", "джипити": "openai", "чатгпт": "openai", "чат гпт": "openai", "openai": "openai", "опенай": "openai",
          "gemini": "gemini", "джемини": "gemini", "гемини": "gemini", "deepseek": "deepseek", "дипсик": "deepseek",
-         "дип сик": "deepseek", "groq": "groq", "грок": "groq"}
-TITLE = {"anthropic": "Claude", "openai": "GPT", "gemini": "Gemini", "deepseek": "DeepSeek", "groq": "Groq"}
+         "дип сик": "deepseek", "groq": "groq", "грок": "xai", "grok": "xai", "xai": "xai",
+         "локальн": "local", "оллам": "local", "ollama": "local"}
+TITLE = {"anthropic": "Claude", "openai": "GPT", "gemini": "Gemini", "deepseek": "DeepSeek", "groq": "Groq",
+         "xai": "Grok", "local": "Локальная модель"}
 
 
 def _who(text: str) -> str | None:
@@ -32,16 +34,21 @@ def _answer(task: str, source: str) -> str:
        examples={"ru": ["Консилиум: какую базу данных выбрать для бота", "Спроси все модели как ускорить сайт"]}, priority=3)
 def ask_all(ctx: Ctx) -> str:
     q = ctx.text.split(":", 1)[1].strip() if ":" in ctx.text else ctx.group("q")
-    if ctx.source != "голос":
-        return _answer(q, ctx.source)
+    return auto(q, ctx.source)
 
-    def go():                                          # голосом не держим микрофон минуту: ответ придёт вслух
+
+def auto(q: str, source: str) -> str:
+    """Консилиум по вопросу q. Голосом ответ приходит вслух, когда готов: микрофон минуту не держим."""
+    if source != "голос":
+        return _answer(q, source)
+
+    def go():
         try:
-            core.speak(_answer(q, ctx.source).split("\n\n(")[0][:1200], "ru")
+            core.speak(_answer(q, source).split("\n\n(")[0][:1200], "ru")
         except Exception:  # noqa: BLE001
             core.log.exception("orchestrator voice")
     threading.Thread(target=go, daemon=True, name="orchestrator-voice").start()
-    return "Спрашиваю модели независимо и сверяю ответы — скажу итог, когда будет готово."
+    return "Вопрос сложный — спрашиваю несколько моделей независимо и сверяю ответы. Скажу итог, когда будет готово."
 
 
 @skill("orchestrator.status", title={"ru": "Какие ИИ-модели подключены к оркестратору"},
@@ -89,4 +96,15 @@ def spend(ctx: Ctx) -> str:
                                      for p, v in s.items()) + ". Где цена не задана, доллары не посчитаны."
 
 
-core._LONG_OK.update({"orchestrator.ask", "orchestrator.status", "orchestrator.toggle", "orchestrator.spend"})
+core._LONG_OK.update({"orchestrator.ask", "orchestrator.status", "orchestrator.toggle", "orchestrator.spend",
+                      "orchestrator.auto_toggle"})
+
+
+@skill("orchestrator.auto_toggle", title={"ru": "Включить или выключить автоматический консилиум для сложных вопросов"},
+       patterns={"ru": [r"^(?:джарвис )?(включи|выключи|отключи) (?:авто ?консилиум|автоматический консилиум|консилиум для сложных вопросов)$"]},
+       examples={"ru": ["Выключи автоконсилиум", "Включи автоматический консилиум"]}, priority=3)
+def auto_toggle(ctx: Ctx) -> str:
+    on = ctx.group(1) == "включи"
+    core.save_setting("orchestrator", "auto", on)
+    return ("Сложные вопросы теперь сам отправляю в консилиум моделей." if on
+            else "Автоконсилиум выключен: консилиум только по слову «Консилиум».")

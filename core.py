@@ -1154,12 +1154,33 @@ def _ask_engine(text: str, source: str) -> Optional[str]:
         return None
 
 
+def _ask_orchestrator(text: str, source: str) -> Optional[str]:
+    """Консилиум моделей вместо одного мозга — для сложных вопросов (orchestrator.worth_auto). None — не он."""
+    mod = sys.modules.get("jarvis_plugin_orchestrator_skills")
+    if mod is None:
+        return None
+    try:
+        import orchestrator
+        if not orchestrator.worth_auto(text):
+            return None
+        reply = mod.auto(text, source)
+    except Exception:  # noqa: BLE001 — сбой консилиума = обычный мозг, а не молчание
+        log.exception("orchestrator auto failed")
+        return None
+    if reply:
+        LAST_ACTION.update(skill="orchestrator.auto", failed=False)
+    return reply
+
+
 def _ask_brain(text: str, source: str) -> Optional[str]:
     """Мозги по очереди: Gemini-агент → ядро понимания [engine] → прежний мозг agent.py. None — никто не ответил."""
     ga = sys.modules.get("gemini_agent")
     if ga is not None and ga.INSIDE["on"]:     # шаг агента не узнал ни один навык: агенту — честное «нет», не новый круг
         LAST_ACTION.update(skill="", tools="", failed=True)
         return ga.NO_SKILL
+    reply = _ask_orchestrator(text, source)            # сложный вопрос и 2+ подключённые модели — консилиум
+    if reply is not None:
+        return reply
     smart = feature("smart_understanding")
     reply = _ask_agent(text, source) if smart else None
     if reply is None:

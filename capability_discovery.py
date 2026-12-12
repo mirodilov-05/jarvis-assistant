@@ -777,11 +777,14 @@ def agent_report(task: str, steps: list[dict], problem: str) -> dict:
         log.exception("capability discover from agent")
         res = {"kind": "error", "say": f"Поиск способа не удался: {e.__class__.__name__}"}
     rec: dict = {}
-    if res["kind"] not in ("skill", "combo"):
+    # агент уже решил, что не справился: запись разработчику пишется всегда — общий шаблон («включи …») мог «найтись»,
+    # хотя навыка на самом деле нет; найденная команда идёт в запись подсказкой
+    if True:
         try:
             import claude_bridge
             rec = claude_bridge.add("agent", problem, {
                 "request": task, "capability": res["kind"], "proposal": res.get("n"),
+                "found": [c for c, _ in res.get("steps", [])][:3],
                 "steps": [f"{s.get('tool')}(«{s.get('command', '')}») → {'ок' if s.get('ok') else 'НЕ получилось'}"
                           for s in steps]})
         except Exception:  # noqa: BLE001

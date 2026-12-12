@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Джарвис</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="stylesheet" href="app.css?v=2" />
+<link rel="stylesheet" href="app.css?v=3" />
 </head>
 <body>
 <header class="hero">
@@ -20,6 +20,7 @@
 <nav class="tabs" role="tablist">
   <button type="button" role="tab" data-tab="main" class="on" aria-selected="true">Главная</button>
   <button type="button" role="tab" data-tab="pc" aria-selected="false">💻 Ноутбук</button>
+  <button type="button" role="tab" data-tab="files" aria-selected="false">📁 Файлы</button>
 </nav>
 
 <main id="main">
@@ -35,15 +36,49 @@
   <section class="card">
     <h2>Экран ноутбука</h2>
     <div class="pcstate" id="pcstate">загружаю…</div>
-    <div class="screen" id="screen"><img id="shot" alt="Экран ноутбука" /><div class="shot-msg" id="shot-msg">Нажмите «Обновить»</div></div>
+    <div class="screen" id="screen"><img id="shot" alt="Экран ноутбука" /><div class="shot-msg" id="shot-msg">Нажмите «Обновить»</div>
+      <button class="shot-close" type="button" id="shot-close" aria-label="Свернуть">✕</button><span class="tapdot" id="tapdot"></span></div>
     <div class="row">
       <button class="btn" type="button" id="shot-refresh">Обновить</button>
-      <label class="live"><input type="checkbox" id="shot-live" /> Живой экран</label>
+      <button class="btn" type="button" id="shot-full">⛶ Во весь экран</button>
+      <label class="live"><input type="checkbox" id="shot-live" /> Живой</label>
       <span class="s" id="shot-at"></span>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Управление</h2>
+    <label class="live big"><input type="checkbox" id="ctl-on" /> Нажатие на экран = нажатие мышью на ноутбуке</label>
+    <div class="seg" id="ctl-mode" role="radiogroup" aria-label="Что делает нажатие">
+      <button type="button" data-mode="click" class="on">Клик</button><button type="button" data-mode="dblclick">Двойной</button>
+      <button type="button" data-mode="rclick">Правый</button><button type="button" data-mode="move">Навести</button>
+    </div>
+    <div class="row"><button class="btn" type="button" data-scroll="5">▲ Прокрутить вверх</button><button class="btn" type="button" data-scroll="-5">▼ Вниз</button></div>
+    <form class="typer" id="typer" autocomplete="off">
+      <input id="type-text" type="text" maxlength="2000" placeholder="Текст — напечатать на ноутбуке" aria-label="Текст для ноутбука" />
+      <button class="btn primary" type="submit">Ввести</button>
+    </form>
+    <label class="live"><input type="checkbox" id="type-enter" /> и нажать Enter</label>
+    <div class="keys" id="keys">
+      <button type="button" data-key="enter">Enter</button><button type="button" data-key="esc">Esc</button><button type="button" data-key="backspace">⌫</button>
+      <button type="button" data-key="tab">Tab</button><button type="button" data-key="up">↑</button><button type="button" data-key="down">↓</button>
+      <button type="button" data-key="left">←</button><button type="button" data-key="right">→</button><button type="button" data-key="windows">⊞ Win</button>
+      <button type="button" data-key="alt+tab">Alt+Tab</button><button type="button" data-key="windows+d">Рабочий стол</button><button type="button" data-key="windows+e">Проводник</button>
+      <button type="button" data-key="ctrl+c">Копировать</button><button type="button" data-key="ctrl+v">Вставить</button><button type="button" data-key="ctrl+z">Отменить</button>
+      <button type="button" data-key="ctrl+a">Выделить всё</button><button type="button" data-key="ctrl+s">Сохранить</button><button type="button" data-key="ctrl+t">Новая вкладка</button>
+      <button type="button" data-key="ctrl+w">Закрыть вкладку</button><button type="button" data-key="f5">Обновить F5</button><button type="button" data-key="alt+f4" data-confirm="1">Закрыть Alt+F4</button>
     </div>
   </section>
   <section class="card" id="freq-card" hidden><h2>Вы часто говорите</h2><div class="chips" id="freq"></div></section>
   <div id="quick"></div>
+</main>
+
+<main id="files" hidden>
+  <section class="card reply-card" hidden><div class="reply"></div></section>
+  <section class="card">
+    <div class="fhead"><button class="btn" type="button" id="f-up">← Назад</button><div class="fpath" id="f-path">Ноутбук</div></div>
+    <div class="row"><label class="btn primary upl">⬆ Загрузить сюда<input type="file" id="f-upload" hidden /></label><span class="s" id="f-note"></span></div>
+    <ul class="list files" id="f-list"></ul>
+  </section>
 </main>
 
 <form class="cmd" id="cmd" autocomplete="off">
@@ -52,6 +87,6 @@
 </form>
 
 <script src="sphere.js?v=8"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

@@ -26,6 +26,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
 import core
 
@@ -240,6 +241,179 @@ def pc() -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Удалённое управление: мышь и клавиатура по картинке экрана, файлы ноутбука.
+# Только владелец (подпись Telegram), каждое действие — в журнал (набранный текст в журнал не пишется).
+# ---------------------------------------------------------------------------
+
+KEYS = {"enter", "esc", "tab", "backspace", "delete", "space", "up", "down", "left", "right", "home", "end",
+        "page up", "page down", "windows", "alt+tab", "alt+f4", "ctrl+c", "ctrl+v", "ctrl+x", "ctrl+z", "ctrl+a",
+        "ctrl+s", "ctrl+f", "ctrl+w", "ctrl+t", "ctrl+shift+t", "ctrl+l", "f5", "f11", "windows+d", "windows+e",
+        "volume up", "volume down", "volume mute", "play/pause media"}
+MAX_TYPE = 2000
+UPLOAD_MAX = 45 * 2**20                   # загрузка с телефона на ноутбук
+SEND_MAX = 49 * 2**20                     # Bot API отдаёт файлы до 50 МБ
+
+
+def remote_on() -> bool:
+    """Выключатель удалённого управления: [miniapp] remote_control = false — только смотреть экран."""
+    return bool(core.setting("miniapp", "remote_control", True))
+
+
+def _screen_px(x: float, y: float) -> tuple[int, int]:
+    import vision
+    u = vision.user32
+    w, h = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    return int(min(max(x, 0.0), 1.0) * (w - 1)), int(min(max(y, 0.0), 1.0) * (h - 1))
+
+
+def _mouse(x: float, y: float, kind: str, dy: int = 0) -> None:
+    import ctypes
+    import vision
+    u = vision.user32
+    old = u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))   # те же пиксели, что на снимке экрана
+    try:
+        px, py = _screen_px(x, y)
+        u.SetCursorPos(px, py)
+        if kind == "scroll":
+            u.mouse_event(0x0800, 0, 0, ctypes.c_uint32(int(dy) * 120).value, 0)   # MOUSEEVENTF_WHEEL
+            return
+        down, up = (0x0008, 0x0010) if kind == "rclick" else (0x0002, 0x0004)
+        for _ in range(2 if kind == "dblclick" else 1):
+            u.mouse_event(down, 0, 0, 0, 0)
+            u.mouse_event(up, 0, 0, 0, 0)
+            time.sleep(0.05)
+    finally:
+        u.SetThreadDpiAwarenessContext(ctypes.c_void_p(old) if old else ctypes.c_void_p(-1))
+
+
+def control(body: dict) -> tuple[bool, str]:
+    """Одно действие мышью или клавиатурой. -> (ok, пояснение)."""
+    if not remote_on():
+        return False, "Удалённое управление выключено в настройках."
+    action = str(body.get("action", ""))
+    try:
+        if action in ("click", "dblclick", "rclick", "move", "scroll"):
+            x, y = float(body.get("x", -1)), float(body.get("y", -1))
+            if not (0 <= x <= 1 and 0 <= y <= 1):
+                return False, "Нет точки на экране."
+            dy = max(-15, min(15, int(body.get("dy", 0) or 0)))
+            if action == "scroll" and not dy:
+                return False, "Куда прокручивать?"
+            _mouse(x, y, action, dy)
+            core.log.info("Mini App control: %s at %.3f,%.3f%s", action, x, y, f" dy={dy}" if dy else "")
+            return True, ""
+        import keyboard
+        if action == "type":
+            text = str(body.get("text", ""))[:MAX_TYPE]
+            if not text:
+                return False, "Пустой текст."
+            keyboard.write(text, delay=0.005)
+            if body.get("enter"):
+                keyboard.send("enter")
+            core.log.info("Mini App control: typed %d chars%s", len(text), " + enter" if body.get("enter") else "")
+            return True, ""
+        if action == "key":
+            key = str(body.get("key", "")).lower()
+            if key not in KEYS:
+                return False, "Такую клавишу не нажимаю."
+            keyboard.send(key)
+            core.log.info("Mini App control: key %s", key)
+            return True, ""
+    except Exception as e:  # noqa: BLE001
+        core.log.exception("Mini App control")
+        return False, f"Не получилось: {e.__class__.__name__}"
+    return False, "Неизвестное действие."
+
+
+# --- файлы ---
+
+def roots() -> list[dict]:
+    import os
+    import string
+    home = Path.home()
+    out = [{"name": n, "path": str(home / d)} for n, d in (("Рабочий стол", "Desktop"), ("Документы", "Documents"),
+                                                           ("Загрузки", "Downloads"), ("Изображения", "Pictures"),
+                                                           ("Видео", "Videos"), ("Музыка", "Music"))] \
+        + [{"name": "Папка пользователя", "path": str(home)}]
+    for letter in string.ascii_uppercase:
+        if os.path.exists(f"{letter}:\\"):
+            out.append({"name": f"Диск {letter}:", "path": f"{letter}:\\"})
+    return [r for r in out if Path(r["path"]).exists()]
+
+
+def _path(raw: str) -> Path:
+    p = Path(str(raw or "")).expanduser()
+    if not p.is_absolute():
+        raise ValueError("нужен полный путь")
+    return p.resolve()
+
+
+def list_dir(raw: str) -> dict:
+    p = _path(raw)
+    if not p.is_dir():
+        raise ValueError("это не папка")
+    items = []
+    try:
+        entries = list(p.iterdir())
+    except PermissionError:
+        raise ValueError("Windows не пускает в эту папку")
+    for e in entries:
+        try:
+            st = e.stat()
+            is_dir = e.is_dir()
+        except OSError:
+            continue
+        if e.name.startswith(("$", "~$")) or e.name in ("desktop.ini", "Thumbs.db"):
+            continue
+        items.append({"name": e.name, "path": str(e), "dir": is_dir, "size": 0 if is_dir else st.st_size,
+                      "mtime": int(st.st_mtime)})
+    items.sort(key=lambda i: (not i["dir"], i["name"].lower()))
+    parent = str(p.parent) if p.parent != p else ""
+    return {"path": str(p), "parent": parent, "items": items[:500], "more": max(0, len(items) - 500)}
+
+
+def file_action(raw: str, action: str) -> tuple[bool, str]:
+    p = _path(raw)
+    if not p.is_file():
+        return False, "Файл не найден."
+    if action == "send":
+        if p.stat().st_size > SEND_MAX:
+            return False, "Больше 50 МБ — Telegram такие файлы от ботов не принимает."
+        bot = _bot()
+        bot.call("sendDocument", http_timeout=180, files={"document": (p.name, p.read_bytes())},
+                 chat_id=bot.owner_id(), caption=f"{p.name}\n{p.parent}"[:1000])
+        core.log.info("Mini App: sent a file to the owner (%d bytes)", p.stat().st_size)
+        return True, "Отправил в чат с ботом."
+    if action == "open":
+        if not remote_on():
+            return False, "Удалённое управление выключено в настройках."
+        import os
+        os.startfile(str(p))                 # noqa: S606 — владелец сам выбрал файл на своём ноутбуке
+        core.log.info("Mini App: opened a file on the laptop")
+        return True, "Открыл на ноутбуке."
+    return False, "Неизвестное действие."
+
+
+def save_upload(folder: str, name: str, data: bytes) -> str:
+    """Файл с телефона — в выбранную папку (или Загрузки\\Jarvis); существующий не перезаписывается."""
+    if not remote_on():
+        raise ValueError("удалённое управление выключено")
+    if len(data) > UPLOAD_MAX:
+        raise ValueError("слишком большой файл (больше 45 МБ)")
+    base = _path(folder) if folder else Path.home() / "Downloads" / "Jarvis"
+    base.mkdir(parents=True, exist_ok=True)
+    clean = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", Path(name or "файл").name).strip(" .") or "файл"
+    target = base / clean
+    stem, suf, n = target.stem, target.suffix, 1
+    while target.exists():
+        n += 1
+        target = base / f"{stem} ({n}){suf}"
+    target.write_bytes(data)
+    core.log.info("Mini App: saved an uploaded file (%d bytes)", len(data))
+    return str(target)
+
+
+# ---------------------------------------------------------------------------
 # The Mini App's own server
 # ---------------------------------------------------------------------------
 
@@ -308,7 +482,46 @@ def make_app():
     async def j_quick(_r):
         return web.json_response(await asyncio.to_thread(quick))
 
-    app = web.Application(middlewares=[auth], client_max_size=64 * 1024)
+    async def j_control(r):
+        body = await r.json()
+        ok, why = await asyncio.to_thread(control, body if isinstance(body, dict) else {})
+        return web.json_response({"ok": ok, "message": why}, status=200 if ok else 400)
+
+    async def j_files(r):
+        path = r.query.get("path", "")
+        try:
+            data = await asyncio.to_thread(list_dir, path) if path else {"path": "", "parent": "", "items": [], "roots": roots()}
+        except (ValueError, OSError) as e:
+            return web.json_response({"ok": False, "message": str(e)}, status=400)
+        return web.json_response(data)
+
+    async def j_file(r):
+        body = await r.json()
+        try:
+            ok, msg = await asyncio.to_thread(file_action, str(body.get("path", "")), str(body.get("action", "")))
+        except (ValueError, OSError) as e:
+            ok, msg = False, str(e)
+        except Exception as e:  # noqa: BLE001 — Telegram не принял файл и т.п.
+            core.log.exception("Mini App file action")
+            ok, msg = False, f"Не получилось: {str(e)[:120]}"
+        return web.json_response({"ok": ok, "message": msg}, status=200 if ok else 400)
+
+    async def j_upload(r):
+        folder, name, data = "", "", b""
+        reader = await r.multipart()
+        async for part in reader:
+            if part.name == "folder":
+                folder = (await part.text())[:500]
+            elif part.name == "file":
+                name = part.filename or "файл"
+                data = await part.read(decode=False)
+        try:
+            where = await asyncio.to_thread(save_upload, folder, name, data)
+        except (ValueError, OSError) as e:
+            return web.json_response({"ok": False, "message": str(e)}, status=400)
+        return web.json_response({"ok": True, "message": f"Сохранил: {where}"})
+
+    app = web.Application(middlewares=[auth], client_max_size=UPLOAD_MAX + 1024 * 1024)
     app.router.add_get("/", _file(WEB / "index.html", "text/html; charset=utf-8"))
     app.router.add_get("/app.js", _file(WEB / "app.js", "text/javascript; charset=utf-8"))
     app.router.add_get("/app.css", _file(WEB / "app.css", "text/css; charset=utf-8"))
@@ -320,6 +533,10 @@ def make_app():
     app.router.add_get("/api/screen", j_screen)
     app.router.add_get("/api/pc", j_pc)
     app.router.add_get("/api/quick", j_quick)
+    app.router.add_post("/api/control", j_control)
+    app.router.add_get("/api/files", j_files)
+    app.router.add_post("/api/file", j_file)
+    app.router.add_post("/api/upload", j_upload)
     return app
 
 

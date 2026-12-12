@@ -129,12 +129,101 @@
   function openTab(name) {
     tab = name;
     document.querySelectorAll(".tabs button").forEach((b) => { const on = b.dataset.tab === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
-    $("#main").hidden = name !== "main"; $("#pc").hidden = name !== "pc";
+    $("#main").hidden = name !== "main"; $("#pc").hidden = name !== "pc"; $("#files").hidden = name !== "files";
     if (name === "pc") { refreshPc(); if (!quickLoaded) loadQuick(); }
+    if (name === "files" && !filesLoaded) openDir("");
   }
   document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-tab]"); if (b) openTab(b.dataset.tab); });
   $("#shot-refresh").addEventListener("click", refreshPc);
-  $("#screen").addEventListener("click", () => { if ($("#screen").classList.contains("has")) $("#screen").classList.toggle("full"); });
+  // ---------- управление мышью и клавиатурой ----------
+  let mode = "click", lastPt = { x: 0.5, y: 0.5 }, filesLoaded = false, curDir = "";
+  const screenEl = $("#screen");
+  function setFull(on) { screenEl.classList.toggle("full", on); if (on && tg && tg.requestFullscreen) { try { tg.requestFullscreen(); } catch { /* старый Telegram */ } } }
+  $("#shot-full").addEventListener("click", () => { if (screenEl.classList.contains("has")) setFull(true); });
+  $("#shot-close").addEventListener("click", (e) => { e.stopPropagation(); setFull(false); });
+  function pointOf(e) {                       // точка нажатия -> доля ширины/высоты экрана ноутбука (с учётом полей картинки)
+    const img = $("#shot"), r = img.getBoundingClientRect(), nw = img.naturalWidth, nh = img.naturalHeight;
+    if (!nw || !nh) return null;
+    const k = Math.min(r.width / nw, r.height / nh), w = nw * k, h = nh * k, ox = r.left + (r.width - w) / 2, oy = r.top + (r.height - h) / 2;
+    const x = (e.clientX - ox) / w, y = (e.clientY - oy) / h;
+    return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x, y, px: e.clientX - screenEl.getBoundingClientRect().left, py: e.clientY - screenEl.getBoundingClientRect().top };
+  }
+  async function control(body, quiet) {
+    try { await api("/api/control", body); haptic("success"); }
+    catch (err) { haptic("error"); if (!quiet) showReply(err.message); }
+    setTimeout(refreshShot, 450);
+  }
+  screenEl.addEventListener("click", (e) => {
+    if (e.target.closest(".shot-close") || !screenEl.classList.contains("has")) return;
+    if (!$("#ctl-on").checked) { setFull(!screenEl.classList.contains("full")); return; }
+    const p = pointOf(e);
+    if (!p) return;
+    lastPt = { x: p.x, y: p.y };
+    const dot = $("#tapdot"); dot.style.left = p.px + "px"; dot.style.top = p.py + "px"; dot.classList.remove("go"); void dot.offsetWidth; dot.classList.add("go");
+    control({ action: mode, x: p.x, y: p.y });
+  });
+  $("#ctl-mode").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-mode]"); if (!b) return;
+    mode = b.dataset.mode; document.querySelectorAll("#ctl-mode button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+  document.querySelectorAll("[data-scroll]").forEach((b) => b.addEventListener("click", () => control({ action: "scroll", x: lastPt.x, y: lastPt.y, dy: +b.dataset.scroll })));
+  $("#keys").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-key]"); if (!b) return;
+    if (b.dataset.confirm && !(await confirmBox(`Нажать ${b.textContent} на ноутбуке? Закроется окно впереди.`))) return;
+    control({ action: "key", key: b.dataset.key });
+  });
+  $("#typer").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = $("#type-text").value; if (!t) return;
+    $("#type-text").value = "";
+    control({ action: "type", text: t, enter: $("#type-enter").checked });
+  });
+
+  // ---------- файлы ноутбука ----------
+  const size = (n) => n < 1024 ? `${n} Б` : n < 1048576 ? `${(n / 1024).toFixed(0)} КБ` : n < 1073741824 ? `${(n / 1048576).toFixed(1)} МБ` : `${(n / 1073741824).toFixed(1)} ГБ`;
+  let parentDir = "";
+  async function openDir(path) {
+    $("#f-list").innerHTML = empty("загружаю…");
+    try {
+      const d = await api("/api/files" + (path ? "?path=" + encodeURIComponent(path) : ""));
+      filesLoaded = true; curDir = d.path; parentDir = d.parent;
+      $("#f-path").textContent = d.path || "Ноутбук";
+      $("#f-up").disabled = !d.path;
+      $("#f-note").textContent = d.path ? "" : "Без папки — в Загрузки\\Jarvis";
+      const rows = d.roots ? d.roots.map((r) => `<li class="f" data-dir="${esc(r.path)}"><span class="fi">${r.name.startsWith("Диск") ? "💽" : "📁"}</span><div class="m"><div class="t">${esc(r.name)}</div><div class="s">${esc(r.path)}</div></div></li>`)
+        : d.items.map((i) => i.dir ? `<li class="f" data-dir="${esc(i.path)}"><span class="fi">📁</span><div class="m"><div class="t">${esc(i.name)}</div></div></li>`
+          : `<li class="f" data-file="${esc(i.path)}"><span class="fi">📄</span><div class="m"><div class="t">${esc(i.name)}</div><div class="s">${size(i.size)} · ${new Date(i.mtime * 1000).toLocaleDateString("ru-RU")}</div></div></li>`);
+      $("#f-list").innerHTML = rows.length ? rows.join("") + (d.more ? empty(`и ещё ${d.more}…`) : "") : empty("Папка пустая.");
+    } catch (err) { $("#f-list").innerHTML = empty(esc(err.message)); }
+  }
+  $("#f-up").addEventListener("click", () => openDir(parentDir));
+  $("#f-list").addEventListener("click", async (e) => {
+    const act = e.target.closest("button[data-fact]");
+    if (act) {
+      act.disabled = true;
+      try { const r = await api("/api/file", { path: act.dataset.path, action: act.dataset.fact }); haptic("success"); showReply(r.message); }
+      catch (err) { haptic("error"); showReply(err.message); }
+      finally { act.disabled = false; }
+      return;
+    }
+    const li = e.target.closest("li.f"); if (!li) return;
+    if (li.dataset.dir) { openDir(li.dataset.dir); window.scrollTo(0, 0); return; }
+    if (li.querySelector(".acts")) { li.querySelector(".acts").remove(); li.classList.remove("open"); return; }
+    li.classList.add("open");
+    li.insertAdjacentHTML("beforeend", `<div class="acts"><button class="btn" data-fact="send" data-path="${esc(li.dataset.file)}">✈ Прислать в Telegram</button>
+      <button class="btn" data-fact="open" data-path="${esc(li.dataset.file)}">Открыть на ноутбуке</button></div>`);
+  });
+  $("#f-upload").addEventListener("change", async () => {
+    const f = $("#f-upload").files[0]; if (!f) return;
+    $("#f-note").textContent = `загружаю ${f.name}…`;
+    const fd = new FormData(); fd.append("folder", curDir); fd.append("file", f, f.name);
+    try {
+      const r = await fetch("/api/upload", { method: "POST", headers: { "X-Init-Data": tg ? tg.initData : "" }, body: fd });
+      const d = await r.json(); if (!r.ok) throw new Error(d.message || `Ошибка ${r.status}`);
+      haptic("success"); showReply(d.message); $("#f-note").textContent = ""; if (curDir) openDir(curDir);
+    } catch (err) { haptic("error"); $("#f-note").textContent = err.message; }
+    finally { $("#f-upload").value = ""; }
+  });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-cmd]");
     if (!b) return;
@@ -151,6 +240,6 @@
 
   load();
   setInterval(() => { if (!document.hidden) load(); }, 60000);
-  setInterval(() => { if (tab === "pc" && !document.hidden && $("#shot-live").checked) refreshShot(); }, 3000);
+  setInterval(() => { if (tab === "pc" && !document.hidden && ($("#shot-live").checked || $("#ctl-on").checked)) refreshShot(); }, 2000);
   setInterval(() => { if (tab === "pc" && !document.hidden) refreshState(); }, 15000);
 })();

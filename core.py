@@ -305,8 +305,9 @@ DEFAULT_PROFILES = {
               "features": {**_F, "message_alerts": False, "task_nudges": False, "break_reminders": True,
                            "water_reminders": True, "quiet_voice": True},
               "actions": [], "say": "Режим учёбы. Не отвлекаю, напомню о перерыве."},
-    "game": {"title": "Игра", "icon": "🎮", "personality": "friend",
-             "features": {**_F, "wake_reply": False, "conversation": False, "briefing": False, "greeting": False,
+    "game": {"title": "Игра", "icon": "🎮", "personality": "quiet",
+             # 13.12: в CS2 он отвечал вслух на голосовой чат команды — в игре ответы только в капсуле поверх игры
+             "features": {**_F, "voice_replies": False, "wake_reply": False, "conversation": False, "briefing": False, "greeting": False,
                           "task_nudges": False, "message_alerts": False, "break_reminders": False,
                           "water_reminders": False, "dnd": True, "ducking": False},
              "actions": [], "say": "Игровой режим. Удачи, не мешаю."},
@@ -1030,8 +1031,39 @@ _NO = re.compile(r"^(нет|не надо|отмена|отмени|стоп|no|
                  r"いいえ|いや|やめて|キャンセル)\b")
 
 
+# Автономность (решение владельца 13.12): «да» спрашивается только перед тем, что уходит наружу (отправка сообщений и
+# писем, публикация, оплата — риск R3) и перед двумя опасными вещами (выключение/перезагрузка и безвозвратное удаление).
+# Всё остальное на ноутбуке Джарвис делает сам. Выключатель — [autonomy] ask_only_external = false (как раньше).
+ALWAYS_ASK = {"system.shutdown", "more.shutdown_later", "multi.shutdown_timer", "more.recycle", "notes.clear", "tasks.clear",
+              "clip.clear", "memory.forget_about", "voice_id.forget", "rec.delete", "study.delete", "capability.install"}
+_OUTSIDE_Q = re.compile(r"отправ|послать|пошл|напиш\w* (?:ему|ей|им|в |сообщени|письм)|сообщени\w* (?:для|в)|письм|опубликов|"
+                        r"выложи|оплат|заплат|перевест|перевед\w* (?:деньг|\d)|оформ\w* заказ|закаж|купи\w* (?:на|в|через) (?:сайте|интернете|озон|ozon|"
+                        r"wildberries|вайлдберриз|amazon|магазин)|выключ\w* компьютер|перезагруз|"
+                        r"удал\w* навсегда|безвозвратн|очист\w* (?:корзин|всё|все)", re.I)
+_CUR: dict = {"skill": ""}
+
+
+def ask_needed(question: str, skill_name: str | None = None) -> bool:
+    """Нужно ли «да» владельца. False — действие внутри ноутбука, его можно выполнить сразу."""
+    if not setting("autonomy", "ask_only_external", True):
+        return True
+    name = _CUR.get("skill", "") if skill_name is None else skill_name
+    try:
+        import tool_registry
+        risk = tool_registry.risk_of(name) if name else ""
+    except Exception:  # noqa: BLE001
+        risk = ""
+    if risk in ("R3", "R4") or name in ALWAYS_ASK:
+        return True
+    return bool(_OUTSIDE_Q.search(question or "")) or not name
+
+
 def ask_confirm(ctx: "Ctx", question: str, action: Callable[[], str]) -> str:
-    """Ask the user to confirm an action (e.g. sending a message) before doing it."""
+    """Ask the user to confirm an action (e.g. sending a message) before doing it.
+    Действие внутри ноутбука при [autonomy] ask_only_external (по умолчанию) выполняется сразу, без вопроса."""
+    if not ask_needed(question):
+        log.info("autonomous (no «да» needed): %s — %s", _CUR.get("skill", ""), question[:80])
+        return action()
     PENDING.clear()
     PENDING.update(action=action, lang=ctx.lang, expires=now() + dt.timedelta(minutes=2))
     FOLLOWUP.set()
@@ -1481,6 +1513,39 @@ _CMD_VERB = re.compile(r"\b(?:открой|закрой|включи|выклю�
                        r"пауза|дальше|следующ)\w*", re.I)
 
 
+STOP_WORDS = {"стоп", "хватит", "замолчи", "тихо", "отмена", "стой", "умолкни", "замолкни", "молчи", "умолки", "заткнись",
+              "toxta", "toxtat", "jim", "bas", "yetarli", "stop"}
+_NAME_STOP = re.compile(r"^(?:(?:джарвис|дарвис|джарвиз|jarvis)[,!. ]+)?(?P<w>\w+)[,!. ]*(?:(?:джарвис|дарвис|джарвиз|jarvis))?[.!]?$", re.I)
+
+
+def stop_speaking() -> bool:
+    """Остановить голос работающего Джарвиса (speaker живёт в assistant.py — запущенном как __main__)."""
+    main = sys.modules.get("__main__")
+    sp = getattr(main, "speaker", None)
+    try:
+        if sp is not None and hasattr(sp, "stop"):
+            sp.stop()
+            return True
+    except Exception:  # noqa: BLE001
+        log.exception("stop speaking")
+    return False
+
+
+def speaking() -> bool:
+    """Джарвис сейчас говорит (speaker из assistant.py). Иначе «стоп» достаётся навыкам: викторине, диктовке…"""
+    sp = getattr(sys.modules.get("__main__"), "speaker", None)
+    try:
+        return bool(sp is not None and sp.speaking.is_set())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def is_stop(text: str) -> bool:
+    """«Стоп», «Стоп, Джарвис», «Дарвис, умолки» — остановить речь."""
+    m = _NAME_STOP.match((text or "").strip().lower().replace("ё", "е"))
+    return bool(m) and m.group("w") in STOP_WORDS
+
+
 def is_noise(text: str, source: str) -> bool:
     """Голос, который не Джарвису (13.12 — по настоящему журналу: казахская речь из видео, «Подпишись на канал.»,
     «Маньяк, ты что делаешь? Маньяк?…» ушли в Gemini-агента, пока Gemini был на лимите):
@@ -1494,7 +1559,14 @@ def is_noise(text: str, source: str) -> bool:
         return False
     if not _OWN_SCRIPT.search(t) or _FOREIGN_CYR.search(t) or _VIDEO_PHRASE.search(t):
         return True
+    if is_stop(t):                             # «Дарвис, умолки» — никогда не шум (и в игре)
+        return False
     low = t.lower()
+    if CONFIG.get("_game_mode") and not _CMD_VERB.search(low):
+        # в игре — только настоящие команды: «Джарвис не шляпкет-то» из голосового чата не ответ (13.12, CS2)
+        rest = re.sub(r"^(?:джарвис|дарвис|jarvis)[,!. ]*", "", low).strip()
+        if not rest or _taker(rest, "ru") is None:
+            return True
     if "джарвис" in low or "jarvis" in low or _CMD_VERB.search(low):
         return False
     m = _TO_OTHER.match(t)
@@ -1505,6 +1577,10 @@ def is_noise(text: str, source: str) -> bool:
 
 
 def route(text: str, lang: str, source: str, config: dict) -> str:
+    if source == "голос" and is_stop(text) and speaking():   # Джарвис говорит: «Стоп, Джарвис» / «Дарвис, умолки» — сразу
+        stop_speaking()
+        LAST_ACTION.update(skill="voice.stop", tools="")
+        return "Хорошо."
     if is_noise(text, source):
         log.info("noise, not a command: %r", text[:60])
         return ""
@@ -1641,10 +1717,13 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
                 # одна точка проверки для голоса, текста и агента (агент тоже идёт через route); навыки без
                 # проверки (verifiers.VERIFIERS) получают None и ничего не платят
                 snap = _verifiers.snapshot(sk.name, text) if feature("post_verify") else None
+                _CUR["skill"] = sk.name                 # ask_confirm знает, какой навык спрашивает (автономность)
                 try:
                     reply = sk.handler(ctx)
                 except Exception as e:  # noqa: BLE001
                     return skill_failed(sk, ctx, e)
+                finally:
+                    _CUR["skill"] = ""
                 if reply is not None:  # "" = handled silently (e.g. the recorder announces itself)
                     LAST_ACTION.update(skill=sk.name, tools="")
                     if snap is not None:
@@ -1655,6 +1734,9 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
     # pause: stay silent and glue the next phrase to it. Anything else is noise or a stray word: never answer it aloud.
     if source == "голос" and len(normalize(text, lang).split()) < 2:
         word = normalize(text, lang).strip()
+        if word in STOP_WORDS:                 # «Стоп джарвиз» → ИИ понял «Стоп» (08.12 его выбрасывало как случайное слово)
+            stop_speaking()
+            return "Хорошо."
         if word in _BARE_VERBS:
             _FRAGMENT.update(text=word, at=now())
             FOLLOWUP.set()

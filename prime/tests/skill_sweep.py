@@ -233,6 +233,9 @@ import test_stage36_wayvel_plus as s36  # noqa: E402
 
 TMP = s36.setup()
 core.CONFIG["engine"] = {"enabled": False}
+# Прежние наборы проверяют вопрос «да» перед каждым действием — режим [autonomy] ask_only_external = false.
+# Новое правило по умолчанию (спрашивать только перед отправкой) проверяет тест 109 явно.
+core.CONFIG.setdefault("autonomy", {})["ask_only_external"] = False
 SAID: list[str] = []
 core.speak = lambda text, lang="ru", urgent=False: SAID.append(str(text))
 core.emit = lambda event: None

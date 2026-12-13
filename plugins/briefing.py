@@ -37,12 +37,15 @@ def collect(lang: str) -> dict:
         "telegram": lambda: _mod("telegram").summary(lang, detailed=True),
         "whatsapp": lambda: _mod("whatsapp").summary(lang, detailed=True),
         "youtube": lambda: _mod("youtube").report(lang, detailed=True),
+        "classroom": lambda: _classroom(),
+        "captured": lambda: _captured(),
+        "goals": lambda: _goals(),
     }
     out = {}
     with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
-        futures = {k: ex.submit(fn) for k, fn in jobs.items() if _mod({"tasks": "tasks", "calendar": "calendar_ics",
-                   "weather": "weather", "email": "email_imap", "telegram": "telegram", "whatsapp": "whatsapp",
-                   "youtube": "youtube"}[k])}
+        futures = {k: ex.submit(fn) for k, fn in jobs.items() if k in ("classroom", "captured", "goals") or _mod({"tasks": "tasks",
+                   "calendar": "calendar_ics", "weather": "weather", "email": "email_imap", "telegram": "telegram",
+                   "whatsapp": "whatsapp", "youtube": "youtube"}[k])}
         for k, f in futures.items():
             try:
                 out[k] = f.result(timeout=25) or ""
@@ -50,6 +53,40 @@ def collect(lang: str) -> dict:
                 core.log.warning("briefing source %s failed: %s", k, e)
                 out[k] = ""
     return out
+
+
+def _classroom() -> str:
+    cr = _mod("classroom")
+    if not cr:
+        return ""
+    days = cr.due_days(7)
+    items = [(d, it) for d, lst in sorted(days.items()) for it in lst][:5]
+    if not items:
+        return ""
+    return "Учёба на неделю: " + "; ".join(f"{it['title']} ({it.get('course', '')}) — {d[8:10]}.{d[5:7]}" for d, it in items) + "."
+
+
+def _captured() -> str:
+    """Дела, которые Джарвис записал из переписки за последние сутки (capture.py)."""
+    try:
+        import capture
+    except ImportError:
+        return ""
+    since = (core.now() - dt.timedelta(hours=24)).isoformat(timespec="minutes")
+    got = [r for r in capture.load().get("log", []) if r.get("at", "") >= since and r["status"] in ("added", "suggested")]
+    if not got:
+        return ""
+    return "Из переписки записал: " + "; ".join(r["task"][:70] for r in got[:5]) + "."
+
+
+def _goals() -> str:
+    try:
+        import autonomy as au
+    except ImportError:
+        return ""
+    names = {"waiting_user": "ждёт ваш шаг", "waiting_approval": "ждёт «да»", "review": "нужен пересмотр"}
+    hold = [f"«{w['title']}» — {names[w['status']]}" for w in au.load() if w.get("status") in names][:3]
+    return ("Цели: " + "; ".join(hold) + ".") if hold else ""
 
 
 def rule_advice(lang: str) -> str:
@@ -84,7 +121,7 @@ def build(lang: str, greet: bool = True) -> str:
             parts.append(f"{_part_of_day('ru')}, {honor}. Сейчас {n:%H:%M}. Вот ваша сводка.")
         else:
             parts.append(f"{_part_of_day('uz')}, {honor}. Hozir soat {n:%H:%M}. Mana sizning hisobotingiz.")
-    for key in ("weather", "calendar", "tasks", "email", "telegram", "whatsapp", "youtube"):
+    for key in ("weather", "calendar", "tasks", "classroom", "captured", "goals", "email", "telegram", "whatsapp", "youtube"):
         if data.get(key):
             parts.append(data[key])
     report = " ".join(parts)

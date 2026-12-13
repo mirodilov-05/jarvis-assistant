@@ -240,7 +240,7 @@ def tick(wf: dict, approved: bool = False, budget: int = MAX_STEPS) -> str:
             step.update(status="failed", result="запрещённое действие — не выполняю")
             wf["status"] = "review"
             break
-        if risk in ("R2", "R3") and not approved:
+        if risk in ("R2", "R3") and not approved and (risk == "R3" or core.ask_needed(step["text"] if isinstance(step, dict) else str(step), skill_name)):
             wf["status"] = "waiting_approval"
             step["status"] = "waiting"
             break
@@ -483,7 +483,8 @@ def feasibility(steps: list[str]) -> list[tuple[str, str, object]]:
             tool_step = goal_tools.as_step(s)
             out.append((s, WHO_TOOL[tool_step["tool"]], tool_step) if tool_step else (s, "вы", {"text": s, "manual": True}))
             continue
-        out.append((s, "я, после «да»" if risk in ("R2", "R3") else "я", s))
+        needs_yes = risk == "R3" or (risk == "R2" and core.ask_needed(s, name))
+        out.append((s, "я, после «да»" if needs_yes else "я", s))
     return out
 
 

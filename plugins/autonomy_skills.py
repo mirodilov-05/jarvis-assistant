@@ -6,6 +6,7 @@
 «Останови процесс переезд», «Статус процессов».
 """
 import autonomy as au
+import goal_tools  # noqa: F401 — регистрирует исполнители шагов «сайт» и «код»
 import core
 from core import Ctx, skill
 
@@ -65,13 +66,13 @@ def goal(ctx: Ctx) -> str:
     plan_ = au.feasibility(steps)
     if not plan_:
         return "Все шаги плана оказались запрещёнными действиями — выполнять не буду."
-    mine = sum(1 for _, who in plan_ if who.startswith("я"))
-    listed = "; ".join(f"{i}. {s} ({who})" for i, (s, who) in enumerate(plan_, 1))
+    mine = sum(1 for _, who, _ in plan_ if who.startswith("я"))
+    listed = "; ".join(f"{i}. {s} ({who})" for i, (s, who, _) in enumerate(plan_, 1))
     if not mine:
         return f"План: {listed}. Сам я здесь ничего сделать не могу — все шаги ваши. Сохранить как список дел — «новый процесс …»."
 
     def go() -> str:
-        wf, text = au.start_goal(g, [s if who != "вы" else {"text": s, "manual": True} for s, who in plan_])
+        wf, text = au.start_goal(g, [step for _, _, step in plan_])
         return _after(ctx, wf, text)
     return core.ask_confirm(ctx, f"План ({mine} из {len(plan_)} шагов сделаю сам): {listed}. Начинать? Да или нет.", go)
 

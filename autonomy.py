@@ -352,7 +352,9 @@ def plan(goal: str) -> list[str]:
     r = orchestrator.ask("architect", f"Цель владельца: {goal}\nСоставь 3–7 шагов. Каждый шаг — короткая команда голосовому "
                          "помощнику Джарвису на русском (открыть, найти, напомнить, записать дело, создать заметку, проект, "
                          "задачу проекта). Шаг, который может сделать только сам человек, начинай словами «Сам:». Только шаги, "
-                         "нужные для этой цели: примеры ниже — образец формулировок, не список дел; лишнего не добавляй."
+                         "нужные для этой цели: примеры ниже — образец формулировок, не список дел; лишнего не добавляй. "
+                         "Джарвис ещё умеет: «Зайди на сайт <адрес> и узнай …» (читает страницу) и «Напиши навык, который …» "
+                         "(черновик проверяется в песочнице)."
                          f"{hint}\nОтвет — только нумерованный список, шаг — одна строка до 15 слов.", b, f"p{uuid.uuid4().hex[:6]}", max_tokens=2000)
     if not r:
         return []
@@ -455,19 +457,34 @@ def full_report(wf: dict) -> str:
 
 # ---------- «У меня задача — сам разберись»: цель → план → проверка плана → выполнение → отчёт ----------
 
-def feasibility(steps: list[str]) -> list[tuple[str, str]]:
-    """[(шаг, кто делает)]: 'я' — берёт навык, безвредно; 'я, после «да»' — рискованный; 'вы' — ни один навык не берёт."""
+WHO_TOOL = {"web": "я, на сайте", "code": "я, черновик навыка"}
+
+
+def feasibility(steps: list[str]) -> list[tuple[str, str, object]]:
+    """[(шаг, кто делает, шаг для процесса)]: 'я' — берёт навык, безвредно; 'я, после «да»' — рискованный;
+    'я, на сайте' / 'я, черновик навыка' — нет навыка, но берут исполнители goal_tools; 'вы' — никто не берёт."""
+    import goal_tools
     out = []
     for s in steps:
         if re.match(r"^\s*сам\s*:", s, re.I):
-            out.append((re.sub(r"^\s*сам\s*:\s*", "", s, flags=re.I), "вы"))
+            t = re.sub(r"^\s*сам\s*:\s*", "", s, flags=re.I)
+            out.append((t, "вы", {"text": t, "manual": True}))
+            continue
+        explicit = goal_tools.as_step(s)
+        if explicit and (explicit["tool"] == "code" or goal_tools._url(s)):
+            out.append((s, WHO_TOOL[explicit["tool"]], explicit))   # назван сайт / «напиши навык» — свой исполнитель
             continue
         risk, name = classify(s)
         if name.startswith(META):              # «спланируй процесс…» внутри плана — рекурсия, шаг выбрасывается
             continue
-        out.append((s, "вы" if risk == "manual" else "нельзя" if risk == "R4" else
-                    "я, после «да»" if risk in ("R2", "R3") else "я"))
-    return [x for x in out if x[1] != "нельзя"]
+        if risk == "R4":
+            continue
+        if risk == "manual":
+            tool_step = goal_tools.as_step(s)
+            out.append((s, WHO_TOOL[tool_step["tool"]], tool_step) if tool_step else (s, "вы", {"text": s, "manual": True}))
+            continue
+        out.append((s, "я, после «да»" if risk in ("R2", "R3") else "я", s))
+    return out
 
 
 def goal_title(goal: str) -> str:

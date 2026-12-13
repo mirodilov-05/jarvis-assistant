@@ -271,8 +271,20 @@ AI_SYSTEM = """Ты пишешь маленький плагин-адаптер 
 def _think(messages: list[dict]) -> str:
     """ИИ-черновик (в тестах подменяется). Сеть — только здесь, сам код ИИ не исполняется."""
     import cloud
-    content, _ = cloud.chat(messages, max_tokens=1200, temperature=0.1, timeout=25, prefer="gemini")
-    return content or ""
+    try:
+        content, _ = cloud.chat(messages, max_tokens=1200, temperature=0.1, timeout=25, prefer="gemini")
+        if content:
+            return content
+    except Exception:  # noqa: BLE001 — лимит Gemini (429) / нет ключа: дальше роль engineer оркестратора (Groq, DeepSeek…)
+        log.info("capability draft: Gemini unavailable, trying the orchestrator")
+    import orchestrator
+    system = next((m["content"] for m in messages if m["role"] == "system"), "")
+    user = "\n\n".join(m["content"] for m in messages if m["role"] != "system")
+    r = orchestrator.ask("engineer", user, orchestrator.Budget(seconds=90, tokens=16000, dollars=0.05, rounds=0),
+                         "cap-draft", max_tokens=3000, system_extra="\n\n" + system)
+    if not r:
+        raise RuntimeError("ни одна ИИ-модель не ответила")
+    return r.text or ""
 
 
 def _code_from(reply: str) -> str:

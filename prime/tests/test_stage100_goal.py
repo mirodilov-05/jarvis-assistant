@@ -59,7 +59,7 @@ def main():
     known = au._known_commands("подготовиться к экзамену, напомнить и записать дело")
     check("план строится из реальных команд Джарвиса (примеры навыков)", len(known) >= 3 and all(isinstance(k, str) for k in known), known)
     check("кто делает шаг: навык — «я», отправка — «после да», «Сам:» и непонятное — «вы»",
-          [w for _, w in au.feasibility(PLAN + ["Абракадабра фывапролд"])] == ["я", "я", "я, после «да»", "вы", "я", "вы"],
+          [w for _, w, _ in au.feasibility(PLAN + ["Абракадабра фывапролд"])] == ["я", "я", "я, после «да»", "вы", "я", "вы"],
           au.feasibility(PLAN + ["Абракадабра фывапролд"]))
 
     with mock.patch.object(core, "route", fake_route), mock.patch.object(au, "plan", fake_plan):

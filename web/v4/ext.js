@@ -28,7 +28,7 @@
     emerald: { t: "Изумруд", accent: "#34d399", accent2: "#22d3ee", sphere: "#10b981" },
     arctic: { t: "Арктика", accent: "#93c5fd", accent2: "#e0f2fe", sphere: "#bae6fd" },
   };
-  const BACKS = { solid: "Однотонный", gradient: "Градиент", neural: "Нейросеть", space: "Космос", minimal: "Минимальный" };
+  const BACKS = { solid: "Однотонный", gradient: "Градиент", neural: "Нейросеть", space: "Космос", minimal: "Минимальный", custom: "Своя картинка" };
   const WIDGETS = {
     "s-att": { t: "Требует внимания", ic: "circle-alert" }, "s-tasks": { t: "Ваши задачи", ic: "list-checks" },
     "s-goals": { t: "Цели и проекты", ic: "target" }, "s-today": { t: "Сегодня", ic: "calendar" },
@@ -44,7 +44,22 @@
   };
   const DEF = { design: "neural", palette: "neural-blue", back: "neural", alpha: 78, blur: 14, radius: 12, font: 100,
     density: "normal", anim: "normal", mode: "advanced", preset: "standard", order: PRESETS.standard.order.slice(), hidden: [],
-    wide: [], wopt: {}, sphere: { preset: "balanced", labels: true, speed: 1, glow: 1 } };
+    wide: [], wopt: {}, wspan: {}, wh: {}, sphere: { glow: 1, speed: 1 },
+    graph: { preset: "balanced", labels: "auto", edges: "all", size: 1, glow: 1, speed: 1 } };
+  const GRAPH_PRESETS = {
+    minimal: { t: "Минимум", labels: "never", edges: "active", size: 0.8, glow: 0.6, speed: 0.6 },
+    balanced: { t: "Сбалансированно", labels: "auto", edges: "all", size: 1, glow: 1, speed: 1 },
+    detailed: { t: "Подробно", labels: "always", edges: "all", size: 1.15, glow: 1.2, speed: 1 },
+    developer: { t: "Разработчик", labels: "always", edges: "all", size: 1, glow: 0.8, speed: 0.5 },
+  };
+  // настройки виджетов: ключ «виджет.опция» → [подпись, [[значение, подпись]…]]
+  const WOPTS = {
+    "w-act": { n: ["Сколько команд", [[3, "3"], [6, "6"], [10, "10"], [20, "20"]]], f: ["Какие", [["all", "все"], ["failed", "только неудачные"], ["voice", "только голос"]]] },
+    "w-proc": { n: ["Сколько процессов", [[3, "3"], [5, "5"], [8, "8"]]], done: ["Завершённые", [["show", "показывать"], ["hide", "скрывать"]]] },
+    "w-sys": { refresh: ["Обновлять", [[0, "вручную"], [10, "каждые 10 с"], [30, "каждые 30 с"]]], show: ["Показывать", [["all", "всё"], ["cpu-ram", "процессор и память"]]] },
+    "s-tasks": { },
+  };
+  const wo = (w, k) => { const v = P.wopt?.[`${w}.${k}`]; return v === undefined ? WOPTS[w]?.[k]?.[1][0][0] : v; };
   let P = Object.assign({}, DEF, (() => { try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch { return {}; } })());
 
   function apply(p = P) {
@@ -60,6 +75,7 @@
     r.style.setProperty("--radius-sm", `${Math.max(0, Math.min(18, p.radius - 3))}px`);
     r.style.fontSize = `${Math.max(85, Math.min(125, p.font))}%`;
     if (p.mode === "simple") r.dataset.simple = "1"; else delete r.dataset.simple;
+    r.style.setProperty("--bg-img", p.back === "custom" ? `url("/api/j5/background?v=${p.bgv || 0}")` : "none");
   }
   function hexA(h, a) { const n = parseInt(String(h).replace("#", ""), 16); return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`; }
   apply();
@@ -91,20 +107,23 @@
   /* ---------- виджеты главной ---------- */
   const extra = {
     async "w-proc"() {
-      const d = await api("/api/j5/processes");
+      const d = await api(`/api/j5/processes?n=${wo("w-proc", "n")}&done=${wo("w-proc", "done")}`);
       const rows = d.items.map((w) => `<li class="proc"><div class="row-t">${esc(w.title)}<span class="pill ${w.state === "FAILED" ? "bad" : w.state === "COMPLETED" ? "ok" : ""}">${esc(w.state_t)}</span></div>
         <div class="bar"><i style="width:${w.pct}%"></i></div><div class="row-s">${w.done} из ${w.total} шагов${w.next ? ` · дальше: ${esc(w.next)}` : ""}</div></li>`).join("");
       return rows ? `<ul class="rows">${rows}</ul>` : empty("Процессов нет. Скажите «У меня задача: …» — Джарвис составит план.");
     },
     async "w-act"() {
-      const d = await api("/api/j5/traces?limit=6");
+      const f = wo("w-act", "f"), n = Number(wo("w-act", "n"));
+      const d = await api(`/api/j5/traces?limit=${f === "all" ? n : 60}`);
+      d.items = d.items.filter((t) => f === "all" || (f === "failed" ? t.status === "failed" : t.source === "голос")).slice(0, n);
       return d.items.length ? `<ul class="rows">${d.items.map((t) => `<li><a class="trace-link" href="#neural?trace=${esc(t.id)}"><span class="dot ${STAT[t.status === "failed" ? "error" : "ok"]}"></span>
         <span class="row-t">${esc(t.text)}</span><span class="row-s">${esc(t.skill || t.by || "")} · ${ago(t.ts)}${t.secs != null ? ` · ${t.secs} с` : ""}</span></a></li>`).join("")}</ul>` : empty("Журнал команд пока пуст — он начнётся со следующей команды.");
     },
     async "w-sys"() {
       const d = await api("/api/j5/system");
       const m = (k, label, v) => `<div class="kpi"><b>${v == null ? "—" : v + "%"}</b><span>${label}</span><div class="bar"><i style="width:${v || 0}%"></i></div></div>`;
-      return `<div class="kpis">${m("cpu", "процессор", d.cpu)}${m("ram", "память", d.ram)}${m("disk", "диск C:", d.disk)}${d.battery != null ? m("bat", d.charging ? "батарея, заряжается" : "батарея", d.battery) : ""}</div>${d.note ? `<div class="sec-b note">${esc(d.note)}</div>` : ""}`;
+      const all = wo("w-sys", "show") === "all";
+      return `<div class="kpis">${m("cpu", "процессор", d.cpu)}${m("ram", "память", d.ram)}${all ? m("disk", "диск C:", d.disk) : ""}${all && d.battery != null ? m("bat", d.charging ? "батарея, заряжается" : "батарея", d.battery) : ""}</div>${d.note ? `<div class="sec-b note">${esc(d.note)}</div>` : ""}<div class="sec-b note">Обновлено ${new Date().toLocaleTimeString().slice(0, 5)}</div>`;
     },
     async "w-models"() {
       const g = await graph();
@@ -126,10 +145,49 @@
         try { html = sec(WIDGETS[id].t, WIDGETS[id].ic, await extra[id](), { id }); }
         catch (e) { html = sec(WIDGETS[id].t, WIDGETS[id].ic, `<div class="err">${I("circle-alert")}<span>Не загрузилось: ${esc(e.message)}</span></div>`, { id }); }
       }
-      return html ? `<div class="wgt ${P.wide.includes(id) ? "wide" : ""}" data-w="${id}">${html}</div>` : "";
+      const span = P.wide.includes(id) ? "wide" : "", n = Number(P.wspan?.[id] || 0), h = Number(P.wh?.[id] || 0);
+      const style = `${n && !span ? `grid-column: span ${n};` : ""}${h ? `height:${h}px;` : ""}`;
+      return html ? `<div class="wgt ${span}" data-w="${id}" style="${style}">${html}<span class="wgt-rs" data-rs="${id}" title="Тяните — ширина и высота. Двойной клик — как было" aria-hidden="true"></span></div>` : "";
     }));
     const bar = `<div class="home-bar"><button class="btn sm ghost" data-ext="edit">${I("layout-dashboard", 14)}Настроить главную</button></div>`;
     return `${bar}<div class="wgrid" id="wgrid">${parts.join("") || empty("Все виджеты скрыты. «Настроить главную» → вернуть.")}</div>`;
+  }
+
+  /* ---------- размер виджета мышью ---------- */
+  function bindResize(root) {
+    const grid = $("#wgrid", root); if (!grid) return;
+    $$("[data-rs]", grid).forEach((h) => {
+      const id = h.dataset.rs, w = h.parentElement;
+      h.addEventListener("dblclick", () => { delete P.wspan[id]; delete P.wh[id]; P.wide = P.wide.filter((x) => x !== id); save(); w.style.gridColumn = ""; w.style.height = ""; w.classList.remove("wide"); });
+      h.addEventListener("pointerdown", (e) => {
+        e.preventDefault(); h.setPointerCapture(e.pointerId);
+        const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").length, gap = parseFloat(getComputedStyle(grid).columnGap) || 16;
+        const colW = (grid.clientWidth - gap * (cols - 1)) / cols, b = w.getBoundingClientRect();
+        w.classList.add("resizing");
+        const move = (ev) => {
+          const span = Math.max(1, Math.min(cols, Math.round((ev.clientX - b.left + gap) / (colW + gap))));
+          const height = Math.max(120, Math.round((ev.clientY - b.top) / 20) * 20);
+          w.classList.remove("wide"); w.style.gridColumn = `span ${span}`; w.style.height = `${height}px`;
+          w.dataset.span = span; w.dataset.h = height;
+        };
+        const up = () => {
+          h.removeEventListener("pointermove", move); h.removeEventListener("pointerup", up); w.classList.remove("resizing");
+          if (w.dataset.span) { P.wspan[id] = Number(w.dataset.span); P.wh[id] = Number(w.dataset.h); P.wide = P.wide.filter((x) => x !== id); P.preset = "custom"; save(); }
+        };
+        h.addEventListener("pointermove", move); h.addEventListener("pointerup", up);
+      });
+    });
+  }
+  let sysT = 0;
+  function sysTimer(root) {
+    clearInterval(sysT);
+    const every = Number(wo("w-sys", "refresh"));
+    if (!every || !$("#w-sys", root)) return;
+    sysT = setInterval(async () => {
+      const el = document.getElementById("w-sys");
+      if (!el || document.hidden) { if (!el) clearInterval(sysT); return; }
+      try { const html = await extra["w-sys"](); const h = el.querySelector(".sec-h"); el.innerHTML = ""; el.append(h); el.insertAdjacentHTML("beforeend", html); } catch { /* сеть: следующий раз */ }
+    }, every * 1000);
   }
 
   /* ---------- режим правки главной ---------- */
@@ -138,10 +196,11 @@
     const order = [...P.order.filter((id) => WIDGETS[id]), ...all.filter((id) => !P.order.includes(id))];
     const row = (id) => `<li class="ed-row" draggable="true" data-w="${id}"><span class="grip">${I("grip-vertical", 14)}</span>${I(WIDGETS[id].ic, 15)}<span class="ed-t">${esc(WIDGETS[id].t)}</span>
       <label class="tgl" title="Во всю ширину"><input type="checkbox" data-wide="${id}" ${P.wide.includes(id) ? "checked" : ""}/>широко</label>
-      <label class="tgl"><input type="checkbox" data-show="${id}" ${P.order.includes(id) && !P.hidden.includes(id) ? "checked" : ""}/>показать</label></li>`;
+      <label class="tgl"><input type="checkbox" data-show="${id}" ${P.order.includes(id) && !P.hidden.includes(id) ? "checked" : ""}/>показать</label>
+      ${Object.entries(WOPTS[id] || {}).map(([k, [label, vals]]) => `<label class="tgl" title="${esc(label)}"><select data-wopt="${id}.${k}" aria-label="${esc(label)}">${vals.map(([v, t]) => `<option value="${v}" ${String(wo(id, k)) === String(v) ? "selected" : ""}>${esc(label)}: ${esc(t)}</option>`).join("")}</select></label>`).join("")}</li>`;
     return `<div class="ed"><div class="ed-h"><h3>Настройка главной</h3><button class="icon-btn" data-ext="close" aria-label="Закрыть">${I("x", 16)}</button></div>
       <div class="seg">${Object.entries(PRESETS).map(([k, v]) => `<button class="btn sm ${P.preset === k ? "primary" : "ghost"}" data-preset="${k}">${v.t}</button>`).join("")}<button class="btn sm ${P.preset === "custom" ? "primary" : "ghost"}" disabled>Свой</button></div>
-      <p class="note">Перетаскивайте строки, чтобы поменять порядок. Галочка «показать» — виджет на главной.</p>
+      <p class="note">Перетаскивайте строки, чтобы поменять порядок. Галочка «показать» — виджет на главной. Размер — тяните за правый нижний угол виджета на главной (двойной клик по углу — как было).</p>
       <ul class="ed-list" id="edList">${order.map(row).join("")}</ul>
       <div class="acts"><button class="btn ghost" data-ext="reset">Как было по умолчанию</button><button class="btn primary" data-ext="close">Готово</button></div></div>`;
   }
@@ -160,6 +219,9 @@
       P.hidden = []; P.preset = "custom"; save(); refreshHome();
     };
     $$("[data-show]", list).forEach((c) => c.addEventListener("change", sync));
+    $$("[data-wopt]", list).forEach((c) => c.addEventListener("change", () => {
+      const v = c.value; P.wopt[c.dataset.wopt] = /^\d+$/.test(v) ? Number(v) : v; save(); refreshHome();
+    }));
     $$("[data-wide]", list).forEach((c) => c.addEventListener("change", () => {
       const id = c.dataset.wide; P.wide = P.wide.filter((x) => x !== id); if (c.checked) P.wide.push(id); save(); refreshHome();
     }));
@@ -173,12 +235,14 @@
       e.preventDefault(); const k = b.dataset.preset; P.preset = k; P.order = PRESETS[k].order.slice(); P.hidden = []; save(); refreshHome(); $("#dialogForm").innerHTML = editPanel(); bindEdit();
     }));
     $$("[data-ext=reset]", $("#dialogForm")).forEach((b) => b.addEventListener("click", (e) => {
-      e.preventDefault(); P.preset = "standard"; P.order = PRESETS.standard.order.slice(); P.hidden = []; P.wide = []; save(); refreshHome(); $("#dialogForm").innerHTML = editPanel(); bindEdit();
+      e.preventDefault(); P.preset = "standard"; P.order = PRESETS.standard.order.slice(); P.hidden = []; P.wide = []; P.wspan = {}; P.wh = {}; P.wopt = {}; save(); refreshHome(); $("#dialogForm").innerHTML = editPanel(); bindEdit();
     }));
     $$("[data-ext=close]", $("#dialogForm")).forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); $("#dialog").close(); }));
   }
 
   /* ---------- внешний вид (в Настройках) ---------- */
+  const rangeS = (k, label, min, max) => `<label class="fld">${label}<span class="rv" data-rvs="${k}">${Math.round((P.sphere[k] ?? 1) * 100)}%</span><input type="range" min="${min}" max="${max}" value="${Math.round((P.sphere[k] ?? 1) * 100)}" data-sph="${k}"/></label>`;
+  const rangeG = (k, label, min, max) => `<label class="fld">${label}<span class="rv" data-rvg="${k}">${Math.round((P.graph[k] ?? 1) * 100)}%</span><input type="range" min="${min}" max="${max}" value="${Math.round((P.graph[k] ?? 1) * 100)}" data-gr="${k}"/></label>`;
   function appearanceHTML() {
     const opt = (o, v) => Object.entries(o).map(([k, x]) => `<option value="${k}" ${v === k ? "selected" : ""}>${esc(x.t || x)}</option>`).join("");
     const range = (k, label, min, max, unit = "") => `<label class="fld">${label}<span class="rv" data-rv="${k}">${P[k]}${unit}</span><input type="range" min="${min}" max="${max}" value="${P[k]}" data-ap="${k}" data-unit="${unit}"/></label>`;
@@ -193,7 +257,31 @@
       <div class="cols-3"><label class="fld">Основной цвет<input type="color" data-cc="accent" value="${cust.accent || "#6e8bff"}"/></label><label class="fld">Второй цвет<input type="color" data-cc="accent2" value="${cust.accent2 || "#a06bff"}"/></label><label class="fld">Цвет сферы<input type="color" data-cc="sphere" value="${cust.sphere || "#5b7cff"}"/></label></div>
       <div class="cols-3"><label class="fld">Фон<select data-sel="back">${opt(BACKS, P.back)}</select></label><label class="fld">Плотность<select data-sel="density">${opt({ compact: "Плотно", normal: "Обычно", roomy: "Просторно" }, P.density)}</select></label><label class="fld">Анимации<select data-sel="anim">${opt({ off: "Выключены", low: "Слабые", normal: "Обычные", high: "Сильные" }, P.anim)}</select></label></div>
       <div class="cols-2">${range("alpha", "Непрозрачность панелей", 30, 100, "%")}${range("blur", "Размытие стекла", 0, 30, "px")}${range("radius", "Скругление углов", 0, 24, "px")}${range("font", "Размер текста", 85, 125, "%")}</div>
+      <div class="bg-up" ${P.back === "custom" ? "" : "hidden"}><label class="btn sm ghost">${I("download", 14)}Выбрать картинку фона<input type="file" accept="image/png,image/jpeg,image/webp" data-bg hidden/></label><span class="note" data-bg-note>Картинка хранится у вас на ноутбуке; окно сожмёт её до 1920 px.</span></div>
+      <div class="ap-h">Сфера на главной (3D)</div>
+      <div class="cols-2">${rangeS("glow", "Свечение", 30, 200)}${rangeS("speed", "Скорость вращения и анимаций", 0, 250)}</div>
+      <div class="ap-h">Граф «Нейросеть»</div>
+      <div class="seg">${Object.entries(GRAPH_PRESETS).map(([k, v]) => `<button type="button" class="btn sm ${P.graph.preset === k ? "primary" : "ghost"}" data-gp="${k}">${v.t}</button>`).join("")}</div>
+      <div class="cols-3"><label class="fld">Подписи узлов<select data-gs="labels">${opt({ auto: "по масштабу", always: "всегда", never: "никогда" }, P.graph.labels)}</select></label>
+        <label class="fld">Связи<select data-gs="edges">${opt({ all: "все", active: "только пути команды" }, P.graph.edges)}</select></label>
+        <label class="fld">Размер узлов<select data-gs="size">${opt({ 0.8: "мелкие", 1: "обычные", 1.15: "крупные", 1.35: "очень крупные" }, String(P.graph.size))}</select></label></div>
+      <div class="cols-2">${rangeG("glow", "Свечение активных узлов", 0, 200)}${rangeG("speed", "Скорость пульса", 0, 250)}</div>
+      <div class="cols-3"><label class="fld">Цвет: библиотеки<input type="color" data-gc="library" value="${P.graph.c_library || CAT.library.c}"/></label><label class="fld">Цвет: плагины<input type="color" data-gc="plugin" value="${P.graph.c_plugin || CAT.plugin.c}"/></label><label class="fld">Цвет: ИИ-модели<input type="color" data-gc="model" value="${P.graph.c_model || CAT.model.c}"/></label></div>
       <div class="acts"><button type="button" class="btn ghost" data-ext="ap-reset">Сбросить внешний вид</button></div></div>`;
+  }
+  function shrinkImage(file, max, q) {
+    return new Promise((res, rej) => {
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement("canvas"); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        const tryQ = (qq) => c.toBlob((b) => { if (!b) return rej(new Error("не удалось сжать")); if (b.size > 950000 && qq > 0.4) tryQ(qq - 0.15); else res(b); }, "image/jpeg", qq);
+        tryQ(q);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("это не картинка")); };
+      img.src = url;
+    });
   }
   function bindAppearance(root) {
     const re = () => { apply(); save(); };
@@ -204,7 +292,29 @@
       const pal = PALETTES[P.palette]; $$("[data-cc]", root).forEach((c) => { c.value = pal[c.dataset.cc] || c.value; });
     }));
     $$("[data-cc]", root).forEach((c) => c.addEventListener("input", () => { const pal = PALETTES[P.palette] || {}; P.custom = Object.assign({ accent: pal.accent, accent2: pal.accent2, sphere: pal.sphere }, P.custom || {}, { [c.dataset.cc]: c.value }); re(); }));
-    $$("[data-sel]", root).forEach((s) => s.addEventListener("change", () => { P[s.dataset.sel] = s.value; re(); }));
+    $$("[data-sel]", root).forEach((s) => s.addEventListener("change", () => { P[s.dataset.sel] = s.value; re(); if (s.dataset.sel === "back") $(".bg-up", root).hidden = s.value !== "custom"; }));
+    $$("[data-bg]", root).forEach((inp) => inp.addEventListener("change", async () => {
+      const note = $("[data-bg-note]", root), f = inp.files[0]; if (!f) return;
+      note.textContent = "Сжимаю и сохраняю…";
+      try {
+        const blob = await shrinkImage(f, 1920, 0.85);
+        const r = await fetch("/api/j5/background", { method: "POST", headers: { "Content-Type": blob.type, "X-Jarvis": "1" }, body: blob });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.message || `Ошибка ${r.status}`);
+        P.back = "custom"; P.bgv = Date.now() % 1e9; re(); note.textContent = `Готово: ${Math.round(blob.size / 1024)} КБ.`;
+      } catch (e) { note.textContent = `Не сохранилось: ${e.message}`; }
+    }));
+    $$("[data-sph]", root).forEach((r) => r.addEventListener("input", () => {
+      P.sphere[r.dataset.sph] = Number(r.value) / 100; $(`[data-rvs="${r.dataset.sph}"]`, root).textContent = r.value + "%"; save();
+      window.dispatchEvent(new CustomEvent("jv-sphere", { detail: P.sphere }));
+    }));
+    $$("[data-gr]", root).forEach((r) => r.addEventListener("input", () => { P.graph[r.dataset.gr] = Number(r.value) / 100; P.graph.preset = "custom"; $(`[data-rvg="${r.dataset.gr}"]`, root).textContent = r.value + "%"; save(); }));
+    $$("[data-gs]", root).forEach((s) => s.addEventListener("change", () => { const v = s.value; P.graph[s.dataset.gs] = /^[\d.]+$/.test(v) ? Number(v) : v; P.graph.preset = "custom"; save(); }));
+    $$("[data-gc]", root).forEach((c) => c.addEventListener("input", () => { P.graph[`c_${c.dataset.gc}`] = c.value; save(); }));
+    $$("[data-gp]", root).forEach((b) => b.addEventListener("click", () => {
+      const { t, ...g } = GRAPH_PRESETS[b.dataset.gp]; Object.assign(P.graph, g, { preset: b.dataset.gp }); save();
+      const host = root.closest("[data-ap-host]") || root; host.innerHTML = appearanceHTML(); bindAppearance(host);
+    }));
     $$("[data-ap]", root).forEach((r) => r.addEventListener("input", () => { P[r.dataset.ap] = Number(r.value); $(`[data-rv="${r.dataset.ap}"]`, root).textContent = r.value + r.dataset.unit; re(); }));
     $$("[data-ext=ap-reset]", root).forEach((b) => b.addEventListener("click", () => {
       Object.assign(P, { design: DEF.design, palette: DEF.palette, back: DEF.back, alpha: DEF.alpha, blur: DEF.blur, radius: DEF.radius, font: DEF.font, density: DEF.density, anim: DEF.anim });
@@ -222,7 +332,32 @@
     plugin: { t: "Плагины (навыки)", c: "#60a5fa" }, library: { t: "Библиотеки", c: "#34d399" }, skill: { t: "Навык", c: "#fbbf24" }, error: { t: "Ошибки", c: "#f87171" } };
   const NS = { trace: null, sel: null, filter: "all", q: "", live: false };
 
+  const TABS = [["graph", "Граф и команды", "network"], ["libs", "Библиотеки", "cpu"], ["plugins", "Плагины", "plug"]];
+  const tabsBar = (cur) => `<div class="ng-tabs">${TABS.map(([k, t, ic]) => `<a class="btn sm ${cur === k ? "primary" : "ghost"}" href="#neural?tab=${k}">${I(ic, 14)}${t}</a>`).join("")}</div>`;
+
+  async function libsView() {
+    const d = await api("/api/j5/packages");
+    const rows = d.items.map((x) => `<tr data-pk="${esc(x.name.toLowerCase())}"><td><b>${esc(x.name)}</b><div class="row-s">${esc(x.summary)}</div></td><td>${esc(x.version)}</td>
+      <td>${x.loaded ? `<span class="pill ok">загружен</span>` : `<span class="pill">установлен</span>`}</td>
+      <td class="row-s">${x.used_by.length ? esc(x.used_by.slice(0, 6).join(", ")) + (x.used_by.length > 6 ? ` +${x.used_by.length - 6}` : "") : "—"}</td>
+      <td class="nowrap"><button class="btn sm ghost" data-pkt="${esc(x.name)}">Проверить</button> <button class="btn sm ghost" data-pku="${esc(x.name)}">Обновить</button></td></tr>`).join("");
+    return `${tabsBar("libs")}<section class="sec"><div class="sec-h">${I("cpu")}<h2>Установленные пакеты Python</h2><span class="meta">${d.items.length} · сначала те, что используют навыки</span><div class="right"><input class="ng-q" id="pkQ" type="search" placeholder="Найти пакет…"/></div></div>
+      <div class="sec-b note">«Загружен» — модуль сейчас в памяти Джарвиса. «Используют» — плагины, в коде которых он импортируется. «Проверить» — импорт в отдельном процессе. «Обновить» — pip install --upgrade; спросит подтверждение и запишется в аудит, новая версия — после перезапуска.</div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Пакет</th><th>Версия</th><th>Состояние</th><th>Используют</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }
+  async function pluginsView() {
+    const d = await api("/api/j5/plugins");
+    const rows = d.items.map((x) => `<tr><td><b>${esc(x.name)}</b><div class="row-s">${esc(x.about)}</div></td><td>${x.skills}</td>
+      <td>${x.loaded ? `<span class="pill ok">работает</span>` : x.enabled ? `<span class="pill">после перезапуска</span>` : `<span class="pill bad">выключен</span>`}</td>
+      <td>${x.protected ? `<span class="row-s">нельзя выключить</span>` : `<button class="switch" role="switch" aria-checked="${x.enabled}" data-plg="${esc(x.name)}" aria-label="Плагин ${esc(x.name)}"></button>`}</td></tr>`).join("");
+    return `${tabsBar("plugins")}<section class="sec"><div class="sec-h">${I("plug")}<h2>Плагины навыков</h2><span class="meta">${d.items.length}</span></div>
+      <div class="sec-b note">Выключенный плагин не загрузится при следующем запуске Джарвиса — его команды перестанут работать. Окно, одобрения и аварийную остановку выключить нельзя.</div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Плагин</th><th>Навыков</th><th>Состояние</th><th>Включён</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }
+
   function neuralView(params) {
+    if (params.get("tab") === "libs") return libsView();
+    if (params.get("tab") === "plugins") return pluginsView();
     return (async () => {
       const g = await graph(true);
       const tr = await api(`/api/j5/traces?limit=40`);
@@ -230,12 +365,12 @@
       NS.trace = (want && tr.items.find((t) => t.id === want)) || tr.items[0] || null;
       const filters = [["all", "Все"], ["active", "Только активные"], ["library", "Библиотеки"], ["plugin", "Плагины"], ["model", "ИИ-модели"], ["system", "Системы"], ["error", "Ошибки"]];
       const dev = P.mode === "developer";
-      return `<div class="neural">
+      return `${tabsBar("graph")}<div class="neural">
         <div class="ng-tools"><div class="seg">${filters.map(([k, t]) => `<button class="btn sm ${NS.filter === k ? "primary" : "ghost"}" data-nf="${k}">${t}</button>`).join("")}</div>
           <input class="ng-q" id="ngQ" type="search" placeholder="Найти компонент…" value="${esc(NS.q)}"/>
           <span class="meta">${g.counts.plugins} плагинов · ${g.counts.skills} навыков · ${g.counts.libraries} библиотек загружено</span></div>
         <div class="ng-wrap"><canvas id="ngCanvas" aria-label="Граф компонентов Джарвиса"></canvas>
-          <div class="ng-legend">${Object.entries(CAT).map(([k, v]) => `<span><i style="background:${v.c}"></i>${v.t}</span>`).join("")}</div>
+          <div class="ng-legend">${Object.entries(CAT).map(([k, v]) => `<span><i style="background:${P.graph?.[`c_${k}`] || v.c}"></i>${v.t}</span>`).join("")}</div>
           <div class="ng-hint">Колесо — масштаб · перетаскивание — сдвиг · клик по узлу — подробности</div>
           <aside class="ng-panel" id="ngPanel" hidden></aside></div>
         <div class="cols-2 ng-low">${sec("Команды", "history", tr.items.length ? `<ul class="rows tr-list">${tr.items.map((t) => `<li><button class="tr-item ${NS.trace && t.id === NS.trace.id ? "on" : ""}" data-tr="${esc(t.id)}"><span class="dot ${t.status === "failed" ? "bad" : "ok"}"></span><span class="row-t">${esc(t.text)}</span><span class="row-s">${esc(t.skill || t.by || "")} · ${ago(t.ts)}</span></button></li>`).join("")}</ul>` : empty("Журнал пуст: отдайте команду — путь появится здесь и на графе."), { meta: "последние" })}
@@ -343,24 +478,28 @@
       const W = cv.width, H = cv.height, dpr = devicePixelRatio;
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
       ctx.setTransform(view.k * dpr, 0, 0, view.k * dpr, W / 2 + view.x * dpr, H / 2 + view.y * dpr);
-      const pulse = (Math.sin((now - t0) / 380) + 1) / 2, anim = document.documentElement.dataset.anim !== "off";
+      const GP = P.graph || {}, gs = GP.size || 1, gg = GP.glow ?? 1;
+      const pulse = (Math.sin((now - t0) / 380 * (GP.speed ?? 1)) + 1) / 2, anim = document.documentElement.dataset.anim !== "off" && (GP.speed ?? 1) > 0;
+      const colOf = (n) => n.err ? CAT.error.c : (GP[`c_${n.cat}`] || (CAT[n.cat] || CAT.plugin).c);
       for (const [a, b] of edges) {
         const A = byId[a], B = byId[b]; if (!visible(A) || !visible(B)) continue;
         const on = active.has(a) && active.has(b);
+        if (!on && GP.edges === "active") continue;
         ctx.strokeStyle = on ? `rgba(160,180,255,${0.55 + (anim ? 0.4 * pulse : 0)})` : "rgba(120,140,200,0.12)";
         ctx.lineWidth = on ? 2 / view.k : 1 / view.k;
         ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
       }
       for (const n of nodes) {
         if (!visible(n)) continue;
-        const on = active.has(n.id), base = n.id === "core" ? 14 : 4 + Math.min(7, Math.sqrt(n.skills || deg[n.id] || 1));
-        const col = n.err ? CAT.error.c : (CAT[n.cat] || CAT.plugin).c;
-        if (on) { ctx.fillStyle = hexA(col, 0.22 + (anim ? 0.2 * pulse : 0)); ctx.beginPath(); ctx.arc(n.x, n.y, base * 2.4, 0, 7); ctx.fill(); }
+        const on = active.has(n.id), base = (n.id === "core" ? 14 : 4 + Math.min(7, Math.sqrt(n.skills || deg[n.id] || 1))) * gs;
+        const col = colOf(n);
+        if (on && gg > 0) { ctx.fillStyle = hexA(col, Math.min(0.9, (0.22 + (anim ? 0.2 * pulse : 0)) * gg)); ctx.beginPath(); ctx.arc(n.x, n.y, base * (1.6 + 0.8 * gg), 0, 7); ctx.fill(); }
         ctx.fillStyle = on || NS.filter !== "active" ? col : hexA(col, 0.4);
         ctx.globalAlpha = NS.trace && !on && n.id !== "core" ? 0.45 : 1;
         ctx.beginPath(); ctx.arc(n.x, n.y, base, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
         if (n === NS.sel || n === hover) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 / view.k; ctx.beginPath(); ctx.arc(n.x, n.y, base + 3, 0, 7); ctx.stroke(); }
-        if (on || n.id === "core" || n === hover || view.k > 1.6 || P.mode === "developer" && view.k > 1.1) {
+        const lab = GP.labels || "auto";
+        if (lab !== "never" && (lab === "always" || on || n.id === "core" || n === hover || view.k > 1.6 || P.mode === "developer" && view.k > 1.1)) {
           ctx.fillStyle = "rgba(235,238,255,.92)"; ctx.font = `${12 / view.k}px Segoe UI`; ctx.fillText(n.label + (n.version ? " " + n.version : ""), n.x + base + 4, n.y + 4);
         }
       }
@@ -396,6 +535,19 @@
   }
 
   function bindNeural(root) {
+    const pq = $("#pkQ", root);
+    pq?.addEventListener("input", () => { const q = pq.value.trim().toLowerCase(); $$("[data-pk]", root).forEach((r) => { r.hidden = q && !r.dataset.pk.includes(q) && !r.textContent.toLowerCase().includes(q); }); });
+    $$("[data-pkt]", root).forEach((b) => b.addEventListener("click", () => pkg(b, b.dataset.pkt, "test")));
+    $$("[data-pku]", root).forEach((b) => b.addEventListener("click", async () => {
+      const ok = await askBox(`Обновить ${b.dataset.pku}?`, "Джарвис скачает новую версию через pip (нужен интернет). Обновление может что-то сломать, если новая версия несовместима — тогда её можно откатить той же командой pip с номером старой версии. Новая версия заработает после перезапуска Джарвиса.", "Обновить");
+      if (ok) pkg(b, b.dataset.pku, "update");
+    }));
+    $$("[data-plg]", root).forEach((b) => b.addEventListener("click", async () => {
+      const on = b.getAttribute("aria-checked") !== "true";
+      try { const d = await api("/api/j5/plugin", "POST", { name: b.dataset.plg, enabled: on }); b.setAttribute("aria-checked", String(on)); toastX(d.message); }
+      catch (e) { toastX(e.message, "bad"); }
+    }));
+    if (!$("#ngCanvas", root)) return;
     $$("[data-nf]", root).forEach((b) => b.addEventListener("click", () => { NS.filter = b.dataset.nf; $$("[data-nf]", root).forEach((x) => { x.classList.toggle("primary", x === b); x.classList.toggle("ghost", x !== b); }); }));
     const q = $("#ngQ", root); q?.addEventListener("input", () => { NS.q = q.value.trim(); });
     $$("[data-tr]", root).forEach((b) => b.addEventListener("click", () => { location.hash = `#neural?trace=${b.dataset.tr}`; }));
@@ -404,6 +556,24 @@
       const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `jarvis-trace-${NS.trace.id}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }));
     mountGraph();
+  }
+
+  async function pkg(btn, name, action) {
+    const old = btn.textContent; btn.disabled = true; btn.textContent = action === "update" ? "Обновляю…" : "Проверяю…";
+    try { const d = await api("/api/j5/package", "POST", { name, action }); toastX(d.message, "ok"); }
+    catch (e) { toastX(e.message, "bad"); }
+    finally { btn.disabled = false; btn.textContent = old; }
+  }
+  function toastX(text, kind = "info") {
+    const el = document.createElement("div"); el.className = `toast ${kind}`; el.textContent = text;
+    const box = $("#toasts"); if (box) box.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 6500);
+  }
+  function askBox(title, text, okLabel) {
+    const d = $("#dialog");
+    $("#dialogForm").innerHTML = `<h3>${esc(title)}</h3><p class="note">${esc(text)}</p><div class="acts"><button class="btn ghost" value="no">Отмена</button><button class="btn primary" value="yes">${esc(okLabel)}</button></div>`;
+    d.showModal();
+    return new Promise((res) => d.addEventListener("close", () => res(d.returnValue === "yes"), { once: true }));
   }
 
   // живые события: новая команда — граф и инспектор показывают её путь
@@ -424,6 +594,7 @@
     appearanceHTML: () => `<div data-ap-host>${appearanceHTML()}</div>`,
     after(page, root) {
       if (page === "neural") bindNeural(root);
+      if (page === "home") { bindResize(root); sysTimer(root); }
       $$("[data-ext=edit]", root).forEach((b) => b.addEventListener("click", openEdit));
       $$("[data-ap-host]", root).forEach((h) => bindAppearance(h));
       $$("[data-quick]", root).forEach((b) => b.addEventListener("click", () => { const i = $("#cmdInput"); if (i) { i.value = b.dataset.quick; i.focus(); } }));

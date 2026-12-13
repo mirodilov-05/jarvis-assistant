@@ -628,14 +628,18 @@ def on_start(fn: Callable[[], None]) -> Callable[[], None]:
     return fn
 
 
+PROTECTED_PLUGINS = {"neural_ui", "stop_all", "approvals_skills", "basics", "autonomy_skills"}   # их выключить нельзя
+
+
 def load_plugins() -> list[str]:
     """(Re)load every plugins/*.py that does not start with '_'. Returns errors."""
     global _current_module
     SKILLS.clear()
     STARTUP_HOOKS.clear()
     errors = []
+    off = set(setting("plugins", "disabled", []) or []) - PROTECTED_PLUGINS   # выключены владельцем в «Нейросеть → Плагины»
     for path in sorted(PLUGINS_DIR.glob("*.py")):
-        if path.name.startswith("_"):
+        if path.name.startswith("_") or path.stem in off:
             continue
         mod_name = f"jarvis_plugin_{path.stem}"
         _current_module = path.stem

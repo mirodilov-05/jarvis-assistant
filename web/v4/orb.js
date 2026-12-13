@@ -28,7 +28,8 @@
     if (prefs.mode === "off") { el.replaceChildren(); return; }
     if (prefs.mode === "light" || O.fallback) { el.dataset.mode = "light"; if (window.JVSphere) JVSphere.mount(el); return; }
     const f = document.createElement("iframe");
-    f.src = `/neural?embed=1&neurons=${prefs.neurons}`;
+    const tune = window.JVExt?.prefs?.().sphere || {};          // ext.js: свечение и скорость сферы
+    f.src = `/neural?embed=1&neurons=${prefs.neurons}&glow=${tune.glow ?? 1}&speed=${tune.speed ?? 1}`;
     f.title = "Нейро-сфера Джарвиса"; f.setAttribute("tabindex", "-1"); f.setAttribute("aria-hidden", "true");
     O.frame = f;
     el.replaceChildren(f);
@@ -38,6 +39,7 @@
       O.hooks.toast?.("3D-сфера не запустилась. Показываю лёгкую — выбор в Настройках → Сфера.", "info");
     }, 12000);
   }
+  addEventListener("jv-sphere", (e) => post({ jv: "tune", glow: e.detail.glow, speed: e.detail.speed }));
   addEventListener("message", (e) => {
     if (e.origin === location.origin && e.data && e.data.jv === "ready" && O.frame && e.source === O.frame.contentWindow) {
       O.ready = true; clearTimeout(O.timer); applyPause();

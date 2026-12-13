@@ -121,6 +121,52 @@ def main():
                                                    "/api/j5/processes", "/api/j5/system"} <= routes)
     s = ui.system()
     check("система: числа или честное «нет данных»", all(s.get(k) is None or 0 <= s[k] <= 100 for k in ("cpu", "ram", "disk")), s)
+    # пакеты: список настоящий, проверка импорта, чужие имена и действия отклоняются
+    pk = ui.packages()
+    req = next((x for x in pk if x["name"].lower() == "requests"), None)
+    check("пакеты: настоящий список с версиями, requests загружен и используется плагинами",
+          req and req["version"] == metadata.version("requests") and req["loaded"] and req["used_by"], req)
+    t = ui.package_action("requests", "test")
+    check("«Проверить» — импорт в отдельном процессе работает", t["ok"] and "работает" in t["message"], t)
+    bad = [ui.package_action("requests; rm -rf /", "update"), ui.package_action("not-installed-pkg-xyz", "update"),
+           ui.package_action("requests", "uninstall")]
+    check("неустановленные, странные имена и неизвестные действия — отказ без запуска pip", not any(b["ok"] for b in bad), bad)
+    with mock.patch.object(ui.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("pip не должен запускаться"))):
+        try:
+            ui.package_action("not-installed-pkg-xyz", "update")
+            no_pip = True
+        except AssertionError:
+            no_pip = False
+    check("для чужого имени pip даже не запускается", no_pip)
+
+    # плагины: защищённые не выключаются, выключенный не загружается при старте
+    saved = {}
+    with mock.patch.object(core, "save_setting", lambda sec, key, val: saved.update({(sec, key): val})), \
+         mock.patch.object(sys.modules["approvals"] if "approvals" in sys.modules else __import__("approvals"), "audit", lambda *a, **k: None):
+        r1 = ui.set_plugin("stop_all", False)
+        r2 = ui.set_plugin("no_such_plugin", False)
+        r3 = ui.set_plugin("games", False)
+    check("плагины: аварийную остановку выключить нельзя, чужое имя — отказ, обычный — выключится после перезапуска",
+          not r1["ok"] and not r2["ok"] and r3["ok"] and saved.get(("plugins", "disabled")) == ["games"], (r1, r2, r3, saved))
+    with mock.patch.dict(core.CONFIG, {"plugins": {"disabled": ["games", "stop_all"]}}):
+        core.load_plugins()
+        loaded = {s.module for s in core.SKILLS}
+    core.load_plugins()
+    check("выключенный плагин не загружается, защищённый — загружается всё равно", "games" not in loaded and "stop_all" in loaded
+          and "games" in {s.module for s in core.SKILLS})
+
+    # фон: только настоящие картинки до 1 МБ
+    with mock.patch.object(core, "DATA", TMP):
+        png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
+        r_ok = ui.save_background(png, "image/png")
+        r_fake = ui.save_background(b"<script>alert(1)</script>", "image/png")
+        r_type = ui.save_background(png, "text/html")
+        r_big = ui.save_background(b"\xff\xd8\xff" + b"0" * 1_100_000, "image/jpeg")
+        f = ui.background_file()
+    check("фон: PNG сохранён; подделка, не картинка и больше 1 МБ — отказ",
+          r_ok["ok"] and not r_fake["ok"] and not r_type["ok"] and not r_big["ok"] and f and f.name == "ui_bg.png", (r_fake, r_type, r_big))
+    check("процессы: n и «скрывать завершённые» соблюдаются", len(ui.processes(1)) <= 1 and
+          all(x["state"] not in ("COMPLETED", "CANCELLED") for x in ui.processes(20, False)))
     xt.PATH = None
     print("stage 102:", "FAIL" if FAILS else "OK")
     sys.exit(1 if FAILS else 0)

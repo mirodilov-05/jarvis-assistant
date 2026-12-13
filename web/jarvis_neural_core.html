@@ -385,6 +385,10 @@
         const FLOOR_Y = -4.5;
         // сколько нейронов: ?neurons=1 (как раньше, 1400) · 2 (по умолчанию, 2800) · 3 (максимум, 4200) — выбирается в настройках окна
         const NEURONS = Math.max(1, Math.min(3, Number(new URLSearchParams(location.search).get('neurons')) || 2));
+        // свечение и скорость из «Дизайн и вид → Сфера» окна (?glow=0.3..2 &speed=0..2.5), меняются и на лету (jv:'tune')
+        const TUNE = { glow: Math.max(0.3, Math.min(2, Number(new URLSearchParams(location.search).get('glow')) || 1)),
+                       speed: Math.max(0, Math.min(2.5, Number(new URLSearchParams(location.search).get('speed') ?? 1))) };
+        if (!new URLSearchParams(location.search).has('speed')) TUNE.speed = 1;
         const BG_INNER_COUNT = Math.round(1180 * NEURONS);
         const BG_OUTER_COUNT = Math.round(220 * NEURONS); // фоновые нейроны + 36 главных
         // чёткость: во встроенной сфере холст маленький, поэтому рисуем с запасом пикселей — линии и точки не мылятся
@@ -951,7 +955,7 @@
             controls.minPolarAngle = 0.35;
             controls.maxPolarAngle = Math.PI * 0.56;
             controls.autoRotate = true;
-            controls.autoRotateSpeed = 0.34;
+            controls.autoRotateSpeed = 0.34 * TUNE.speed;
 
             controls.addEventListener('start', () => {
                 state.camTween = null;
@@ -972,7 +976,7 @@
             composer.addPass(new RenderPass(scene, camera));
             bloomPass = new UnrealBloomPass(
                 new THREE.Vector2(w, h),
-                0.5,
+                0.5 * TUNE.glow,
                 0.22,   // узкое свечение — нейроны чёткие, не размытые
                 0.86
             );
@@ -2513,6 +2517,12 @@
                     pauseState.on = !!m.on;
                     if (!pauseState.on && pauseState.stopped) { pauseState.stopped = false; clock.getDelta(); animate(); }
                 }
+                else if (m.jv === 'tune') {
+                    TUNE.glow = Math.max(0.3, Math.min(2, Number(m.glow) || 1));
+                    TUNE.speed = Math.max(0, Math.min(2.5, Number(m.speed ?? 1)));
+                    if (bloomPass) bloomPass.strength = 0.5 * TUNE.glow;
+                    if (controls) controls.autoRotateSpeed = 0.34 * TUNE.speed;
+                }
                 else if (m.jv === 'level') {
                     const c = heroMap['jarvis_core'];
                     if (c && !bridge.active) c.activation = Math.max(c.activation, Math.min(0.9, Number(m.v) || 0));
@@ -2661,7 +2671,7 @@
             if (pauseState.on) { pauseState.stopped = true; return; }
             requestAnimationFrame(animate);
             pauseState.frames += 1;
-            const dt = Math.min(clock.getDelta(), 0.05);
+            const dt = Math.min(clock.getDelta(), 0.05) * TUNE.speed;
             const elapsed = clock.getElapsedTime();
 
             if (state.camTween) {

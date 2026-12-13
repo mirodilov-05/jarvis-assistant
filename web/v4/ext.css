@@ -151,3 +151,23 @@
   .wgrid { grid-template-columns: 1fr; }
   .ng-wrap { height: 56vh; }
 }
+
+/* ---------- доделки: размер виджета, фон-картинка, вкладки, таблицы ---------- */
+[data-back="custom"] body { background: var(--bg-img) center / cover fixed no-repeat, #05060b; }
+.wgt { position: relative; }
+.wgt > .sec { overflow: auto; }
+.wgt-rs { position: absolute; right: 3px; bottom: 3px; width: 14px; height: 14px; cursor: nwse-resize; opacity: 0; transition: opacity .15s;
+  background: linear-gradient(135deg, transparent 50%, var(--muted) 50% 58%, transparent 58% 70%, var(--muted) 70% 78%, transparent 78%); touch-action: none; }
+.wgt:hover .wgt-rs, .wgt.resizing .wgt-rs { opacity: 1; }
+.wgt.resizing > .sec { outline: 1px dashed var(--accent); }
+.ed-row select { max-width: 190px; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel); font-size: var(--t-xs); }
+.ed-row { flex-wrap: wrap; }
+.bg-up { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ng-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: var(--s3); }
+.ng-tabs a { text-decoration: none !important; display: inline-flex; gap: 6px; align-items: center; }
+.tbl-wrap { overflow: auto; max-height: 64vh; }
+.tbl { width: 100%; border-collapse: collapse; font-size: var(--t-sm); }
+.tbl th { position: sticky; top: 0; background: var(--panel); text-align: left; font-weight: 600; color: var(--muted); padding: 8px var(--s4); border-bottom: 1px solid var(--border); }
+.tbl td { padding: 8px var(--s4); border-bottom: 1px solid var(--border); vertical-align: top; }
+.tbl tr[hidden] { display: none; }
+.nowrap { white-space: nowrap; }

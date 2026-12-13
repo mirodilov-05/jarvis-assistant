@@ -537,6 +537,25 @@ def make_app():
             threading.Thread(target=bot.safe_dispatch, args=(update,), name="cloud-update", daemon=True).start()
         return web.json_response({"ok": True})
 
+    async def j_cloud_siri(r):
+        """Siri с iPhone через облако: фраза выполняется как обычная команда, ответ уходит обратно (Siri его произносит)."""
+        import cloud_link
+        body = await r.read()
+        bot = _bot()
+        if not cloud_link.active() or not cloud_link.verify(body, r.headers.get("X-Jarvis-Ts", ""), r.headers.get("X-Jarvis-Sig", ""), bot.token()):
+            return web.json_response({"ok": False}, status=401)
+        try:
+            text = str(json.loads(body).get("text") or "").strip()[:1000]
+        except ValueError:
+            raise web.HTTPBadRequest()
+        if not text:
+            return web.json_response({"reply": "Скажите, что сделать."})
+        try:
+            reply = await asyncio.wait_for(asyncio.to_thread(core.process, text, "ru", "siri"), timeout=22)
+        except asyncio.TimeoutError:
+            reply = "Делаю, это займёт чуть больше времени — результат пришлю в Telegram."
+        return web.json_response({"reply": core.strip_markup(reply) if hasattr(core, "strip_markup") else reply})
+
     app = web.Application(middlewares=[auth], client_max_size=UPLOAD_MAX + 1024 * 1024)
     app.router.add_get("/", _file(WEB / "index.html", "text/html; charset=utf-8"))
     app.router.add_get("/app.js", _file(WEB / "app.js", "text/javascript; charset=utf-8"))
@@ -554,6 +573,7 @@ def make_app():
     app.router.add_post("/api/file", j_file)
     app.router.add_post("/api/upload", j_upload)
     app.router.add_post("/cloud/update", j_cloud_update)
+    app.router.add_post("/cloud/siri", j_cloud_siri)
     return app
 
 

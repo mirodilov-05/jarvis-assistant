@@ -586,17 +586,54 @@
     }
   });
 
+  /* ---------- iPhone и Siri ---------- */
+  const siriSec = () => sec("iPhone и Siri", "mic", `<div data-siri-host class="siri"><div class="sec-b note">Загружаю…</div></div>`,
+    { meta: "«Привет, Siri, Джарвис»" });
+  async function fillSiri(host) {
+    let d;
+    try {
+      const r = await fetch("/api/j5/siri", { headers: { "X-Jarvis": "1" } });
+      d = await r.json();
+      if (!r.ok) throw new Error(d.message || `Ошибка ${r.status}`);
+    } catch (e) { host.innerHTML = `<div class="sec-b note">Не загрузилось: ${esc(e.message)}</div>`; return; }
+    if (!d.ready) {
+      host.innerHTML = `<div class="sec-b note">Siri работает через облако Джарвиса (оно же держит бота 24/7). ${!d.cloud ? "Облако ещё не подключено к ноутбуку." : ""}${!d.bot ? " Нет токена бота." : ""}
+        Как только в Vercel будут вставлены <b>TELEGRAM_BOT_TOKEN</b> и <b>GROQ_API_KEY</b> и бот переключится на облако, здесь появятся адрес и ключ.</div>`;
+      return;
+    }
+    const row = (label, value, id) => `<div class="kv siri-kv"><span>${label}</span><code id="${id}">${esc(value)}</code><button class="btn sm ghost" data-copy="${id}">Скопировать</button></div>`;
+    host.innerHTML = `${row("Адрес", d.url, "siriUrl")}${row("Ключ", d.key, "siriKey")}
+      <ol class="siri-steps">
+        <li>На iPhone откройте приложение <b>Команды</b> → <b>+</b> → назовите команду <b>Джарвис</b>.</li>
+        <li>Добавьте действие <b>Диктовка текста</b> (язык — русский).</li>
+        <li>Добавьте <b>Получить содержимое URL</b>: адрес — из строки «Адрес»; нажмите «Показать больше»: метод <b>POST</b>,
+          заголовок <b>Authorization</b> = <b>Bearer </b>+ ключ из строки «Ключ», тело запроса <b>JSON</b>: поле <b>text</b> = <i>Продиктованный текст</i>.</li>
+        <li>Добавьте <b>Получить значение для</b> «reply» в <i>Содержимое URL</i> (словарь).</li>
+        <li>Добавьте <b>Произнести текст</b> — <i>Значение словаря</i>.</li>
+        <li>Готово: «<b>Привет, Siri, Джарвис</b>» → скажите команду («открой ютуб на ноутбуке», «что у меня сегодня», «у меня задача: …»).</li>
+      </ol>
+      <div class="sec-b note">Ноутбук включён — команду выполняет он, Siri произносит ответ. Выключен — на вопросы отвечает облако, а команды для
+        компьютера выполнятся, когда он включится. Ключ никому не показывайте: с ним можно управлять Джарвисом.</div>`;
+    $$("[data-copy]", host).forEach((b) => b.addEventListener("click", async () => {
+      const v = $(`#${b.dataset.copy}`, host).textContent;
+      try { await navigator.clipboard.writeText(v); b.textContent = "Скопировано"; } catch { b.textContent = "Выделите и скопируйте"; }
+      setTimeout(() => { b.textContent = "Скопировать"; }, 2000);
+    }));
+  }
+
   /* ---------- регистрация в app.js ---------- */
   window.JVExt = {
     pages: { neural: { t: "Нейросеть", i: "network", primary: true } },
     views: { neural: () => neuralView(new URLSearchParams((location.hash.split("?")[1]) || "")) },
     layoutHome,
     appearanceHTML: () => `<div data-ap-host>${appearanceHTML()}</div>`,
+    siriSec,
     after(page, root) {
       if (page === "neural") bindNeural(root);
       if (page === "home") { bindResize(root); sysTimer(root); }
       $$("[data-ext=edit]", root).forEach((b) => b.addEventListener("click", openEdit));
       $$("[data-ap-host]", root).forEach((h) => bindAppearance(h));
+      $$("[data-siri-host]", root).forEach((h) => fillSiri(h));
       $$("[data-quick]", root).forEach((b) => b.addEventListener("click", () => { const i = $("#cmdInput"); if (i) { i.value = b.dataset.quick; i.focus(); } }));
     },
     prefs: () => P,

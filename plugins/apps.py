@@ -385,6 +385,11 @@ def open_target(ctx: Ctx, target: str) -> str:
         os.startfile(url)
         return ctx.t(f"Программы «{target}» нет, открываю {name}.", f"{name} ochilmoqda.",
                      f"No app \"{target}\", opening {name}.", f"{name}を開きます。")
+    web = sys.modules.get("jarvis_plugin_web_any")
+    url = web.site_for(target) if web is not None and not web.LOCAL.search(target) else ""
+    if url:                  # программы нет, но есть её сайт (официальный, найденный и запомненный) — вместо «не нашёл»
+        web._open(url)
+        return f"Программы «{target}» на компьютере нет — открыл её сайт {url.split('//')[-1]}."
     return ctx.t(f"Не нашёл программу «{target}». Скажите название, как в меню Пуск.",
                  f"«{target}» dasturini topmadim. Pusk menyusidagi nomini ayting.",
                  f"I couldn't find the app \"{target}\". Say its name as it appears in the Start menu.",

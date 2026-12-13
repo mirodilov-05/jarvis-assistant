@@ -333,3 +333,21 @@ async def api_bg_post(r):
         return _json({"ok": False, "message": "Картинка больше 1 МБ."}, 400)
     res = save_background(await r.read(), r.headers.get("Content-Type", ""))
     return _json(res, 200 if res["ok"] else 400)
+
+
+# ---------- iPhone и Siri ----------
+
+def siri_info() -> dict:
+    import cloud_link
+    import remote_bot
+    tok = remote_bot.token()
+    url = cloud_link.url()
+    return {"ready": bool(url and tok), "cloud": bool(url), "bot": bool(tok),
+            "url": f"{url}/api/siri" if url else "", "key": cloud_link.siri_key(tok) if tok and url else ""}
+
+
+@core.api_route("GET", "/api/j5/siri")
+async def api_siri(r):
+    if r.headers.get("X-Jarvis") != "1":           # ключ видит только окно самого Джарвиса
+        return _json({"message": "forbidden"}, 403)
+    return _json(siri_info())

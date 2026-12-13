@@ -43,6 +43,17 @@ SAMPLE_RATE = 16000
 _http = requests.Session()          # keep-alive: saves ~100–200 ms per request
 _lock = threading.Lock()
 _DEAD: set[str] = set()
+_COOL: dict[str, float] = {}      # "provider/model" → до какого времени не звать: ответил «лимит» (429) или «занят» (503)
+COOL_429, COOL_503 = 600, 60
+
+
+def cooling(name: str, model: str) -> bool:
+    return _COOL.get(f"{name}/{model}", 0) > time.time()
+
+
+def cool(name: str, model: str, status: int) -> None:
+    """Лимит (429) — 10 минут без этой модели, «занят» (503) — минута: не тратить время каждого ответа на отказ."""
+    _COOL[f"{name}/{model}"] = time.time() + (COOL_429 if status == 429 else COOL_503)
 STATS = {"provider": "", "model": "", "ms": 0, "error": "", "stt_ms": 0, "calls": 0}
 
 
@@ -209,7 +220,9 @@ def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int 
     """-> (text, [(tool_name, args), ...]). Tries the providers in order; raises CloudError if all fail.
     prefer="gemini": Gemini first for this call only (Gemini-агент), the others stay as backup."""
     errors = []
-    for name, base, model in _providers(vision, prefer):
+    order = _providers(vision, prefer)
+    ready = [x for x in order if not cooling(x[0], x[2])] or order[:1]   # все «на лимите» — пробуем первую
+    for name, base, model in ready:
         t0 = time.time()
         try:
             body = _body(model, messages, tools, max_tokens, temperature)
@@ -231,6 +244,8 @@ def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int 
                                             or "does not exist" in r.text):
             _DEAD.add(model)
         if r.status_code != 200:
+            if r.status_code in (429, 503):
+                cool(name, model, r.status_code)
             _trace_api(name, model, t0, False, error=f"HTTP {r.status_code}")
             errors.append(f"{name}/{model} {r.status_code}: {r.text[:160]}")
             core.log.warning("cloud %s/%s HTTP %s: %s", name, model, r.status_code, r.text[:300])

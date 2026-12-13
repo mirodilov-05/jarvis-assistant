@@ -64,6 +64,12 @@ def webhook_secret(tok: str | None = None) -> str:
     return _derive("jarvis-webhook", tok)[:48]
 
 
+def siri_key(tok: str | None = None) -> str:
+    """Ключ для быстрой команды Siri на iPhone (заголовок Authorization: Bearer …). Выводится из токена бота:
+    отдельный пароль не нужен; ноутбук показывает его владельцу в окне («Настройки → iPhone и Siri»)."""
+    return _derive("jarvis-siri", tok)[:32]
+
+
 def sign(body: bytes, ts: str, tok: str | None = None) -> str:
     return hmac.new(_derive("jarvis-agent", tok).encode(), ts.encode() + b"." + body, hashlib.sha256).hexdigest()
 
@@ -375,3 +381,41 @@ def handle_update(u: dict) -> str:
     remember("assistant", reply)
     send(chat, "☁️ " + reply)
     return "answered"
+
+
+# ---------- Siri на iPhone ----------
+
+def ask_laptop(url: str, text: str, wait: float = 24) -> str | None:
+    """Фраза → ноутбук (подпись как у вебхука) → его ответ. None — ноутбук не ответил."""
+    body = json.dumps({"text": text[:1000]}, ensure_ascii=False).encode()
+    ts = str(int(time.time()))
+    try:
+        code, raw = http(url.rstrip("/") + "/cloud/siri", body,
+                         {"Content-Type": "application/json", "X-Jarvis-Ts": ts, "X-Jarvis-Sig": sign(body, ts)}, timeout=wait)
+        return json.loads(raw or b"{}").get("reply") if code == 200 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def handle_siri(text: str) -> str:
+    """Ответ для Siri: ноутбук на связи — выполняет он; нет — команды в очередь, вопросы — ИИ из облака."""
+    text = (text or "").strip()
+    if not text:
+        return "Скажите, что сделать."
+    lap = laptop()
+    if lap["online"]:
+        reply = ask_laptop(lap["url"], text)
+        if reply is not None:
+            return reply or "Готово."
+    me = owner()
+    if LAPTOP_CMD.search(text):
+        if me:
+            queue_add({"update_id": int(time.time() * 1000), "message": {"message_id": 0, "from": {"id": me},
+                                                                         "chat": {"id": me, "type": "private"}, "text": text}})
+        return "Ноутбук сейчас не в сети. Выполню, как только он включится."
+    reply = ai(text, history())
+    if reply:
+        remember("user", text)
+        remember("assistant", reply)
+        return reply
+    return "Ноутбук не в сети, а облачный ИИ сейчас не ответил. Повторите чуть позже."

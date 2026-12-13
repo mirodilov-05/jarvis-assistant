@@ -48,6 +48,11 @@ def _derive(label: str, tok: str) -> str:
     return hmac.new(tok.encode(), label.encode(), hashlib.sha256).hexdigest()
 
 
+def siri_key(tok: str) -> str:
+    """Тот же ключ Siri, что в облаке (vercel/api/_jarvis.siri_key)."""
+    return _derive("jarvis-siri", tok)[:32]
+
+
 def webhook_secret(tok: str) -> str:
     return _derive("jarvis-webhook", tok)[:48]
 

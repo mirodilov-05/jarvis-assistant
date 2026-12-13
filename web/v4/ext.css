@@ -171,3 +171,8 @@
 .tbl td { padding: 8px var(--s4); border-bottom: 1px solid var(--border); vertical-align: top; }
 .tbl tr[hidden] { display: none; }
 .nowrap { white-space: nowrap; }
+
+/* ---------- iPhone и Siri ---------- */
+.siri-kv { align-items: center; }
+.siri-kv code { flex: 1; text-align: left; font: 12px var(--mono); background: var(--bg-2); padding: 4px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.siri-steps { margin: 8px 0; padding: 0 var(--s4) 0 calc(var(--s4) + 18px); display: flex; flex-direction: column; gap: 6px; font-size: var(--t-sm); }

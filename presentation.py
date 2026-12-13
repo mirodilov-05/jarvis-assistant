@@ -105,9 +105,11 @@ def _rus(s, t, c, le, ln, ts) -> list[dict]:
         {"kind": "dialog", "kicker": "Решение", "title": "Решение", "big": "Вы говорите — я делаю",
          "dialog": [["you", "Джарвис, включи режим работы"], ["jarvis", "Открываю почту, календарь и Telegram. Уведомления выключены."],
                     ["you", "Что у меня сегодня?"], ["jarvis", "Две встречи и три дела. Первое — отчёт до 12:00."],
-                    ["you", "Узнай курс доллара"], ["jarvis", "Сейчас 82 рубля. Нашёл в интернете за секунду."]],
+                    ["you", "У меня задача: подготовиться к экзамену в пятницу"], ["jarvis", "План из пяти шагов, четыре сделаю сам. Начинать?"]],
          "say": "Решение простое: вы говорите — я делаю. Вот обычное утро. Одна фраза — и я открываю нужные программы. "
-                "Вторая — и я читаю план на день. Третья — и я нахожу ответ в интернете. Без меню, кликов и лишних окон."},
+                "Вторая — и я читаю план на день. А третья — просто цель своими словами: я сам составлю план, проверю, "
+                "какие шаги могу сделать, выполню их и отчитаюсь. Дела из Telegram, WhatsApp, почты и учёбы я записываю сам "
+                "и напоминаю о сроках."},
         {"kind": "features", "kicker": "Возможности", "title": "Возможности", "big": sk,
          "items": [{"i": "cpu", "t": "Компьютер", "d": "программы, окна, звук, файлы, курсор"},
                    {"i": "check", "t": "Дела и цели", "d": "задачи, напоминания, привычки"},
@@ -197,10 +199,11 @@ def _en(s, t, c, le, ln, ts) -> list[dict]:
         {"kind": "dialog", "kicker": "The solution", "title": "The solution", "big": "You speak. I act.",
          "dialog": [["you", "Jarvis, start work mode"], ["jarvis", "Opening mail, calendar and Telegram. Notifications are off."],
                     ["you", "What do I have today?"], ["jarvis", "Two meetings and three tasks. The report is due at noon."],
-                    ["you", "What is the dollar rate?"], ["jarvis", "82 roubles. I found it online in a second."]],
+                    ["you", "I have a task: get ready for Friday's exam"], ["jarvis", "A five-step plan, I can do four myself. Shall I start?"]],
          "say": "The solution is simple: you speak, I act. Here is a normal morning. One sentence, and I open the right apps. "
-                "Another one, and I read your plan for the day. A third, and I find the answer online. "
-                "No menus, no clicks, no extra windows."},
+                "Another one, and I read your plan for the day. And a third is just a goal in your own words: I make the plan, "
+                "check which steps I can do, do them and report back. I also note tasks from Telegram, WhatsApp, mail and "
+                "university myself and remind you of deadlines."},
         {"kind": "features", "kicker": "What I can do", "title": "Features", "big": f"{s} skills",
          "items": [{"i": "cpu", "t": "Computer", "d": "apps, windows, sound, files, cursor"},
                    {"i": "check", "t": "Tasks and goals", "d": "to-dos, reminders, habits"},
@@ -285,10 +288,11 @@ def _ja(s, t, c, le, ln, ts) -> list[dict]:
         {"kind": "dialog", "kicker": "解決", "title": "解決", "big": "話すだけで、私が動きます",
          "dialog": [["you", "ジャービス、仕事モードにして"], ["jarvis", "メール、カレンダー、Telegramを開きます。通知はオフにしました。"],
                     ["you", "今日の予定は？"], ["jarvis", "会議が二つ、タスクが三つです。報告書の締め切りは正午です。"],
-                    ["you", "ドルの為替レートは？"], ["jarvis", "82ルーブルです。インターネットで一瞬で調べました。"]],
+                    ["you", "金曜日の試験の準備をしたい"], ["jarvis", "五つのステップの計画です。四つは私がやります。始めますか？"]],
          "say": "解決方法はシンプルです。あなたが話し、私が動きます。これは普通の朝の様子です。"
                 "一言で、必要なアプリを開きます。次の一言で、今日の予定を読み上げます。"
-                "三つ目の一言で、インターネットから答えを探します。メニューもクリックも要りません。"},
+                "三つ目は、目標を自分の言葉で言うだけです。私が計画を作り、できるステップを実行して報告します。"
+                "Telegram、WhatsApp、メール、大学の用事も自分で記録し、締め切りを知らせます。"},
         {"kind": "features", "kicker": "できること", "title": "できること", "big": f"{s}個のスキル",
          "items": [{"i": "cpu", "t": "パソコン", "d": "アプリ、ウィンドウ、音量、ファイル"},
                    {"i": "check", "t": "タスクと目標", "d": "リマインダー、習慣、集中"},

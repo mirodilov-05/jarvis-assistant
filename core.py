@@ -1188,6 +1188,59 @@ def _ask_orchestrator(text: str, source: str) -> Optional[str]:
     return reply
 
 
+GIVE_UP = re.compile(r"(?:не понял|не понимаю|не совсем понял|не знаю|нет навыка|нет готовой команды|не умею|не могу помочь|"
+                     r"скажите по-другому|переформулируйте|повторите, пожалуйста|не получилось связаться|не удалось связаться|"
+                     r"didn't understand|don't understand|i don't know|i can't help)", re.I)
+
+
+def gave_up(reply: str) -> bool:
+    """Ответ — отказ без пользы: «не понял», «не знаю», «нет навыка»… (короткий: длинный ответ с объяснением — не отказ)."""
+    r = (reply or "").strip()
+    return bool(r) and len(r) < 220 and bool(GIVE_UP.search(r))
+
+
+_DO_VERB = re.compile(r"^(?:джарвис[,]?\s+)?(?:сделай|создай|найди|подготовь|организуй|настрой|составь|напиши|проверь|собери|"
+                      r"разберись|придумай|посчитай|переведи|оформи|запланируй|спланируй|почини|исправь|улучши|научи|помоги)\b", re.I)
+SYSTEM_ANY = ("Ты — Джарвис, личный ИИ-ассистент владельца на Windows-ноутбуке. Отвечай по-русски (или на языке вопроса), "
+              "коротко, по делу, как умный помощник. Никогда не отвечай «не знаю», «не понял» или «не могу»: "
+              "если фраза неясная — пойми самый вероятный смысл, ответь на него и одной фразой уточни («Если вы про …, то …»); "
+              "если точных данных нет — дай лучшую оценку и пометь «по моим данным» или «примерно»; если это действие, которое "
+              "ты не можешь сделать сам прямо сейчас, — объясни, как его сделать по шагам, и предложи: «скажите „У меня задача: …“ — "
+              "составлю план и сделаю». Не выдумывай факты о владельце и не обещай, что уже что-то сделал. Сейчас {now}.")
+
+
+def answer_anything(text: str, source: str, lang: str = "ru") -> Optional[str]:
+    """Последняя линия: вместо «не понял» — план (просьба что-то сделать) или лучший ответ ИИ (вопрос, неясная фраза).
+    None — ИИ недоступен совсем (тогда честный прежний ответ)."""
+    ga = sys.modules.get("gemini_agent")
+    if ga is not None and ga.INSIDE["on"]:       # шаг агента: агенту нужно честное «нет», а не новый план
+        return None
+    t = (text or "").strip()
+    if len(t) < 3:
+        return None
+    if _DO_VERB.search(t) and len(t.split()) >= 3 and not _rerouting.get("anything"):
+        _rerouting["anything"] = True             # просьба что-то сделать — режим цели: план, проверка шагов, «Начинать?»
+        try:
+            reply = route(f"Сам разберись: {t}", lang, source, CONFIG)
+        finally:
+            _rerouting["anything"] = False
+        if reply and not gave_up(reply) and "ни одна ИИ-модель" not in reply:
+            LAST_ACTION.update(skill="autonomy.goal", tools="")
+            return reply
+    try:
+        import cloud
+        content, _ = cloud.chat([{"role": "system", "content": SYSTEM_ANY.format(now=now().strftime("%A %d.%m.%Y %H:%M"))},
+                                 {"role": "user", "content": t[:2000]}], max_tokens=700, temperature=0.4, timeout=20)
+    except Exception as e:  # noqa: BLE001 — нет ни одного ИИ
+        log.warning("answer_anything: no AI (%s)", str(e)[:120])
+        return None
+    content = re.sub(r"<think>.*?</think>", "", content or "", flags=re.S).strip()
+    if not content or gave_up(content):
+        return None
+    LAST_ACTION.update(skill="brain.answer_anything", tools="")
+    return content
+
+
 def _ask_brain(text: str, source: str) -> Optional[str]:
     """Мозги по очереди: Gemini-агент → ядро понимания [engine] → прежний мозг agent.py. None — никто не ответил."""
     ga = sys.modules.get("gemini_agent")
@@ -1619,21 +1672,30 @@ def route(text: str, lang: str, source: str, config: dict) -> str:
         LAST_ACTION.update(skill="", tools="", failed=True)
         return ga.NO_SKILL
     # Мозги: Gemini-агент — главный; ядро понимания и прежний мозг — запасные (см. _ask_brain)
+    brain = None
     if feature("smart_understanding") or (CONFIG.get("engine", {}) or {}).get("enabled", False):
-        reply = _ask_brain(text, source)
-        if reply is not None:
-            return reply
-    # The brain is not available: the offline rules (timers, tasks, notes, expenses, calculator, …) still act
-    try:
-        import offline_rules
-        offline = offline_rules.answer(text)
-    except Exception:  # noqa: BLE001
-        log.exception("offline rules unavailable")
-        offline = None
-    if offline:
-        LAST_ACTION.update(skill="offline.rules", tools="")
-        log.info("Offline rules handled: %s", text)
-        return offline
+        brain = _ask_brain(text, source)
+        if brain is not None and not gave_up(brain):
+            return brain
+    if brain is None:
+        # The brain is not available: the offline rules (timers, tasks, notes, expenses, calculator, …) still act —
+        # точные и без сети, поэтому раньше общего ответа ИИ
+        try:
+            import offline_rules
+            offline = offline_rules.answer(text)
+        except Exception:  # noqa: BLE001
+            log.exception("offline rules unavailable")
+            offline = None
+        if offline:
+            LAST_ACTION.update(skill="offline.rules", tools="")
+            log.info("Offline rules handled: %s", text)
+            return offline
+    if source != "процесс":                    # шаг процесса должен честно не получиться, а не уйти в план
+        better = answer_anything(text, source, lang)
+        if better:
+            return better
+    if brain is not None:
+        return brain
     fallback = next((s for s in SKILLS if s.name == "llm.chat"), None)
     if fallback:
         return fallback.handler(Ctx(text=text, lang=lang, source=source, config=config)) or ""

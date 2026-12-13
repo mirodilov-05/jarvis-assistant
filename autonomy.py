@@ -497,3 +497,89 @@ def start_goal(goal: str, steps: list[str]) -> tuple[dict, str]:
     wf = create(goal_title(goal), steps, goal=goal, kind="goal")
     text = tick(wf, budget=len(steps))
     return next((w for w in load() if w["id"] == wf["id"]), wf), text
+
+
+# ---------- цели пересматривают себя сами ----------
+
+STALL_H = 24
+
+
+def _hours_since(ts: str) -> float:
+    try:
+        return (core.now() - dt.datetime.fromisoformat(ts[:16])).total_seconds() / 3600
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def stalled(wf: dict) -> str:
+    """Почему цель застряла ('' — не застряла): провал шага или ожидание дольше STALL_H часов."""
+    if wf.get("kind") != "goal" or wf.get("status") in ("done", "stopped", "paused") or wf.get("proposal"):
+        return ""
+    if wf.get("stall_ack") and _hours_since(wf["stall_ack"]) < STALL_H * 3:     # владелец сказал «оставить» — не надоедать
+        return ""
+    if wf["status"] == "review":
+        bad = next((s for s in wf["steps"] if s["status"] == "failed"), None)
+        return f"шаг «{bad['text']}» не получился: {bad['result'][:120]}" if bad else "нужен пересмотр"
+    last = (wf.get("log") or [""])[-1][:16]
+    if wf["status"] in ("waiting_user", "waiting_approval", "blocked") and _hours_since(last) >= STALL_H:
+        st = next((s for s in wf["steps"] if s["status"] == "waiting"), None)
+        return f"больше суток ждёт: «{st['text']}»" if st else "больше суток без движения"
+    return ""
+
+
+def replan(wf: dict, why: str) -> list:
+    """Новый план оставшейся части цели с учётом сделанного и причины застоя. Пусто — ИИ не ответил."""
+    done = [s["text"] for s in wf["steps"] if s["status"] in ("done", "skipped")]
+    ctx = (f"{wf['goal']}. Уже сделано: {'; '.join(done) or 'ничего'}. Застряло: {why}. "
+           "Составь план ТОЛЬКО оставшейся части, обойди то, что не получилось")
+    return plan(ctx)
+
+
+def review_goals(tell=None) -> list[dict]:
+    """Фон: застрявшие цели получают предложенный новый план (сохраняется в wf['proposal'], ждёт «Принять»)."""
+    out = []
+    for wf in load():
+        why = stalled(wf)
+        if not why:
+            continue
+        steps = replan(wf, why)
+        if not steps:
+            continue
+        import goal_tools  # noqa: F401 — исполнители «сайт»/«код» для разметки плана
+        fz = feasibility(steps)
+        if not fz:
+            continue
+        wf["proposal"] = {"why": why, "steps": [x[2] for x in fz], "labels": [f"{x[0]} ({x[1]})" for x in fz], "at": _now()}
+        wf["log"].append(f"{_now()} предложен новый план: {why}")
+        _put(wf)
+        out.append(wf)
+        if tell:
+            listed = "; ".join(f"{i}. {t}" for i, t in enumerate(wf["proposal"]["labels"], 1))
+            tell(f"🎯 Цель «{wf['title']}» застряла ({why}). Предлагаю новый план: {listed}",
+                 [[("Принять", f"goal:accept:{wf['id']}"), ("Оставить как есть", f"goal:keep:{wf['id']}")]])
+    return out
+
+
+def accept_proposal(wf_id: str) -> str:
+    wf = next((w for w in load() if w["id"] == wf_id), None)
+    if not wf or not wf.get("proposal"):
+        return "Нового плана для этой цели уже нет."
+    keep = [s for s in wf["steps"] if s["status"] in ("done", "skipped")]
+    wf["steps"] = keep + [_step(s) for s in wf["proposal"]["steps"]]
+    wf["status"] = "ready"
+    wf.pop("proposal")
+    wf["log"].append(f"{_now()} принят новый план")
+    _put(wf)
+    text = tick(wf, budget=len(wf["steps"]))
+    return f"Принял новый план. {text}"
+
+
+def keep_plan(wf_id: str) -> str:
+    wf = next((w for w in load() if w["id"] == wf_id), None)
+    if not wf:
+        return "Цели нет."
+    wf.pop("proposal", None)
+    wf["log"].append(f"{_now()} владелец оставил прежний план")
+    wf["stall_ack"] = _now()
+    _put(wf)
+    return "Оставил прежний план."

@@ -106,10 +106,19 @@ def add(ctx: Ctx):
     item = _restore_case(ctx, item)
     if not item:
         return None
+    filled = ""
+    if due is None and len(item.split()) <= 4:          # коротко и без срока — дописать из собранных дел и Classroom
+        try:
+            import capture
+            got = capture.enrich(item)
+        except Exception:  # noqa: BLE001
+            got = None
+        if got:
+            item, due, filled = got["task"], got["due"], f" (дописал по {got['source']})"
     add_task(item, due, ctx.lang)
     n = len(open_tasks())
     when = (" — " + core.human_when(due, ctx.lang)) if due else ""
-    return ctx.t(f"Записал дело: {item}{when}. Открытых дел: {n}.",
+    return ctx.t(f"Записал дело: {item}{when}{filled}. Открытых дел: {n}.",
                  f"Vazifa yozildi: {item}{when}. Ochiq vazifalar: {n} ta.")
 
 

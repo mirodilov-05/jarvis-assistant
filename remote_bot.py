@@ -356,7 +356,17 @@ def voice_note(text: str) -> bytes:
     return buf.getvalue()
 
 
+BUTTONS: dict = {}      # префикс кнопки → обработчик(data) -> текст; плагины регистрируют свои (capture: «cap:», цели: «goal:»)
+
+
 def handle_button(chat: int, data: str) -> str:
+    for prefix, fn in BUTTONS.items():
+        if data.startswith(prefix):
+            try:
+                return fn(data) or "Готово."
+            except Exception as e:  # noqa: BLE001
+                log.exception("button %s", data)
+                return f"Не получилось: {str(e)[:150]}"
     if data == "shutdown":
         subprocess.run(["shutdown", "/s", "/t", "60"], creationflags=subprocess.CREATE_NO_WINDOW)
         return "Компьютер выключится через минуту. /cancel — отменить."

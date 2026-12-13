@@ -46,6 +46,48 @@ def plan(ctx: Ctx) -> str:
                             lambda: f"Сохранил процесс «{au.create(ctx.group('n'), steps)['title']}». Запустить — «запусти процесс …».")
 
 
+# «Сделай сам: …» — мозг-агент (agent.do), «Цель: …» — список целей (goals.add): их не трогаем
+GOAL_RX = (r"^(?:джарвис[,]? )?(?:(?:у меня (?:есть )?(?:задача|цель)|сам разберись(?: и (?:сделай|выполни))?|разберись сам)"
+           r"[:,.!]?|(?:вот )?(?:моя )?задача[:]) (?P<g>.{6,})$")
+core._LONG_OK.add("autonomy.goal")             # цель обычно длинная фраза — её не отдавать сразу мозгу
+
+
+@skill("autonomy.goal", title={"ru": "Цель своими словами: Джарвис сам составит план, проверит его и выполнит"},
+       patterns={"ru": [GOAL_RX, r"^(?:джарвис[,]? )?(?P<g>.{6,}?)[,.]? (?:сам разберись|разберись сам)(?: и (?:сделай|выполни))?$"]},
+       examples={"ru": ["У меня задача: подготовиться к экзамену по физике в пятницу",
+                        "Сам разберись: разобрать почту и составить план дня"]}, priority=3)
+def goal(ctx: Ctx) -> str:
+    g = (ctx.group("g") or "").strip(" .,!")
+    steps = au.plan(g)
+    if not steps:
+        return ("Составить план не смог: ни одна ИИ-модель сейчас не ответила (нет ключа или лимит). "
+                "Можно задать шаги самому: «новый процесс …: шаг; шаг».")
+    plan_ = au.feasibility(steps)
+    if not plan_:
+        return "Все шаги плана оказались запрещёнными действиями — выполнять не буду."
+    mine = sum(1 for _, who in plan_ if who.startswith("я"))
+    listed = "; ".join(f"{i}. {s} ({who})" for i, (s, who) in enumerate(plan_, 1))
+    if not mine:
+        return f"План: {listed}. Сам я здесь ничего сделать не могу — все шаги ваши. Сохранить как список дел — «новый процесс …»."
+
+    def go() -> str:
+        wf, text = au.start_goal(g, [s if who != "вы" else {"text": s, "manual": True} for s, who in plan_])
+        return _after(ctx, wf, text)
+    return core.ask_confirm(ctx, f"План ({mine} из {len(plan_)} шагов сделаю сам): {listed}. Начинать? Да или нет.", go)
+
+
+def _after(ctx: Ctx, wf: dict, text: str) -> str:
+    """После прогона: рискованный шаг — спросить «да»; иначе честный отчёт с проверкой."""
+    if wf["status"] == "waiting_approval":
+        return core.ask_confirm(ctx, text, lambda: _after(ctx, *_continue(wf)))
+    return text if wf["status"] != "done" else au.full_report(wf)
+
+
+def _continue(wf: dict) -> tuple[dict, str]:
+    text = au.tick(wf, approved=True, budget=len(wf["steps"]))
+    return next((w for w in au.load() if w["id"] == wf["id"]), wf), text
+
+
 @skill("autonomy.run", title={"ru": "Запустить или продолжить процесс"},
        patterns={"ru": [r"^(?:джарвис )?(?:запусти|продолжи|возобнови) процесс (?P<n>.+)$"]},
        examples={"ru": ["Запусти процесс переезд"]}, priority=3)

@@ -140,6 +140,8 @@ def tool(name: str, risk: str = "R1", retries: int = 1):
 def classify(step) -> tuple[str, str]:
     """(риск, навык). Навыка нет → ('manual', ''). Шаг-инструмент — риск инструмента."""
     if isinstance(step, dict):
+        if step.get("manual"):                 # план сказал «это делает человек» — навык не подставляем
+            return "manual", ""
         if step.get("tool"):
             t = TOOLS.get(step["tool"])
             return (t["risk"], step["tool"]) if t else ("manual", "")
@@ -326,13 +328,32 @@ def stop(wf: dict) -> None:
     _put(wf)
 
 
+META = ("autonomy.", "executive.goal", "jarvis3.goal", "goals.", "orchestrator.", "capability.")   # планирование не вызывает само себя
+
+
+def _known_commands(goal: str, k: int = 30) -> list[str]:
+    """Примеры реальных команд Джарвиса, подходящих к цели: план строится из того, что навыки действительно умеют."""
+    import tool_registry
+    out = []
+    for m in tool_registry.search(goal, k=k):
+        ex = (m.examples or [""])[0]
+        if ex and ex not in out and m.risk != "R4" and not m.name.startswith(META):
+            out.append(ex)
+    return out
+
+
 def plan(goal: str) -> list[str]:
     """Шаги от оркестратора (роль architect). Нет провайдеров — пустой список, без выдумки."""
     import orchestrator
-    b = orchestrator.Budget(seconds=60, tokens=6000, dollars=0.05, rounds=0)
+    b = orchestrator.Budget(seconds=60, tokens=12000, dollars=0.05, rounds=0)
+    known = _known_commands(goal)
+    hint = ("\nКоманды, которые Джарвис точно понимает (бери их дословно, меняя только имена, время и текст):\n- "
+            + "\n- ".join(known)) if known else ""
     r = orchestrator.ask("architect", f"Цель владельца: {goal}\nСоставь 3–7 шагов. Каждый шаг — короткая команда голосовому "
                          "помощнику Джарвису на русском (открыть, найти, напомнить, записать дело, создать заметку, проект, "
-                         "задачу проекта). Ответ — только нумерованный список.", b, f"p{uuid.uuid4().hex[:6]}", max_tokens=600)
+                         "задачу проекта). Шаг, который может сделать только сам человек, начинай словами «Сам:». Только шаги, "
+                         "нужные для этой цели: примеры ниже — образец формулировок, не список дел; лишнего не добавляй."
+                         f"{hint}\nОтвет — только нумерованный список, шаг — одна строка до 15 слов.", b, f"p{uuid.uuid4().hex[:6]}", max_tokens=2000)
     if not r:
         return []
     steps = [re.sub(r"^\s*\d+[.)]\s*", "", ln).strip(" -•*") for ln in r.text.splitlines() if re.match(r"^\s*\d+[.)]", ln)]
@@ -430,3 +451,32 @@ def full_report(wf: dict) -> str:
     if o["deliverables"]:
         parts.append("Результаты: " + "; ".join(o["deliverables"]) + ".")
     return " ".join(parts)
+
+
+# ---------- «У меня задача — сам разберись»: цель → план → проверка плана → выполнение → отчёт ----------
+
+def feasibility(steps: list[str]) -> list[tuple[str, str]]:
+    """[(шаг, кто делает)]: 'я' — берёт навык, безвредно; 'я, после «да»' — рискованный; 'вы' — ни один навык не берёт."""
+    out = []
+    for s in steps:
+        if re.match(r"^\s*сам\s*:", s, re.I):
+            out.append((re.sub(r"^\s*сам\s*:\s*", "", s, flags=re.I), "вы"))
+            continue
+        risk, name = classify(s)
+        if name.startswith(META):              # «спланируй процесс…» внутри плана — рекурсия, шаг выбрасывается
+            continue
+        out.append((s, "вы" if risk == "manual" else "нельзя" if risk == "R4" else
+                    "я, после «да»" if risk in ("R2", "R3") else "я"))
+    return [x for x in out if x[1] != "нельзя"]
+
+
+def goal_title(goal: str) -> str:
+    words = re.findall(r"[\wё-]+", goal.lower())
+    return " ".join(words[:5]) or "задача"
+
+
+def start_goal(goal: str, steps: list[str]) -> tuple[dict, str]:
+    """Создать процесс из проверенного плана и выполнить подряд всё безопасное (до первого «да» или вашего шага)."""
+    wf = create(goal_title(goal), steps, goal=goal, kind="goal")
+    text = tick(wf, budget=len(steps))
+    return next((w for w in load() if w["id"] == wf["id"]), wf), text

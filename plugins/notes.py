@@ -30,6 +30,10 @@ def save_all(notes: list[dict]) -> None:
 
 
 def add_note(text: str) -> None:
+    """ValueError на пароли, токены, номера карт и коды из СМС: заметки лежат обычным текстом (и из окна, и голосом)."""
+    import memory_layer
+    if memory_layer.is_secret(text):
+        raise ValueError("похоже на пароль или ключ — в заметки не записываю")
     with core.file_lock, open(FILE, "a", encoding="utf-8") as f:
         f.write(f"- {core.now():%Y-%m-%d %H:%M} — {text}\n")
     core.emit({"type": "data", "file": FILE.name})
@@ -66,6 +70,11 @@ def add(ctx: Ctx):
     pos = ctx.text.lower().find(body.split()[0])
     if ctx.lang == "ru" and pos >= 0:
         body = ctx.text[pos:].strip(" .!")
+    import memory_layer
+    if memory_layer.is_secret(body):            # заметки — обычный текстовый файл: паролям, токенам и картам там не место
+        return ctx.t("Это похоже на пароль, ключ, номер карты или код из СМС — в заметки такое не записываю. "
+                     "Ключи сервисов храните в «Подключениях», пароли — в менеджере паролей.",
+                     "Bu parol yoki kalitga o'xshaydi — qaydga yozmayman.")
     add_note(body)
     return ctx.t(f"Записал: {body}.", f"Yozib oldim: {body}.")
 

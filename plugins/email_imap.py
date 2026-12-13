@@ -125,3 +125,53 @@ def unread(ctx: Ctx) -> str:
     s = summary(ctx.lang)
     return s or ctx.t("Почта не подключена. Добавьте ящик в окне Джарвиса, вкладка «Подключения».",
                       "Pochta ulanmagan. Jarvis oynasidagi «Подключения» bo'limida pochtani qo'shing.")
+
+
+def _body_text(msg) -> str:
+    """Текст письма: text/plain, иначе text/html без разметки. Не больше 3000 символов."""
+    import html as _html
+    plain, rich = "", ""
+    for part in (msg.walk() if msg.is_multipart() else [msg]):
+        ctype = part.get_content_type()
+        if part.get_filename() or ctype not in ("text/plain", "text/html"):
+            continue
+        try:
+            raw = part.get_payload(decode=True) or b""
+            text = raw.decode(part.get_content_charset() or "utf-8", errors="replace")
+        except (LookupError, AttributeError):
+            continue
+        if ctype == "text/plain" and not plain:
+            plain = text
+        elif ctype == "text/html" and not rich:
+            rich = _html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(style|script)[^>]*>.*?</\1>", " ", text)))
+    return re.sub(r"\s+", " ", plain or rich).strip()[:3000]
+
+
+def new_messages(acc: dict, after_uid: int, limit: int = 15, max_size: int = 300_000) -> tuple[list[dict], int]:
+    """Письма с UID больше after_uid (первый раз — за последние сутки): от кого, тема, текст.
+    -> (письма, последний UID). Ничего не помечается прочитанным (BODY.PEEK), большие письма — только заголовок."""
+    import datetime as _dt
+    pwd = connections.get_secret(f"email:{acc['address']}")
+    if not pwd:
+        return [], after_uid
+    out, last = [], after_uid
+    with imaplib.IMAP4_SSL(acc.get("imap_host") or guess_host(acc["address"]), timeout=20) as box:
+        box.login(acc["address"], pwd)
+        box.select("INBOX", readonly=True)
+        if after_uid:
+            _, data = box.uid("search", None, f"UID {after_uid + 1}:*")
+        else:
+            since = (_dt.date.today() - _dt.timedelta(days=1)).strftime("%d-%b-%Y")
+            _, data = box.uid("search", None, f"SINCE {since}")
+        uids = [int(u) for u in (data[0] or b"").split() if int(u) > after_uid][-limit:]
+        for uid in uids:
+            last = max(last, uid)
+            _, meta = box.uid("fetch", str(uid), "(RFC822.SIZE BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+            hdr = email.message_from_bytes(meta[0][1])
+            size = int(re.search(rb"RFC822.SIZE (\d+)", meta[0][0]).group(1)) if re.search(rb"RFC822.SIZE (\d+)", meta[0][0]) else 0
+            body = ""
+            if size and size <= max_size:
+                _, full = box.uid("fetch", str(uid), "(BODY.PEEK[])")
+                body = _body_text(email.message_from_bytes(full[0][1]))
+            out.append({"from": _sender(hdr.get("From", "")), "subject": _decode(hdr.get("Subject", "")), "text": body, "uid": uid})
+    return out, last

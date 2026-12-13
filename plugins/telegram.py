@@ -333,3 +333,26 @@ def chat(ctx: Ctx):
     if re.search(r"(ватсап|whatsapp|vatsap)", ctx.norm):
         return None  # WhatsApp plugin handles it
     return _not_ready(ctx) or read_chat(ctx.group(1), ctx.lang)
+
+
+def recent_messages(since: float, dialogs: int = 60, per_chat: int = 20) -> list[dict]:
+    """Входящие сообщения личных чатов новее since (unix-время), в том числе уже прочитанные на телефоне.
+    Только чтение: send_read_acknowledge не вызывается. -> [{"name", "text", "ts", "group": False}]"""
+    import datetime as _dt
+
+    async def go(c):
+        out = []
+        for d in await c.get_dialogs(limit=dialogs):
+            if not d.is_user or d.archived or getattr(d.entity, "bot", False) or not d.date:
+                continue
+            if d.date.timestamp() <= since:
+                continue
+            for m in await c.get_messages(d.entity, limit=per_chat):
+                if m.date.timestamp() <= since:
+                    break
+                if m.out or not m.message:
+                    continue
+                out.append({"name": d.name, "text": re.sub(r"\s+", " ", m.message)[:500], "ts": m.date.timestamp(),
+                            "group": False})
+        return out
+    return run(go, timeout=90)

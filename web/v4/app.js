@@ -22,6 +22,7 @@
     ai: { t: "ИИ", i: "brain" },
     settings: { t: "Настройки", i: "settings" },
   };
+  Object.assign(PAGES, window.JVExt?.pages || {});          // ext.js: «Нейросеть»
   const LV = { critical: "Срочно", high: "Важно", normal: "Обычное", background: "Фон" };
   const STATE_T = { idle: "жду команду", listening: "слушаю", recording: "слушаю", taping: "записываю", thinking: "думаю",
     executing: "выполняю", speaking: "говорю", starting: "запускаюсь", done: "готово", error: "ошибка", offline: "нет связи" };
@@ -136,6 +137,7 @@
       if (seq !== renderSeq) return;
       main.innerHTML = `<div class="page">${html}</div>`;
       bind(main);
+      window.JVExt?.after(S.page, main);
     } catch (e) {
       if (seq !== renderSeq) return;
       main.innerHTML = `<div class="page"><section class="sec">${errBox(e)}</section></div>`;
@@ -210,6 +212,9 @@
       const bg = sec("В фоне", "bot", `<div class="kpis"><div class="kpi"><b>${b.active}</b><span>процессов идёт</span></div><div class="kpi"><b>${b.done_24h}</b><span>готово за сутки</span></div><div class="kpi ${b.problems ? "bad" : ""}"><b>${b.problems}</b><span>с ошибкой</span></div><div class="kpi"><b>${b.approvals}</b><span>ждут одобрения</span></div></div>`,
         { right: more("activity", "Подробно"), id: "s-bg" });
 
+      if (window.JVExt?.layoutHome) {          // ext.js: виджеты главной — порядок, скрытие, ширина по настройке владельца
+        return window.JVExt.layoutHome({ "s-att": attention, "s-tasks": tasks, "s-goals": goals, "s-today": schedule, "s-dl": deadlines, "s-rec": recs, "s-bg": bg });
+      }
       return `<div class="grid-home"><div class="stack">${attention}${tasks}${goals}</div><div class="stack">${schedule}${deadlines}${recs}${bg}</div></div>`;
     },
 
@@ -414,7 +419,8 @@
       const op = window.JVOrb?.prefs || { mode: "brain", neurons: 2 };
       const orb = `<div class="set-row"><div class="row-main"><div class="row-t">Сфера</div><div class="row-s">На главной и в «Ассистенте». Клик — слушать, двойной клик — мини-режим</div></div><select class="input" data-orb="mode">${[["brain", "3D-мозг"], ["light", "Лёгкая (для слабого ПК)"], ["off", "Не показывать"]].map(([k, t]) => `<option value="${k}" ${op.mode === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
         <div class="set-row"><div class="row-main"><div class="row-t">Нейронов в мозге</div><div class="row-s">Больше — красивее, но нагрузка на видеокарту выше. В игре сфера не рисуется</div></div><select class="input" data-orb="neurons">${[[1, "Обычно · 1 400"], [2, "Больше · 2 800"], [3, "Максимум · 4 200"]].map(([k, t]) => `<option value="${k}" ${+op.neurons === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>`;
-      return `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme + orb)}</div><div class="stack">${sec("Интеграции", "messages-square", integ, { right: `<a class="link" href="#connect">${I("plug", 14)}Подключить</a>` })}${sec("ИИ-провайдеры", "brain", ai, { right: `<a class="link" href="#connect">${I("key-round", 14)}Ключи и ссылки</a>` })}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
+      const design = window.JVExt ? sec("Дизайн и вид", "palette", window.JVExt.appearanceHTML(), { meta: "сохраняется сразу" }) : "";
+      return design + `<div class="cols-2"><div class="stack">${sec("Уведомления", "bell", notif)}${sec("Внешний вид", "sun", theme + orb)}</div><div class="stack">${sec("Интеграции", "messages-square", integ, { right: `<a class="link" href="#connect">${I("plug", 14)}Подключить</a>` })}${sec("ИИ-провайдеры", "brain", ai, { right: `<a class="link" href="#connect">${I("key-round", 14)}Ключи и ссылки</a>` })}${sec("Расширенные настройки", "settings", adv, { meta: "в классическом окне" })}</div></div>`;
     },
   };
 
@@ -669,6 +675,7 @@
     ws.onclose = () => { setConn(false); wsRetry = Math.min(wsRetry * 1.6, 20000); setTimeout(connect, wsRetry); };
     ws.onmessage = (m) => {
       let ev; try { ev = JSON.parse(m.data); } catch { return; }
+      window.dispatchEvent(new CustomEvent("jv-event", { detail: ev }));   // ext.js: живой путь команды
       switch (ev.type) {
         case "status": setStatus(ev.state === "idle" || ev.state === "ready" ? "idle" : ev.state); break;
         case "message":
@@ -693,6 +700,7 @@
 
   function tick() { const d = new Date(); $("#clock").textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 
+  Object.assign(VIEWS, window.JVExt?.views || {});
   buildNav();
   $("#miniMic").innerHTML = I("mic", 16);
   window.JVOrb?.init({ listen, send: sendText, toast, stop: () => api("/api/stop", "POST").catch(() => {}), restate: () => setStatus(S.status) });

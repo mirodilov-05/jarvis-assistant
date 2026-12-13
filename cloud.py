@@ -195,6 +195,15 @@ def _body(model: str, messages: list[dict], tools: list[dict] | None, max_tokens
     return body
 
 
+def _trace_api(name: str, model: str, t0: float, ok: bool, tokens: dict | None = None, error: str = "") -> None:
+    """Отметка в журнале выполнения команды (exec_trace): кто, модель, время, итог. Без текста запроса и ключа."""
+    try:
+        import exec_trace
+        exec_trace.api_call(name, model, (time.time() - t0) * 1000, ok, purpose="cloud.chat", tokens=tokens, error=error)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int = 400, temperature: float = 0.3,
          vision: bool = False, timeout: float = 12, prefer: str = "") -> tuple[str, list[tuple[str, dict]]]:
     """-> (text, [(tool_name, args), ...]). Tries the providers in order; raises CloudError if all fail.
@@ -212,6 +221,7 @@ def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int 
                                json=body, timeout=timeout)
         except requests.RequestException as e:
             errors.append(f"{name}: {e.__class__.__name__}")
+            _trace_api(name, model, t0, False, error=e.__class__.__name__)
             continue
         if name == "groq":
             lim = {k.replace("x-ratelimit-", ""): v for k, v in r.headers.items() if k.lower().startswith("x-ratelimit-")}
@@ -221,10 +231,14 @@ def chat(messages: list[dict], tools: list[dict] | None = None, max_tokens: int 
                                             or "does not exist" in r.text):
             _DEAD.add(model)
         if r.status_code != 200:
+            _trace_api(name, model, t0, False, error=f"HTTP {r.status_code}")
             errors.append(f"{name}/{model} {r.status_code}: {r.text[:160]}")
             core.log.warning("cloud %s/%s HTTP %s: %s", name, model, r.status_code, r.text[:300])
             continue
-        msg = (r.json().get("choices") or [{}])[0].get("message") or {}
+        _rj = r.json()
+        _u = _rj.get("usage") or {}
+        _trace_api(name, model, t0, True, tokens={k: _u[k] for k in ("prompt_tokens", "completion_tokens") if k in _u})
+        msg = (_rj.get("choices") or [{}])[0].get("message") or {}
         calls = []
         for c in msg.get("tool_calls") or []:
             fn = c.get("function") or {}

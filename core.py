@@ -946,6 +946,12 @@ def process(text: str, lang: str, source: str) -> str:
     import time as _time
     t0 = _time.perf_counter()
     LAST_ACTION.update(skill="", tools="", secs=None, turn="", verdict="", post=None)
+    _wall0 = _time.time()
+    try:   # журнал выполнения для «Нейросети» и инспектора команд (exec_trace.py)
+        import exec_trace as _xt
+        _xt.begin(text, source, lang)
+    except Exception:  # noqa: BLE001
+        _xt = None
     corrected = _note_correction(text)
     try:
         reply = styled(route(text, lang, source, CONFIG), user_lang(lang))
@@ -971,6 +977,12 @@ def process(text: str, lang: str, source: str) -> str:
         emit({"type": "turn", "turn": {**row, "kind": "turn", "verdict": LAST_ACTION.get("verdict", "")}})
     except Exception:  # noqa: BLE001
         log.exception("nova journal not written")
+    if _xt is not None:
+        try:
+            _interp = sys.modules.get("interpreter")
+            _xt.finish(reply, dict(LAST_ACTION), _wall0, getattr(_interp, "LAST", None) if _interp else None)
+        except Exception:  # noqa: BLE001
+            log.exception("exec trace not written")
     _after_turn(text, reply, source, corrected)
     try:
         log_exchange(source, lang, text, reply)

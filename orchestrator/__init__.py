@@ -251,6 +251,18 @@ def spend(days: int = 30) -> dict:
 
 
 # ---- вызов одного агента ---------------------------------------------------------------------------------------------
+def _trace(name: str, role: str, t0: float, r, error: str = "") -> None:
+    """Отметка в журнале выполнения команды (exec_trace): провайдер, модель, роль, время, токены. Без текста."""
+    try:
+        import exec_trace
+        model = getattr(r, "model", "") or getattr(provider(name), "model", "")
+        tok = {k: getattr(r, k) for k in ("tokens_in", "tokens_out") if r is not None and getattr(r, k, None) is not None}
+        exec_trace.api_call(name, str(model), (time.time() - t0) * 1000, r is not None, purpose=f"роль {role}",
+                            tokens=tok or None, error=error)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def ask(role: str, prompt: str, budget: Budget, run: str, avoid: set[str] | None = None, max_tokens: int = 1500,
         system_extra: str = "") -> Reply | None:
     """Роль отвечает; при сбое провайдера — следующий провайдер этой роли. None — никто не смог."""
@@ -262,15 +274,18 @@ def ask(role: str, prompt: str, budget: Budget, run: str, avoid: set[str] | None
         if name is None or name in tried:
             return None
         tried.add(name)
+        _t0 = time.time()
         try:
             r = provider(name).complete(ROLES[role]["system"] + system_extra, [{"role": "user", "content": prompt}], max_tokens)
         except ProviderError as e:
+            _trace(name, role, _t0, None, e.kind)
             _FAILS.setdefault(name, []).append(time.time())
             if e.kind in ("no_money", "auth"):
                 mark_unusable(name, "на счёте нет денег" if e.kind == "no_money" else "ключ не принят")
             _log_call(run, role, name, None, e.kind)
             continue
         _FAILS.pop(name, None)
+        _trace(name, role, _t0, r)
         budget.add(r)
         _log_call(run, role, name, r)
         r.meta["role"] = role

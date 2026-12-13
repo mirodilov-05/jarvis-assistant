@@ -5,9 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Джарвис</title>
 <link rel="stylesheet" href="app.css?v=4" />
+<link rel="stylesheet" href="ext.css?v=3" />
 <script>
   // тема до отрисовки, чтобы не мигало
-  (function () { try { var t = localStorage.getItem("jv-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {} })();
+  (function () { try { var t = localStorage.getItem("jv-theme"); if (t) document.documentElement.dataset.theme = t;
+    var u = JSON.parse(localStorage.getItem("jv-ui") || "{}"), r = document.documentElement;   // дизайн до отрисовки (ext.js)
+    r.dataset.design = u.design || "neural"; r.dataset.back = u.back || "neural"; if (u.mode === "simple") r.dataset.simple = "1"; } catch (e) {} })();
 </script>
 </head>
 <body>
@@ -77,9 +80,10 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <dialog class="dialog" id="dialog"><form method="dialog" id="dialogForm"></form></dialog>
 
-<script src="icons.js?v=1"></script>
+<script src="icons.js?v=2"></script>
+<script src="ext.js?v=3"></script>
 <script src="../v2/sphere.js?v=8"></script>
 <script src="orb.js?v=1"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

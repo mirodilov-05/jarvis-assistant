@@ -106,7 +106,15 @@ def send(chat: int, text: str) -> None:
         tg("sendMessage", chat_id=chat, text=text[i:i + 3900] or "…")
 
 
-# ---------- хранилище: Upstash Redis (REST) ----------
+# ---------- хранилище: Upstash Redis (REST) или Vercel Blob — что подключено к проекту ----------
+
+def backend() -> str:
+    if env("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL") and env("KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_TOKEN"):
+        return "redis"
+    if env("BLOB_READ_WRITE_TOKEN"):
+        return "blob"
+    return ""
+
 
 def redis(*cmd):
     url, tok = env("KV_REST_API_URL", "UPSTASH_REDIS_REST_URL"), env("KV_REST_API_TOKEN", "UPSTASH_REDIS_REST_TOKEN")
@@ -118,10 +126,100 @@ def redis(*cmd):
     return d.get("result")
 
 
+def _blob():
+    from vercel.blob import sync as b          # пакет vercel (requirements.txt), токен Vercel подставляет сам
+    return b
+
+
+def _blob_get(path: str):
+    b = _blob()
+    try:
+        return json.loads(b.get_blob(path, access="private").body)
+    except Exception as e:  # noqa: BLE001 — нет такого (BlobNotFoundError) или битый JSON
+        if e.__class__.__name__ in ("BlobNotFoundError",) or isinstance(e, ValueError):
+            return None
+        raise
+
+
+def _blob_put(path: str, obj, overwrite: bool = False) -> None:
+    _blob().put_blob(path, json.dumps(obj, ensure_ascii=False).encode(), access="private", allow_overwrite=overwrite,
+                     content_type="application/json")
+
+
+def _blob_list(prefix: str) -> list[str]:
+    return sorted(i.pathname for i in _blob().query_blobs(prefix=prefix))
+
+
+def store_ping() -> bool:
+    kind = backend()
+    if kind == "redis":
+        return redis("PING") == "PONG"
+    if kind == "blob":
+        _blob_list("jarvis/")
+        return True
+    raise RuntimeError("нет хранилища")
+
+
+def store_get(key: str):
+    if backend() == "redis":
+        raw = redis("GET", f"jarvis:{key}")
+        return json.loads(raw) if raw else None
+    return _blob_get(f"jarvis/{key}.json")
+
+
+def store_set(key: str, obj) -> None:
+    if backend() == "redis":
+        redis("SET", f"jarvis:{key}", json.dumps(obj, ensure_ascii=False))
+        return
+    _blob_put(f"jarvis/{key}.json", obj, overwrite=True)
+
+
+def list_push(name: str, item, keep: int) -> None:
+    """Добавить в конец списка; остаются последние keep. В Blob каждый элемент — отдельный файл (без гонок записи)."""
+    if backend() == "redis":
+        redis("RPUSH", f"jarvis:{name}", json.dumps(item, ensure_ascii=False))
+        redis("LTRIM", f"jarvis:{name}", -keep, -1)
+        return
+    _blob_put(f"jarvis/{name}/{int(time.time() * 1000):015d}-{uuid.uuid4().hex[:6]}.json", item)
+    paths = _blob_list(f"jarvis/{name}/")
+    if len(paths) > keep:
+        _blob().delete_blob(paths[:len(paths) - keep])
+
+
+def list_tail(name: str, n: int) -> list:
+    if backend() == "redis":
+        return [json.loads(x) for x in (redis("LRANGE", f"jarvis:{name}", -n, -1) or [])]
+    out = []
+    for path in _blob_list(f"jarvis/{name}/")[-n:]:
+        v = _blob_get(path)
+        if v is not None:
+            out.append(v)
+    return out
+
+
+def list_take(name: str) -> list:
+    """Забрать весь список и очистить его."""
+    if backend() == "redis":
+        items = redis("LRANGE", f"jarvis:{name}", 0, -1) or []
+        if items:
+            redis("DEL", f"jarvis:{name}")
+        out = []
+        for i in items:
+            try:
+                out.append(json.loads(i))
+            except ValueError:
+                pass
+        return out
+    paths = _blob_list(f"jarvis/{name}/")
+    out = [v for v in (_blob_get(x) for x in paths) if v is not None]
+    if paths:
+        _blob().delete_blob(paths)
+    return out
+
+
 def laptop() -> dict:
     try:
-        raw = redis("GET", "jarvis:laptop")
-        d = json.loads(raw) if raw else {}
+        d = store_get("laptop") or {}
     except Exception:  # noqa: BLE001
         d = {}
     d["online"] = bool(d.get("url")) and time.time() - float(d.get("seen") or 0) < ONLINE_SECS
@@ -129,25 +227,15 @@ def laptop() -> dict:
 
 
 def set_laptop(url: str, name: str) -> None:
-    redis("SET", "jarvis:laptop", json.dumps({"url": url, "name": name[:60], "seen": time.time()}))
+    store_set("laptop", {"url": url, "name": name[:60], "seen": time.time()})
 
 
 def queue_add(update: dict) -> None:
-    redis("RPUSH", "jarvis:queue", json.dumps(update, ensure_ascii=False))
-    redis("LTRIM", "jarvis:queue", -QUEUE_MAX, -1)
+    list_push("queue", update, QUEUE_MAX)
 
 
 def queue_take() -> list[dict]:
-    items = redis("LRANGE", "jarvis:queue", 0, -1) or []
-    if items:
-        redis("DEL", "jarvis:queue")
-    out = []
-    for i in items:
-        try:
-            out.append(json.loads(i))
-        except ValueError:
-            pass
-    return out
+    return list_take("queue")
 
 
 def ago(ts: float) -> str:
@@ -192,15 +280,14 @@ def ai(text: str, history: list[dict]) -> str:
 
 def history() -> list[dict]:
     try:
-        return [json.loads(x) for x in (redis("LRANGE", "jarvis:chat", -HISTORY, -1) or [])]
+        return list_tail("chat", HISTORY)
     except Exception:  # noqa: BLE001
         return []
 
 
 def remember(role: str, text: str) -> None:
     try:
-        redis("RPUSH", "jarvis:chat", json.dumps({"role": role, "content": text[:2000]}, ensure_ascii=False))
-        redis("LTRIM", "jarvis:chat", -HISTORY, -1)
+        list_push("chat", {"role": role, "content": text[:2000]}, HISTORY)
     except Exception:  # noqa: BLE001
         pass
 

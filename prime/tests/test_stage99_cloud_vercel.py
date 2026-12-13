@@ -75,7 +75,8 @@ def msg(text, frm=42, uid=1, **extra):
 
 
 def cloud_side():
-    os.environ.update(TELEGRAM_BOT_TOKEN=TOK, OWNER_ID="42", GROQ_API_KEY="gsk_test")
+    os.environ.update(TELEGRAM_BOT_TOKEN=TOK, OWNER_ID="42", GROQ_API_KEY="gsk_test",
+                      KV_REST_API_URL="https://kv.example", KV_REST_API_TOKEN="kv-test")
     J = load("_jarvis")
     sys.modules["_jarvis"] = J                      # обработчики делают import _jarvis
     import cloud_link as CL
@@ -178,6 +179,49 @@ def cloud_side():
           and not any(J.LAPTOP_CMD.search(t) for t in ("как дела", "что такое фотосинтез", "переведи hello")))
 
 
+def blob_side():
+    """То же хранилище на Vercel Blob (подменённый пакет vercel.blob.sync): лэптоп, очередь, память разговора."""
+    import types
+    J = load("_jarvis")
+    files: dict[str, bytes] = {}
+
+    class NotFound(Exception):
+        pass
+    NotFound.__name__ = "BlobNotFoundError"
+    sync = types.SimpleNamespace(
+        put_blob=lambda path, data, access="private", allow_overwrite=False, content_type="": (
+            (_ for _ in ()).throw(RuntimeError("exists")) if path in files and not allow_overwrite else files.__setitem__(path, data)),
+        get_blob=lambda path, access="private": types.SimpleNamespace(body=files[path]) if path in files else (_ for _ in ()).throw(NotFound()),
+        query_blobs=lambda prefix="": [types.SimpleNamespace(pathname=k) for k in list(files) if k.startswith(prefix)],
+        delete_blob=lambda target: [files.pop(t, None) for t in ([target] if isinstance(target, str) else target)])
+    vercel_mod, blob_mod = types.ModuleType("vercel"), types.ModuleType("vercel.blob")
+    blob_mod.sync = sync
+    vercel_mod.blob = blob_mod
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("KV_", "UPSTASH_"))}
+    env.update(BLOB_READ_WRITE_TOKEN="vercel_blob_rw_test", TELEGRAM_BOT_TOKEN=TOK, OWNER_ID="42")
+    with mock.patch.dict(sys.modules, {"vercel": vercel_mod, "vercel.blob": blob_mod, "vercel.blob.sync": sync}), \
+         mock.patch.dict(os.environ, env, clear=True):
+        check("без Upstash, с Blob — хранилище Blob", J.backend() == "blob" and J.store_ping())
+        check("лэптоп не на связи, пока не было пульса", J.laptop()["online"] is False)
+        J.set_laptop("https://t.trycloudflare.com", "pc")
+        J.set_laptop("https://t2.trycloudflare.com", "pc")              # перезапись того же файла
+        check("пульс записан и перезаписывается", J.laptop()["url"] == "https://t2.trycloudflare.com" and J.laptop()["online"])
+        for i in range(3):
+            J.queue_add(msg(f"команда {i}", uid=100 + i))
+            time.sleep(0.002)
+        got = J.queue_take()
+        check("очередь в Blob: порядок сохранён, выдаётся один раз",
+              [u["update_id"] for u in got] == [100, 101, 102] and J.queue_take() == [], got)
+        for i in range(J.HISTORY + 5):
+            J.remember("user", f"реплика {i}")
+            time.sleep(0.002)
+        h = J.history()
+        check("память разговора в Blob — последние HISTORY реплик", len(h) == J.HISTORY and h[-1]["content"] == f"реплика {J.HISTORY + 4}"
+              and len([k for k in files if k.startswith("jarvis/chat/")]) == J.HISTORY)
+    with mock.patch.dict(os.environ, {k: v for k, v in os.environ.items() if not k.startswith(("KV_", "UPSTASH_", "BLOB_"))}, clear=True):
+        check("нет ни Upstash, ни Blob — честно «нет хранилища»", J.backend() == "" and J.laptop()["online"] is False)
+
+
 def laptop_side():
     core.load_plugins()
     import cloud_link as CL
@@ -254,6 +298,7 @@ def laptop_side():
 
 def main():
     cloud_side()
+    blob_side()
     laptop_side()
     print("stage 99:", "FAIL" if FAILS else "OK")
     sys.exit(1 if FAILS else 0)
